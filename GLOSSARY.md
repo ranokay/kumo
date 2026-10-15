@@ -1,0 +1,43 @@
+# Kumo
+
+Kumo shows MEGA accounts in Finder as drives whose files take disk space only when needed.
+
+## Language
+
+### Accounts and drives
+
+**Account**:
+A MEGA account signed in to Kumo. Kumo holds several at once.
+_Avoid_: login, profile, user
+
+**Drive**:
+One Account's place in Finder's sidebar, labelled with the account's email. It holds the Account's whole Cloud Drive plus its Shared with me folder.
+_Avoid_: domain, mount, volume
+
+**Shared with me**:
+The top-level folder in a Drive that holds folders other MEGA users share with the Account, under the access level they granted.
+_Avoid_: incoming shares, inshares
+
+### File states
+
+**Placeholder**:
+A file Finder shows whose content is not on disk.
+_Avoid_: dataless file, stub
+
+**Download**:
+Bringing a Placeholder's content onto disk, either when it is opened or on request.
+_Avoid_: hydrate, materialize, fetch
+
+**Keep Downloaded**:
+A mark on a file or folder telling Kumo to keep its content on disk, including files later added to a marked folder and new versions of marked files. Matches the Finder menu item of the same name.
+_Avoid_: pin, available offline, offline file
+
+**Remove Download**:
+Discarding a file's local content so it becomes a Placeholder again. Matches the Finder menu item of the same name.
+_Avoid_: evict, offload, free up space
+
+### Sync
+
+**Conflicted copy**:
+A file Kumo creates when a file changed both on the Mac and on MEGA before syncing. It holds the local edit, saved next to the cloud version, which keeps the original name.
+_Avoid_: duplicate, conflict file
