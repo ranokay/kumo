@@ -1,0 +1,10 @@
+.DS_Store
+# Xcode and SwiftPM
+build/
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+# spike build output
+spikes/*/out-*/

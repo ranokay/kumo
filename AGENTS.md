@@ -1,0 +1,36 @@
+# Kumo
+
+Kumo is a macOS app that puts a MEGA account in Finder through Apple's File Provider framework. Cloud files appear as dataless placeholders, download when opened, and can be kept downloaded for offline use. It is built for one user on their own Mac.
+
+The project is in planning; there is no app code yet. Work is charted on the wayfinder map, a GitHub issue labelled `wayfinder:map` (`gh issue list --label wayfinder:map`). Run `/wayfinder` with that map to pick up the next ticket.
+
+## Prior findings
+
+Read the matching note before re-investigating:
+
+- `docs/research/air-live-drive.md` covers how Air Live Drive (the closest existing product) and MEGAsync integrate with Finder, and which File Provider features Air Live Drive lacks.
+- `docs/research/mega-sdk.md` covers MEGA SDK facts: license, Swift package, ranged reads, thumbnails, change feed.
+- `docs/research/signing.md` covers which signatures macOS accepts for a File Provider (spike in `spikes/fp-signing/`).
+
+## Constraints
+
+- Sign every build with the Personal Team identity `Apple Development: apple@ranokay.com` (team `2W2K6387KJ`). Ad-hoc signatures lose the app-group container. App-group IDs take the form `2W2K6387KJ.group.<bundle-id>`, and no provisioning profile is needed.
+- A newly added File Provider domain stays disabled (`NSFileProviderErrorDomainDisabled`, -2011) until the user enables it in System Settings > General > Login Items & Extensions > File Providers. Ask the user to do it.
+- Keep source, build output and test data outside `~/Library/CloudStorage/`. Folders there belong to File Provider domains, which evict files and sync whatever lands in them.
+- Air Live Drive is a behavioural reference: compare against its observable behaviour and bundle metadata, and write Kumo's code from Apple's documentation and the MEGA SDK.
+- Inspect File Provider state with `fileproviderctl evaluate <path>` and `/usr/bin/log show`. In zsh, plain `log` is a shell builtin.
+- Use REA (the `reverse-engineer-anything` skill) for claims about shipped binaries such as Air Live Drive or MEGAsync.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in the private GitHub repo `ranokay/kumo`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels are used unchanged. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
