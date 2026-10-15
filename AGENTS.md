@@ -2,7 +2,7 @@
 
 Kumo is a macOS app that puts a MEGA account in Finder through Apple's File Provider framework. Cloud files appear as dataless placeholders, download when opened, and can be kept downloaded for offline use. It is built for one user on their own Mac.
 
-The project is in planning; there is no app code yet. Work is charted on the wayfinder map, a GitHub issue labelled `wayfinder:map` (`gh issue list --label wayfinder:map`). Run `/wayfinder` with that map to pick up the next ticket.
+The project is in planning; there is no app code yet. Work is charted on the wayfinder map [Kumo v1 spec](https://github.com/ranokay/kumo/issues/1). Run `/wayfinder https://github.com/ranokay/kumo/issues/1` to pick up the next ticket.
 
 ## Prior findings
 
