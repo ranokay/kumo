@@ -3,7 +3,7 @@
 Checked on 2026-10-15 against `github.com/meganz/sdk` master.
 
 - **License.** BSD 2-Clause (`LICENSE`, "Copyright (c) 2013, Mega Limited").
-- **Swift Package.** The repository root has `Package.swift` (swift-tools 5.9) with products `MEGASdkCpp` and `MEGASdk`, supporting iOS 15 and macOS 10.15. `MEGASdkCpp` depends on `libcryptopp`, `libmediainfo`, `libuv`, `libcurl`, `libsodium` and `libzen`. How those native dependencies are built for arm64 is unverified.
+- **Swift Package.** The repository root has `Package.swift` (swift-tools 5.9) with products `MEGASdkCpp` and `MEGASdk`, supporting iOS 15 and macOS 10.15. `MEGASdkCpp` depends on `libcryptopp`, `libmediainfo`, `libuv`, `libcurl`, `libsodium` and `libzen`, which it downloads as prebuilt static xcframeworks. At v10.21.0 the package needs a patch to build on macOS, and those dependencies date from 2017 to 2023 (`mega-sdk-build.md`).
 - **Objective-C bindings.** `bindings/ios/` wraps `MegaApi` as `MEGASdk` (`MEGANode`, `MEGATransfer`, `MEGARequest`, and so on).
 - **No app key needed.** `src/megaapi.cpp` declares `MegaApi::MegaApi(const char* /*appKey*/, ...)`, so the argument is ignored. MEGA's Swift examples pass `appKey: ""`.
 - **Session reuse.** `fastLogin(session)` logs in from a saved session string.
@@ -15,5 +15,3 @@ Checked on 2026-10-15 against `github.com/meganz/sdk` master.
 ## Open questions
 
 - Does a new file version get a new node handle? If so, a raw handle is not a stable `NSFileProviderItemIdentifier`.
-- What memory and startup cost does the SDK have inside a File Provider extension with a large account?
-- How does `Package.swift` obtain its native dependencies?

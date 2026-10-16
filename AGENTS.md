@@ -11,6 +11,7 @@ Read the matching note before re-investigating:
 - `docs/research/air-live-drive.md` covers how Air Live Drive (the closest existing product) and MEGAsync integrate with Finder, and which File Provider features Air Live Drive lacks.
 - `docs/research/mega-sdk.md` covers MEGA SDK facts: license, Swift package, ranged reads, thumbnails, change feed.
 - `docs/research/signing.md` covers which signatures macOS accepts for a File Provider (spike in `spikes/fp-signing/`).
+- `docs/research/mega-sdk-build.md` covers building the MEGA SDK on macOS (the patch its Swift package needs, its outdated prebuilt dependencies), running it sandboxed, and its resume time and memory per node (spike in `spikes/mega-sdk-cli/`).
 
 ## Constraints
 
