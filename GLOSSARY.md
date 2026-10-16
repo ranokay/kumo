@@ -38,6 +38,10 @@ _Avoid_: evict, offload, free up space
 
 ### Sync
 
+**Version**:
+One state of a file's content on MEGA. Saving a changed file creates a new version; MEGA keeps the earlier ones when file versioning is on for the Account.
+_Avoid_: revision
+
 **Conflicted copy**:
 A file Kumo creates when a file changed both on the Mac and on MEGA before syncing. It holds the local edit, saved next to the cloud version, which keeps the original name.
 _Avoid_: duplicate, conflict file
