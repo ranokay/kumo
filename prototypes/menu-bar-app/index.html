@@ -5,6 +5,8 @@
   Three variants of Kumo's menu-bar app, switchable with ?variant=A|B|C or the
   floating bar. ?scenario= puts the Accounts into states the map hasn't decided
   yet (errors, quotas, first launch). Sample data only; nothing talks to MEGA.
+  Decision: B, revised as recorded on the ticket. ?appearance= sets Kumo's
+  Appearance setting and ?macos= simulates the macOS appearance.
   Run: open prototypes/menu-bar-app/index.html
 -->
 <html lang="en">
@@ -112,6 +114,39 @@
   .codebox { width:150px; letter-spacing:.5em; text-align:center; font-size:20px; padding:6px; }
   .toast { position:fixed; left:50%; bottom:74px; transform:translateX(-50%); background:rgba(30,30,30,.9); color:#fff; padding:8px 14px; border-radius:8px; z-index:60; max-width:520px; text-align:center; }
 
+  .seg { display:flex; background:rgba(0,0,0,.07); border-radius:7px; padding:2px; }
+  .seg span { flex:1; text-align:center; padding:3px 0; border-radius:5px; cursor:pointer; font-size:12px; }
+  .seg span.sel { background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.15); font-weight:500; }
+  .ell2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+
+  /* Dark appearance */
+  html.dark { --ink:#f5f5f7; --mute:#98989d; --line:rgba(255,255,255,.12); --accent:#0a84ff; }
+  html.dark body { background:linear-gradient(160deg,#1d2b4a 0%,#2e2346 45%,#4a2a32 100%); }
+  html.dark #menubar { background:rgba(30,30,32,.6); }
+  html.dark .kumo-icon.on { background:rgba(255,255,255,.2); }
+  html.dark .kumo-icon .dot { border-color:#2a2a2c; }
+  html.dark .menu { background:rgba(44,44,46,.92); box-shadow:0 10px 30px rgba(0,0,0,.5), 0 0 0 .5px rgba(255,255,255,.15); }
+  html.dark .panel { background:rgba(36,36,38,.92); box-shadow:0 12px 40px rgba(0,0,0,.5), 0 0 0 .5px rgba(255,255,255,.15); }
+  html.dark .pf { background:rgba(255,255,255,.03); }
+  html.dark .iconbtn:hover, html.dark .row.click:hover { background:rgba(255,255,255,.08); }
+  html.dark .row + .row, html.dark table.t td { border-color:rgba(255,255,255,.06); }
+  html.dark .chip { background:#3a3a3c; } html.dark .chip.sel { background:var(--accent); border-color:var(--accent); }
+  html.dark .seg { background:rgba(255,255,255,.08); } html.dark .seg span.sel { background:#5a5a5e; }
+  html.dark .banner.error { background:#4b2125; } html.dark .banner.warn { background:#4a3714; } html.dark .banner.info { background:#1e3150; }
+  html.dark .bar { background:rgba(255,255,255,.15); }
+  html.dark .pill.ok { background:#1f3d29; color:#6fdc8c; } html.dark .pill.sync { background:#1e3150; color:#7fb2ff; }
+  html.dark .pill.warn { background:#4a3714; color:#ffc66b; } html.dark .pill.error { background:#4b2125; color:#ff8a8f; } html.dark .pill.off { background:#3a3a3c; color:#aaa; }
+  html.dark .btn { background:#4a4a4e; color:var(--ink); box-shadow:0 0 0 .5px rgba(255,255,255,.12); }
+  html.dark .btn.primary { background:var(--accent); color:#fff; } html.dark .btn.danger { background:var(--red); color:#fff; }
+  html.dark .btn.link { background:transparent; box-shadow:none; color:var(--accent); }
+  html.dark .win { background:#2c2c2e; box-shadow:0 22px 60px rgba(0,0,0,.6), 0 0 0 .5px rgba(255,255,255,.15); }
+  html.dark .winbody { background:#1f1f21; } html.dark .tool.sel { background:rgba(255,255,255,.1); }
+  html.dark .field, html.dark textarea.code, html.dark table.t select, html.dark table.t input { background:#1c1c1e; border-color:#48484a; }
+  html.dark .box { background:#2a2a2c; }
+  html.dark .alert { background:rgba(50,50,52,.97); box-shadow:0 22px 60px rgba(0,0,0,.6), 0 0 0 .5px rgba(255,255,255,.15); }
+  html.dark .sheet { background:rgba(36,36,38,.98); }
+  html.dark .fog { color:#c9a7f0; border-color:#8f6bb8; }
+
   /* Prototype switcher: deliberately not macOS-looking */
   #proto { white-space:nowrap; position:fixed; left:50%; bottom:14px; transform:translateX(-50%); z-index:100; display:flex; align-items:center; gap:10px;
            background:#111; color:#fff; padding:7px 12px; border-radius:22px; box-shadow:0 6px 20px rgba(0,0,0,.35); font:12px ui-monospace, Menlo, monospace; }
@@ -128,7 +163,7 @@
 const MAP = "https://github.com/ranokay/kumo/issues/1";
 const VARIANTS = {
   A: "Plain menu + Settings window",
-  B: "Activity panel",
+  B: "Activity panel (chosen)",
   C: "Accounts panel, no windows",
 };
 const SCENARIOS = {
@@ -156,9 +191,25 @@ const BASE_ACCOUNTS = [
   { id: "test", email: "kudos-tutu-shady@duck.com", plan: "Free", used: 0.6, total: 20, shared: 3, kept: "Nothing", cache: "602 MB", color: "#5b6ee1" },
 ];
 
+const NOTES = [
+  { acct: "pro", icon: "↑", text: "spec-1.md uploaded", when: "2 min ago" },
+  { acct: "test", icon: "↓", text: "IMG_0004.jpg downloaded", when: "5 min ago" },
+  { acct: "pro", icon: "✎", text: "Reports renamed from \"Reports old\" on MEGA", when: "12 min ago" },
+  { acct: "test", icon: "☁︎", text: "budget.csv changed on MEGA", when: "1 h ago" },
+  { acct: "test", icon: "✓", text: "Back online after 4 minutes without MEGA", when: "3 h ago" },
+];
+const CONFLICT_NOTE = { acct: "pro", icon: "⚠︎", text: "Conflict: your edit of budget.csv is saved as \"budget (Conflicted copy 2026-10-16).csv\"", when: "just now", warn: true };
+const HISTORY = [
+  { acct: "pro", dir: "up", name: "spec-1.md", size: "3 KB", when: "2 min ago" },
+  { acct: "test", dir: "down", name: "IMG_0004.jpg", size: "3.1 MB", when: "5 min ago" },
+  { acct: "test", dir: "down", name: "menu du jour.txt", size: "1 KB", when: "40 min ago" },
+  { acct: "pro", dir: "up", name: "Reports/q3.pdf", size: "1.2 MB", when: "3 h ago" },
+];
+const pick = (v, ok, dflt) => ok.includes(v) ? v : dflt;
+
 const params = new URLSearchParams(location.search);
 const S = {
-  variant: VARIANTS[params.get("variant")] ? params.get("variant") : "A",
+  variant: VARIANTS[params.get("variant")] ? params.get("variant") : "B",
   scenario: SCENARIOS[params.get("scenario")] ? params.get("scenario") : "busy",
   open: true,          // menu or panel showing
   sub: null,           // A: which submenu is open
@@ -178,6 +229,12 @@ const S = {
   ignoreScope: "all",
   toast: null,
   tick: 0,
+  btab: "transfers",   // B: panel tab
+  gear: false,         // B: gear menu open
+  twFilter: "all",     // Transfers window: Account filter
+  retried: [],
+  appearance: pick(params.get("appearance"), ["system", "light", "dark"], "system"),   // Kumo's setting
+  macos: pick(params.get("macos"), ["light", "dark"], matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
 };
 
 // ---------- derived state ----------
@@ -193,7 +250,7 @@ function statusFor(a) {
   if (a.id === "test" && sc === "transferq") return { kind: "warn", text: "MEGA's download limit is reached. Downloads resume in 23 min.", short: "Download limit", action: { label: "Upgrade on mega.nz", act: "toast", arg: "Opens mega.nz pricing in the browser." } };
   if (a.id === "pro" && sc === "expired") return { kind: "error", text: "MEGA signed this Account out. Nothing syncs until you sign in again.", short: "Signed out", action: { label: "Sign In Again", act: "reauth", arg: a.id } };
   if (a.id === "test" && sc === "disabled") return { kind: "error", text: "This Drive is turned off in System Settings, so Finder doesn't show it.", short: "Turned off", action: { label: "Open System Settings", act: "toast", arg: "Opens System Settings > General > Login Items & Extensions > File Providers." } };
-  if (a.id === "pro" && sc === "conflict") return { kind: "warn", text: "budget.csv changed here and on MEGA. Your edit is saved as \"budget (Conflicted copy 2026-10-16).csv\".", short: "1 conflict", action: { label: "Show in Finder", act: "toast", arg: "Reveals the Conflicted copy next to budget.csv in Finder." } };
+  if (a.id === "pro" && sc === "conflict") return { kind: "warn", text: "budget.csv changed here and on MEGA. Your edit is saved as \"budget (Conflicted copy 2026-10-16).csv\".", short: "1 conflict", pin: false, action: { label: "Show in Finder", act: "toast", arg: "Reveals the Conflicted copy next to budget.csv in Finder." } };
   if (sc === "busy" && transfers().some(t => t.acct === a.id)) return { kind: "sync", text: `Syncing ${transfers().filter(t => t.acct === a.id).length} items`, short: "Syncing" };
   return { kind: "ok", text: "Up to date", short: "Up to date" };
 }
@@ -242,7 +299,7 @@ function renderMenubar() {
     <span class="bold"></span><span class="bold">Finder</span><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
     <div class="right">
       <span title="Kumo" class="kumo-icon ${S.open ? "on" : ""}" data-act="toggle">
-        <svg width="20" height="14" viewBox="0 0 20 14"><path d="M5 13h10.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 6.3 4.6 4.2 4.2 0 0 0 5 13z" fill="none" stroke="#1d1d1f" stroke-width="1.5"/></svg>${glyph}${dot}
+        <svg width="20" height="14" viewBox="0 0 20 14"><path d="M5 13h10.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 6.3 4.6 4.2 4.2 0 0 0 5 13z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>${glyph}${dot}
       </span>
       <span>Fri 16 Oct 06:42</span>
     </div>`;
@@ -289,57 +346,62 @@ function variantA() {
   </div>`;
 }
 
-// ---------- Variant B: activity panel, settings in a window ----------
+// ---------- Variant B (chosen): activity panel; sign-in, Settings and Transfers are windows ----------
 function variantB() {
   if (!S.open) return "";
   const acc = accounts();
   const shown = S.filter === "all" ? acc : acc.filter(a => a.id === S.filter);
   const tr = transfers().filter(t => shown.some(a => a.id === t.acct));
-  const banners = shown.filter(a => ["error", "warn"].includes(a.status.kind)).map(a => `
-    <div class="banner ${a.status.kind}"><div class="grow"><b>${esc(a.email)}</b>${esc(a.status.text)}
+  // Errors that need action stay above both tabs; conflicts and cleared errors are history.
+  const pinned = shown.filter(a => ["error", "warn"].includes(a.status.kind) && a.status.pin !== false);
+  const banners = (S.paused ? `<div class="banner info"><div class="grow"><b>Syncing paused ${esc(S.paused)}</b>Files you open still download.</div><button class="btn" data-act="resume">Resume</button></div>` : "")
+    + pinned.map(a => `<div class="banner ${a.status.kind}"><div class="grow"><b>${esc(a.email)}</b>${esc(a.status.text)}
       ${a.status.action ? `<div style="margin-top:6px"><button class="btn" data-act="${a.status.action.act}" data-arg="${esc(a.status.action.arg || "")}">${esc(a.status.action.label)}</button></div>` : ""}</div></div>`).join("");
-  const recent = [
-    { acct: "pro", icon: "📄", name: "spec-1.md", what: "Uploaded", when: "2 min ago" },
-    { acct: "test", icon: "🖼", name: "IMG_0004.jpg", what: "Downloaded", when: "5 min ago" },
-    { acct: "pro", icon: "📁", name: "Reports", what: "Renamed from \"Reports old\"", when: "12 min ago" },
-    { acct: "test", icon: "📄", name: "budget.csv", what: "Changed on MEGA", when: "1 h ago" },
-  ].filter(r => shown.some(a => a.id === r.acct));
-  const body = !acc.length ? `
-      <div style="padding:34px 24px;text-align:center">
-        <div style="font-size:40px">☁︎</div><b>Put MEGA in Finder</b>
-        <p class="mute">Each Account becomes a Drive in Finder's sidebar. Files download when you open them.</p>
-        <button class="btn primary" data-act="addAccount">Add MEGA Account…</button></div>` : `
-      ${banners}
-      ${tr.length ? `<div class="sect">Transfers</div>${tr.map(t => `
-        <div class="row"><span style="width:16px;text-align:center">${arrow(t)}</span>
-          <div class="grow"><div class="ell">${esc(t.name)} <span class="mute small">${esc(t.size)}</span></div>
-            <div class="bar"><i style="width:${t.pct}%"></i></div>
-            <div class="small mute ell">${detail(t)}</div></div>
-          <button class="iconbtn" title="Cancel" data-act="toast" data-arg="Cancels this transfer. Open question: what cancelling an upload of a saved file means.">✕</button></div>`).join("")}` : ""}
-      <div class="sect">Recent</div>
-      ${recent.map(r => `<div class="row click" data-act="toast" data-arg="Reveals ${esc(r.name)} in Finder."><span>${r.icon}</span><div class="grow"><div class="ell">${esc(r.name)}</div><div class="small mute">${esc(r.what)} · ${r.when}${S.filter === "all" ? " · " + esc(acct(r.acct)?.email || "") : ""}</div></div></div>`).join("")}`;
-  const footAcct = shown.length === 1 ? shown[0] : null;
-  const foot = !acc.length ? "" : footAcct
-    ? `<div class="grow"><div class="small">${usedText(footAcct)} used</div>${qbar(footAcct)}</div><button class="btn" data-act="toast" data-arg="Opens the Drive in Finder.">Open in Finder</button>`
-    : `<div class="grow">${acc.map(a => `<div class="small ell">${esc(a.email.split("@")[0])} · ${usedText(a)}</div>${qbar(a)}`).join("")}</div>`;
-  const sheet = S.sheet === "signin" ? `<div class="sheet"><div class="ph"><button class="back" data-act="closeSignin">Cancel</button><b class="grow" style="text-align:center">${S.signin.reauth ? "Sign In Again" : "Add Account"}</b><span style="width:50px"></span></div><div class="pbody" style="padding:14px 16px">${signinBody()}</div></div>`
-    : S.sheet && S.sheet.startsWith("remove:") ? `<div class="sheet"><div style="padding:18px">${removeBody(S.sheet.slice(7))}<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-act="cancelRemove">Cancel</button><button class="btn danger" data-act="doRemove" data-arg="${S.sheet.slice(7)}">Remove</button></div></div></div>`
-    : S.sheet === "pause" ? `<div class="sheet"><div class="ph"><button class="back" data-act="closeSheet">Cancel</button><b class="grow" style="text-align:center">Pause Syncing</b><span style="width:50px"></span></div>
-        <div style="padding:10px">${["1 hour", "until tomorrow", "until resumed"].map(m => `<div class="row click" data-act="pause" data-arg="${m}">Pause ${m}</div>`).join("")}
-        <p class="small mute" style="padding:0 12px">Files you open still download. ${fog("transfers")}</p></div></div>` : "";
-  return `<div class="panel" style="right:120px;width:360px;height:520px">
+  const notes = (S.scenario === "conflict" ? [CONFLICT_NOTE] : []).concat(NOTES).filter(n => shown.some(a => a.id === n.acct));
+  const who = id => S.filter === "all" ? " · " + esc(acct(id)?.email || "") : "";
+  const finder = a => `data-act="toast" data-arg="Opens ${esc(a.email)}'s Drive in Finder."`;
+  const web = a => `data-act="toast" data-arg="Opens mega.nz in the browser, signed in as ${esc(a.email)}."`;
+  let body;
+  if (!acc.length) body = `<div style="padding:34px 24px;text-align:center"><div style="font-size:40px">☁︎</div><b>Put MEGA in Finder</b>
+      <p class="mute">Each Account becomes a Drive in Finder's sidebar. Files download when you open them.</p>
+      <button class="btn primary" data-act="addAccount">Add MEGA Account…</button></div>`;
+  else if (S.btab === "transfers") body = (tr.length ? tr.map(t => `
+      <div class="row"><span style="width:16px;text-align:center">${arrow(t)}</span>
+        <div class="grow"><div class="ell">${esc(t.name)} <span class="mute small">${esc(t.size)}</span></div>
+          <div class="bar"><i style="width:${t.pct}%"></i></div>
+          <div class="small mute ell">${detail(t)}${who(t.acct)}</div></div>
+        <button class="iconbtn" title="Cancel" data-act="toast" data-arg="Cancels this transfer.">✕</button></div>`).join("")
+      : `<p class="mute" style="text-align:center;padding:28px 12px 8px">Nothing transferring right now.</p>`)
+      + `<div style="text-align:center;padding:10px 0 14px"><button class="btn" data-act="showTransfers">Show All Transfers…</button></div>`;
+  else body = notes.map(n => `<div class="row click" data-act="toast" data-arg="${n.warn ? "Reveals the Conflicted copy next to budget.csv in Finder." : "Reveals the item in Finder."}">
+      <span style="width:16px;text-align:center;${n.warn ? "color:var(--orange)" : ""}">${n.icon}</span>
+      <div class="grow"><div class="ell2">${esc(n.text)}</div><div class="small mute">${n.when}${who(n.acct)}</div></div></div>`).join("")
+      || `<p class="mute" style="text-align:center;padding:28px 12px">No notifications.</p>`;
+  const foot = !acc.length ? "" : shown.length === 1
+    ? `<div style="width:100%"><div class="small">${usedText(shown[0])} used · ${shown[0].plan}</div>${qbar(shown[0])}
+        <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" ${finder(shown[0])}>Open in Finder</button><button class="btn" ${web(shown[0])}>Open on mega.nz</button></div></div>`
+    : `<div style="width:100%">${acc.map(a => `<div style="display:flex;align-items:center;gap:2px"><span class="small grow ell">${esc(a.email.split("@")[0])} · ${usedText(a)}</span>
+        <button class="btn link small" ${finder(a)}>Finder</button><button class="btn link small" ${web(a)}>mega.nz</button></div>${qbar(a)}`).join('<div style="height:6px"></div>')}</div>`;
+  const pauseItems = S.paused ? `<div class="mi" data-act="resume">Resume Syncing</div>`
+    : [["1 hour", "Pause for 1 Hour"], ["until tomorrow", "Pause Until Tomorrow"], ["until resumed", "Pause Until I Resume"]].map(([m, n]) => `<div class="mi" data-act="pause" data-arg="${m}">${n}</div>`).join("");
+  const gear = S.gear ? `<div class="menu" style="position:absolute;top:42px;right:8px;min-width:220px">
+      <div class="mi" data-act="settings" data-arg="general">Settings…<span class="kb">⌘,</span></div>
+      <div class="msep"></div>${pauseItems}<div class="msep"></div>
+      <div class="mi" data-act="quitA">Quit Kumo<span class="kb">⌘Q</span></div></div>` : "";
+  return `<div class="panel" style="right:120px;width:380px;height:560px">
     <div class="ph">
       <div class="grow" style="display:flex;gap:5px;overflow:hidden">
         ${acc.length > 1 ? `<span class="chip ${S.filter === "all" ? "sel" : ""}" data-act="filter" data-arg="all">All</span>` : ""}
         ${acc.map(a => `<span class="chip ${S.filter === a.id || acc.length === 1 ? "sel" : ""}" data-act="filter" data-arg="${a.id}" title="${esc(a.email)}">${a.status.kind === "ok" ? "" : `<span style="color:${KIND_COLOR[a.status.kind]}">●</span> `}${esc(a.email.split("@")[0])}</span>`).join("")}
         <span class="chip" data-act="addAccount" title="Add Account">+</span>
       </div>
-      <button class="iconbtn" title="${S.paused ? "Resume" : "Pause"}" data-act="${S.paused ? "resume" : "sheetPause"}">${S.paused ? "▶︎" : "❚❚"}</button>
-      <button class="iconbtn" title="Settings" data-act="settings" data-arg="general">⚙︎</button>
+      <button class="iconbtn" title="Settings, Pause, Quit" data-act="gear">⚙︎</button>
     </div>
+    ${acc.length ? banners : ""}
+    ${acc.length ? `<div style="padding:8px 10px 4px"><div class="seg">${[["transfers", "Transfers" + (tr.length ? ` (${tr.length})` : "")], ["notifications", "Notifications"]].map(([k, n]) => `<span class="${S.btab === k ? "sel" : ""}" data-act="btab" data-arg="${k}">${n}</span>`).join("")}</div></div>` : ""}
     <div class="pbody grow">${body}</div>
     ${foot ? `<div class="pf">${foot}</div>` : ""}
-    ${sheet}
+    ${gear}
   </div>`;
 }
 
@@ -465,7 +527,8 @@ function settingsWin() {
   let body;
   if (S.tab === "general") body = `<div class="form">
       <label>Startup:</label><div><label><input type="checkbox" checked disabled> Open Kumo at login</label><div class="help">Always on. While Kumo isn't running, changes made on MEGA don't reach Finder.</div></div>
-      <label>Notifications:</label><div><label><input type="checkbox" checked> Conflicts and errors</label><br><label><input type="checkbox"> Finished uploads</label></div>
+      <label>Appearance:</label><div>${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, n]) => `<label style="margin-right:14px"><input type="radio" name="appearance" ${S.appearance === v ? "checked" : ""} data-act="appearance" data-arg="${v}"> ${n}</label>`).join("")}<div class="help">System follows the macOS appearance.</div></div>
+      <label>Notifications:</label><div>Show macOS notifications for:<br><label><input type="checkbox" checked> Conflicts</label><br><label><input type="checkbox" checked> Errors</label><br><label><input type="checkbox"> Finished uploads</label></div>
       <label>Menu bar:</label><div><label><input type="checkbox" checked> Show transfer progress in the icon</label></div></div>`;
   else if (S.tab === "accounts") body = `<div class="box">${acc.map(a => `<div class="row">${avatar(a)}<div class="grow"><b>${esc(a.email)}</b> ${pill(a.status)}<div class="small mute">${a.plan} · ${usedText(a)} · kept downloaded: ${esc(a.kept)}</div>${qbar(a)}</div>
         <button class="btn" data-act="toast" data-arg="Signs out. Undecided whether the Drive stays.">Sign Out</button><button class="btn" data-act="askRemove" data-arg="${a.id}">Remove…</button></div>`).join("") || `<p class="mute" style="padding:14px">No Accounts.</p>`}</div>
@@ -517,6 +580,33 @@ function ignoreTable() {
     <label style="display:block;margin-top:10px"><input type="checkbox" ${S.sizeLimit.on ? "checked" : ""} data-act="toggleSize"> Don't upload files larger than <input class="field" style="width:70px" value="${S.sizeLimit.mb}"> MB</label>
     <div class="small mute" style="margin-top:8px">Saved as .megaignore:</div><pre class="mono box" style="padding:6px 8px;margin:4px 0 0">${esc(S.rules.map(ruleLine).concat(S.sizeLimit.on ? [`exclude-larger:${S.sizeLimit.mb}m`] : []).join("\n"))}</pre>`;
 }
+function failedUploads() {
+  const f = [];
+  if (S.scenario === "storage") f.push({ id: "f1", acct: "test", dir: "up", name: "holiday.mov", size: "1.4 GB", why: "MEGA storage is full" });
+  if (S.scenario === "offline") f.push({ id: "f2", acct: "pro", dir: "up", name: "notes.txt", size: "2 KB", why: "Lost the connection to MEGA" });
+  if (S.scenario === "busy") f.push({ id: "f3", acct: "pro", dir: "up", name: "draft.pages", size: "220 KB", why: "Upload interrupted" });
+  return f.filter(x => !S.retried.includes(x.id) && accounts().some(a => a.id === x.acct));
+}
+function transfersWin() {
+  const acc = accounts();
+  const keep = t => S.twFilter === "all" || t.acct === S.twFilter;
+  const active = transfers().filter(keep), failed = failedUploads().filter(keep);
+  const done = HISTORY.filter(h => keep(h) && acc.some(a => a.id === h.acct));
+  const who = id => S.twFilter === "all" ? " · " + esc(acct(id)?.email || "") : "";
+  return `<div class="win" style="width:min(620px, calc(100vw - 16px));height:490px">
+    <div class="titlebar"><div class="lights"><i data-act="closeWin"></i><i></i><i></i></div><div class="t">Transfers</div></div>
+    <div style="display:flex;gap:8px;align-items:center;padding:4px 14px 10px">
+      <select class="field" style="width:auto" data-model="twFilter"><option value="all">All Accounts</option>${acc.map(a => `<option value="${a.id}" ${S.twFilter === a.id ? "selected" : ""}>${esc(a.email)}</option>`).join("")}</select>
+      <span class="grow"></span>
+      <button class="btn" data-act="${S.paused ? "resume" : "pause"}" data-arg="until resumed">${S.paused ? "Resume All" : "Pause All"}</button></div>
+    <div class="winbody grow" style="padding:0">
+      <div class="sect">In progress</div>
+      ${active.length ? active.map(t => `<div class="row"><span>${arrow(t)}</span><div class="grow"><div class="ell">${esc(t.name)} <span class="small mute">${esc(t.size)}</span></div><div class="bar"><i style="width:${t.pct}%"></i></div><div class="small mute">${detail(t)}${who(t.acct)}</div></div><button class="iconbtn" title="Cancel" data-act="toast" data-arg="Cancels this transfer.">✕</button></div>`).join("") : `<div class="row mute">Nothing transferring.</div>`}
+      ${failed.length ? `<div class="sect">Failed</div>${failed.map(f => `<div class="row"><span>${arrow(f)}</span><div class="grow"><div class="ell">${esc(f.name)} <span class="small mute">${esc(f.size)}</span></div><div class="small" style="color:var(--red)">${esc(f.why)}${who(f.acct)}</div></div><button class="btn" data-act="retry" data-arg="${f.id}">Retry</button></div>`).join("")}` : ""}
+      <div class="sect">Finished in the last 24 hours</div>
+      ${done.map(h => `<div class="row"><span>${arrow(h)}</span><div class="grow"><div class="ell">${esc(h.name)} <span class="small mute">${esc(h.size)}</span></div><div class="small mute">${h.dir === "up" ? "Uploaded" : "Downloaded"} ${h.when}${who(h.acct)}</div></div><button class="btn link" data-act="toast" data-arg="Reveals ${esc(h.name)} in Finder.">Show in Finder</button></div>`).join("") || `<div class="row mute">Nothing in the last 24 hours.</div>`}
+    </div></div>`;
+}
 function signinWin() {
   return `<div class="win" style="width:380px;height:440px">
     <div class="titlebar"><div class="lights"><i data-act="closeSignin"></i><i></i><i></i></div><div class="t">${S.signin.reauth ? "Sign In Again" : "Add MEGA Account"}</div></div>
@@ -535,43 +625,51 @@ function alertA() {
 function renderProto() {
   const keys = Object.keys(VARIANTS);
   const where = S.variant === "C" ? `page ${S.page.join(" › ")}` : `window ${S.win || "none"}${S.win === "settings" ? "/" + S.tab : ""}${S.sheet ? " · sheet " + S.sheet : ""}${S.alert ? " · alert " + S.alert : ""}`;
-  const state = `${S.open ? "open" : "closed"} · ${where}${S.signin ? " · sign-in " + S.signin.step : ""}${S.paused ? " · paused " + S.paused : ""} · ${accounts().length} Accounts`;
+  const state = `${S.variant === "B" ? "tab " + S.btab + (S.gear ? " · gear menu" : "") + " · " : ""}appearance ${S.appearance} · ${S.open ? "open" : "closed"} · ${where}${S.signin ? " · sign-in " + S.signin.step : ""}${S.paused ? " · paused " + S.paused : ""} · ${accounts().length} Accounts`;
   document.getElementById("proto").innerHTML = `
     <button data-act="prev">←</button><b>${S.variant}</b> ${VARIANTS[S.variant]}<button data-act="next">→</button>
     <select data-model="scenario">${Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}" ${S.scenario === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <select data-model="macos"><option value="light" ${S.macos === "light" ? "selected" : ""}>macOS: Light</option><option value="dark" ${S.macos === "dark" ? "selected" : ""}>macOS: Dark</option></select>
     <span class="state" title="${esc(state)}">${esc(state)}</span>`;
 }
 
 function render() {
+  document.documentElement.classList.toggle("dark", (S.appearance === "system" ? S.macos : S.appearance) === "dark");
   renderMenubar();
   const surface = { A: variantA, B: variantB, C: variantC }[S.variant]();
-  const windows = S.variant === "C" ? "" : (S.win === "settings" ? settingsWin() : "") + (S.win === "signin" ? signinWin() : "") + alertA();
+  const windows = S.variant === "C" ? "" : (S.win === "settings" ? settingsWin() : "") + (S.win === "signin" ? signinWin() : "") + (S.win === "transfers" ? transfersWin() : "") + alertA();
   document.getElementById("stage").innerHTML = windows + surface + (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : "");
   renderProto();
 }
 
 // ---------- actions ----------
 function setURL() {
-  const p = new URLSearchParams(location.search); p.set("variant", S.variant); p.set("scenario", S.scenario);
+  const p = new URLSearchParams(location.search); p.set("variant", S.variant); p.set("scenario", S.scenario); p.set("appearance", S.appearance); p.set("macos", S.macos);
   try { history.replaceState(null, "", "?" + p); } catch { /* embedded in a frame without a URL */ }
 }
 function cycle(d) {
   const k = Object.keys(VARIANTS); S.variant = k[(k.indexOf(S.variant) + d + k.length) % k.length];
-  Object.assign(S, { sub: null, win: null, sheet: null, alert: null, page: ["home"], signin: null, open: true }); setURL();
+  Object.assign(S, { sub: null, win: null, sheet: null, alert: null, page: ["home"], signin: null, open: true, gear: false }); firstLaunch(); setURL();
 }
 function startSignin(reauthId) {
   const a = reauthId && acct(reauthId);
   S.signin = { step: "creds", email: a ? a.email : "", twofa: true, reauth: !!a, id: reauthId };
-  if (S.variant === "A") { S.win = "signin"; S.open = false; }
-  else if (S.variant === "B") S.sheet = "signin";
-  else S.page.push("signin");
+  if (S.variant === "C") S.page.push("signin");
+  else { S.win = "signin"; S.open = false; S.gear = false; }
 }
+// A menu-bar-only app is easy to miss, so with no Accounts B opens sign-in by itself.
+function firstLaunch() { if (S.variant === "B" && !accounts().length && !S.signin) startSignin(null); }
 let toastTimer;
 const ACTIONS = {
   toggle: () => { S.open = !S.open; S.sub = null; },
   prev: () => cycle(-1), next: () => cycle(1),
   sub: arg => { S.sub = S.sub === arg ? null : arg; },
-  settings: arg => { S.tab = arg; S.open = false; S.sub = null; S.win = "settings"; },
+  settings: arg => { S.tab = arg; S.open = false; S.sub = null; S.gear = false; S.win = "settings"; },
+  btab: arg => { S.btab = arg; },
+  gear: () => { S.gear = !S.gear; },
+  showTransfers: () => { S.win = "transfers"; S.open = false; },
+  retry: id => { S.retried.push(id); flash("Retries the upload."); },
+  appearance: arg => { S.appearance = arg; setURL(); },
   tab: arg => { S.tab = arg; },
   closeWin: () => { S.win = null; },
   addAccount: () => startSignin(null),
@@ -592,15 +690,15 @@ const ACTIONS = {
   },
   openSysSettings: () => { S.signin.waiting = true; flash("Opens System Settings at Login Items & Extensions > File Providers. Kumo watches for the switch and moves on by itself."); },
   closeSignin: () => { S.signin = null; S.win = null; if (S.sheet === "signin") S.sheet = null; if (S.variant === "C") S.page = ["home"]; },
-  askRemove: id => { if (S.variant === "A" || S.win === "settings") { S.alert = "remove:" + id; S.open = false; } else if (S.variant === "B") { S.win = null; S.sheet = "remove:" + id; S.open = true; } else S.page.push("remove:" + id); },
+  askRemove: id => { if (S.variant === "C") S.page.push("remove:" + id); else { S.alert = "remove:" + id; S.open = false; } },
   doRemove: id => { S.removed.push(id); S.alert = null; S.sheet = null; S.page = ["home"]; S.filter = "all"; flash("Account removed. Its Drive left Finder; MEGA is untouched."); },
   cancelRemove: () => { S.sheet = null; }, cancelAlert: () => { S.alert = null; },
   closeSheet: () => { S.sheet = null; },
   sheetPause: () => { S.sheet = "pause"; },
   pauseA: () => { S.paused = "1 hour"; },
-  pause: arg => { S.paused = arg; S.sheet = null; },
-  resume: () => { S.paused = null; },
-  quitA: () => { S.alert = "quit"; S.open = false; },
+  pause: arg => { S.paused = arg; S.sheet = null; S.gear = false; },
+  resume: () => { S.paused = null; S.gear = false; },
+  quitA: () => { S.alert = "quit"; S.open = false; S.gear = false; },
   quitC: () => flash("Quits Kumo. Open question: warn first, as in variant A?"),
   filter: arg => { S.filter = arg; },
   push: arg => { S.page.push(arg); }, pop: () => { S.page.pop(); },
@@ -622,7 +720,9 @@ document.addEventListener("input", e => {
   const el = e.target;
   if (el.dataset.rule !== undefined) { S.rules[+el.dataset.rule][el.dataset.key] = el.value; if (el.tagName === "SELECT") render(); return; }
   const m = el.dataset.model; if (!m) return;
-  if (m === "scenario") { S.scenario = el.value; S.paused = null; S.removed = []; S.filter = "all"; setURL(); render(); return; }
+  if (m === "scenario") { S.scenario = el.value; S.paused = null; S.removed = []; S.retried = []; S.filter = "all"; firstLaunch(); setURL(); render(); return; }
+  if (m === "macos") { S.macos = el.value; setURL(); render(); return; }
+  if (m === "twFilter") { S.twFilter = el.value; render(); return; }
   if (m === "ignoreScope") { S.ignoreScope = el.value; return; }
   if (m === "ignoreText") { S.ignoreText = el.value; const keep = el.selectionStart; render(); const t = document.querySelector("textarea.code"); t.focus(); t.setSelectionRange(keep, keep); return; }
   if (m === "signin.email") { S.signin.email = el.value; return; }
@@ -634,6 +734,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") { cycle(1); render(); }
 });
 setInterval(() => { if (transfers().length) { S.tick++; if (!document.activeElement || !document.activeElement.closest("input, textarea, select")) render(); } }, 1500);
+firstLaunch();
 // ?then=action:arg,action:arg replays clicks after load, to share or screenshot a deeper state.
 for (const step of (params.get("then") || "").split(",").filter(Boolean)) {
   const i = step.indexOf(":");
