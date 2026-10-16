@@ -21,7 +21,6 @@ Read the matching note before re-investigating:
 - Air Live Drive is a behavioural reference: compare against its observable behaviour and bundle metadata, and write Kumo's code from Apple's documentation and the MEGA SDK.
 - Inspect File Provider state with `fileproviderctl evaluate <path>` and `/usr/bin/log show`. In zsh, plain `log` is a shell builtin.
 - Use REA (the `reverse-engineer-anything` skill) for claims about shipped binaries such as Air Live Drive or MEGAsync.
-- Several agent sessions run at once, each in its own worktree. They share the test MEGA accounts, MEGAcmd's single login, and the spikes' app-group containers under `~/Library/Group Containers/`. Put the test account's sample tree back as you found it before your session ends.
 
 ## Agent skills
 
