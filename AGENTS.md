@@ -4,6 +4,11 @@ Kumo is a macOS app that puts a MEGA account in Finder through Apple's File Prov
 
 The project is in planning; there is no app code yet. Work is charted on the wayfinder map [Kumo v1 spec](https://github.com/ranokay/kumo/issues/1). Run `/wayfinder https://github.com/ranokay/kumo/issues/1` to pick up the next ticket.
 
+## Assets
+
+App icons, menu bar images, and branding live in `assets/brand/`. Read
+[the asset guide](assets/brand/README.md) before wiring or changing them.
+
 ## Prior findings
 
 Read the matching note before re-investigating:
