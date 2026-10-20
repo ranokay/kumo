@@ -15,8 +15,20 @@ One Account's place in Finder's sidebar, labelled with the account's email. It h
 _Avoid_: domain, mount, volume
 
 **Shared with me**:
-The top-level folder in a Drive that holds folders other MEGA users share with the Account, under the access level they granted.
+The top-level folder in a Drive that holds the Account's Shared folders.
 _Avoid_: incoming shares, inshares
+
+**Shared folder**:
+A folder another MEGA user shares with the Account. It appears in Shared with me, and its Access level decides what the Account can change in it.
+_Avoid_: share, incoming share, inshare
+
+**Access level**:
+What the owner of a Shared folder lets the Account do in it: read-only, read/write (add items but change none), or full access.
+_Avoid_: permission, rights
+
+**Recovered folder**:
+A folder in the Account's own Cloud Drive that holds files Kumo couldn't upload where they were, such as edits in a Shared folder the Account lost access to.
+_Avoid_: rescue folder, lost and found
 
 **Rubbish Bin**:
 An Account's MEGA trash, shown as the Trash in Finder. Items moved there can be restored; deleting one from there is permanent.
@@ -33,7 +45,7 @@ Bringing a Placeholder's content onto disk, either when it is opened or on reque
 _Avoid_: hydrate, materialize, fetch
 
 **Keep Downloaded**:
-A mark on a file or folder telling Kumo to keep its content on disk, including files later added to a marked folder and new versions of marked files. Matches the Finder menu item of the same name.
+A mark on a file or folder telling Kumo to keep its content on disk, including files later added to a marked folder and new versions of marked files. Set and cleared with Kumo's own Finder actions, Keep Downloaded and Stop Keeping Downloaded, named after Finder's item for iCloud Drive.
 _Avoid_: pin, available offline, offline file
 
 **Remove Download**:
