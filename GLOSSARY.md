@@ -18,6 +18,10 @@ _Avoid_: domain, mount, volume
 The top-level folder in a Drive that holds folders other MEGA users share with the Account, under the access level they granted.
 _Avoid_: incoming shares, inshares
 
+**Rubbish Bin**:
+An Account's MEGA trash, shown as the Trash in Finder. Items moved there can be restored; deleting one from there is permanent.
+_Avoid_: recycle bin, deleted files
+
 ### File states
 
 **Placeholder**:
@@ -43,5 +47,5 @@ One state of a file's content on MEGA. Saving a changed file creates a new versi
 _Avoid_: revision
 
 **Conflicted copy**:
-A file Kumo creates when a file changed both on the Mac and on MEGA before syncing. It holds the local edit, saved next to the cloud version, which keeps the original name.
+A file Kumo creates when a file's content changed both on the Mac and on MEGA before syncing. It holds the Mac's edit, next to the cloud version, which keeps the original name.
 _Avoid_: duplicate, conflict file
