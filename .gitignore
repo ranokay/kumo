@@ -8,3 +8,5 @@ xcuserdata/
 *.xcuserstate
 # spike build output
 spikes/*/out-*/
+# prototype build output
+prototypes/*/out/
