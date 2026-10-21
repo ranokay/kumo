@@ -25,6 +25,34 @@ let badgeArt = [
     BadgeArt(name: "recovered", symbol: "lifepreserver", colors: (0, 0), emboss: true),
 ]
 
+func art(_ name: String) -> BadgeArt { badgeArt.first { $0.name == name }! }
+
+/// Variant B's corner badge states in priority order. An item with one state shows its badge; an item with
+/// several shows a stacked badge, the first state in front and the second peeking out behind it.
+let cornerStates = ["kept", "conflict", "link", "readonly", "addonly", "full"]
+let cornerLabels = [
+    "kept": "Kept downloaded", "conflict": "Conflicted copy", "link": "Public link",
+    "readonly": "Shared folder: read-only", "addonly": "Shared folder: read/write, add only", "full": "Shared folder: full access",
+]
+
+struct StackArt {
+    let front: BadgeArt
+    let back: BadgeArt
+    var name: String { "\(front.name)-\(back.name)" }
+    var decorationID: String { extBundleID + ".b.stack." + name }
+
+    // Its hover label lists every state, read from the item's userInfo.
+    var plist: [String: Any] {
+        ["Identifier": decorationID, "Category": "Badge", "BadgeImageType": badgeUTIPrefix + "stack." + name,
+         "Label": ["NSStringFormat": "%@", "NSStringFormatValues": ["item.userInfo.bl"]]]
+    }
+}
+
+// The three Access levels never meet, so only kept, conflict and link can stand in front.
+let stackArt = cornerStates.prefix(3).enumerated().flatMap { i, front in
+    cornerStates.dropFirst(i + 1).map { StackArt(front: art(front), back: art($0)) }
+}
+
 enum Deco: String, CaseIterable {
     case aKept = "a.kept"
     case bKept = "b.kept", bLink = "b.link", bConflict = "b.conflict"

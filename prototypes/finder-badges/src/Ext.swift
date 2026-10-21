@@ -90,8 +90,16 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
             }
         }
         if let a = node.addedBy { u["addby"] = a }
+        if v == "B", cornerStatesOfNode.count > 1 { u["bl"] = cornerStatesOfNode.map { cornerLabels[$0]! }.joined(separator: ", ") }
         if node.folder { u["q"] = "12.4 GB" }
         return u
+    }
+
+    /// Variant B's corner badge states this item has, in priority order.
+    var cornerStatesOfNode: [String] {
+        let access = ["r": "readonly", "rw": "addonly", "full": "full"][node.access ?? ""]
+        let has = ["kept": node.marked, "conflict": node.conflicted, "link": node.link]
+        return cornerStates.filter { has[$0] == true || $0 == access }
     }
 
     var decorations: [NSFileProviderItemDecorationIdentifier]? {
@@ -102,10 +110,12 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
             if node.marked { d.append(.aKept) }
         case "B":
             // Finder drew the second of two corner badges, against the header's "first", so return one at most.
-            let access: Deco? = ["r": .bReadOnly, "rw": .bAddOnly, "full": .bFull][node.access ?? ""]
-            let corner: [Deco?] = [node.marked ? .bKept : nil, node.conflicted ? .bConflict : nil, node.link ? .bLink : nil, access]
-            if let first = corner.compactMap({ $0 }).first { d.append(first) }
-            if node.recovered { d.append(.bRecovered) }
+            let states = cornerStatesOfNode
+            var ids: [String] = []
+            if states.count == 1 { ids.append(Deco(rawValue: "b." + states[0])!.id) }
+            if states.count > 1 { ids.append(StackArt(front: art(states[0]), back: art(states[1])).decorationID) }
+            if node.recovered { ids.append(Deco.bRecovered.id) }
+            return ids.map { NSFileProviderItemDecorationIdentifier($0) }
         default:
             if node.marked { d.append(.cKept) }
             if node.conflicted { d.append(.cConflict) }

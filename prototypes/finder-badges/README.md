@@ -24,7 +24,7 @@ State lives in the app-group container under `PROTOTYPE-finder-badges-wipe-me/`.
 | Item | State |
 |---|---|
 | `Photos/` | Keep Downloaded mark on the folder, three pictures inside |
-| `Taxes 2025.pdf` | Keep Downloaded mark on the file |
+| `Taxes 2025.pdf` | Keep Downloaded mark on the file, and a public link |
 | `Invoice 0142.pdf` | has a public link |
 | `Projects/` | a folder the Account shares with others |
 | `Report.docx` | has three versions |
@@ -41,7 +41,7 @@ Every item in a Shared folder reports `isShared` and its owner, in all three var
 
 **A · Finder only.** One badge, Apple's own pin (`com.apple.icon-decoration.badge.pinned`), on marked items. Nothing else is badged; sharing relies on what Finder shows for `isShared`. Actions: Keep Downloaded, Stop Keeping Downloaded, Copy Link, Refresh.
 
-**B · Kumo badges.** The user's choice. Custom corner badges for kept, Conflicted copy, link, and each Shared folder's Access level (eye read-only, tray read/write, pencil full access). Each item gets one corner badge at most, in that order, so `Team` shows kept, not full access. The Recovered folder gets an embossed life ring. Shared folders get no badge of Kumo's: Finder already embosses them and writes "Shared by Alice" or "Shared by Me" under them. Actions: Keep Downloaded, Stop Keeping Downloaded, Get Link, Remove Link, Share Folder on mega.nz…, Version History on mega.nz…, Show on mega.nz, Refresh.
+**B · Kumo badges.** The user's choice. Custom corner badges for kept, Conflicted copy, link, and each Shared folder's Access level (eye read-only, tray read/write, pencil full access), in that priority. An item with one of these states shows its badge. An item with several shows a stacked badge: the first state in front, the second state's colour peeking out behind, and a label listing every state, filled from the item's `userInfo` (`Taxes 2025.pdf`, `Shared with me/Team`). The Recovered folder gets an embossed life ring. Shared folders get no badge of Kumo's: Finder already embosses them and writes "Shared by Alice" or "Shared by Me" under them. Actions: Keep Downloaded, Stop Keeping Downloaded, Get Link, Remove Link, Share Folder on mega.nz…, Version History on mega.nz…, Show on mega.nz, Refresh.
 
 **C · Words.** Text beside the icon instead of pictures (`Sharing` category): "Alice · Read-only" on Shared folders, "Added by Carol" inside them, "Shared by you", "Public link". System pin and warning badges for kept items and Conflicted copies. It also tries iCloud Drive's undocumented `FolderStatus` category, "12.4 GB available on MEGA". Actions use MEGA's name: Copy MEGA Link, Show on mega.nz, Refresh from MEGA, plus the two Keep Downloaded actions.
 
@@ -67,6 +67,7 @@ Moving an item out of a Shared folder, or out of `Projects`, asks first, and so 
 - The system caches a badge type's icon by identifier. New artwork for an existing identifier doesn't show; a new identifier does.
 - `FolderBadge` art whose type conforms to `com.apple.icon-decoration.badge`, as the header asks, is drawn as a small corner glyph. Conforming to `com.apple.icon-decoration.emboss` embosses it on the folder.
 - With two `Badge` decorations, Finder drew the second, not the first as the header says. Kumo returns one per category.
+- A badge's `Label` can be filled from the item's `userInfo`. Finder resolves it into the icon's accessibility description: VoiceOver reads `Taxes 2025.pdf` as "Taxes 2025.pdf, Kept downloaded, Public link".
 - `isShared` and `ownerNameComponents` alone give a folder Apple's shared emboss and a "Shared by Carol" line (`com.apple.FileProvider.SharedByOther`); `isSharedByCurrentUser` gives "Shared by Me".
 - Finder adds its own lock badge to a folder the Account can't write to, such as `Shared with me`.
 - The system evaluates action rules with `inheritedUserInfo` as the header describes: Keep Downloaded shows on `Notes.txt`, Stop Keeping Downloaded on the marked `Photos`, and neither on a picture inside it. The rules test whether `kd.inherited` is present, because `NSPredicate` throws when a subscripted dotted key is missing.

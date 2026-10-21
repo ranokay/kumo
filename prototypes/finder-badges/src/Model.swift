@@ -155,7 +155,7 @@ struct Seed {
             let v = folder(title, in: rootID) { $0.variant = key }
             let photos = folder("Photos", in: v) { $0.marked = true }
             for i in 1...3 { file("Lisbon 0\(i).jpg", in: photos) }
-            file("Taxes 2025.pdf", in: v) { $0.marked = true }
+            file("Taxes 2025.pdf", in: v) { $0.marked = true; $0.link = true }
             file("Invoice 0142.pdf", in: v) { $0.link = true }
             let projects = folder("Projects", in: v) { $0.outgoing = true }
             file("Plan.md", in: projects)
