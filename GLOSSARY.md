@@ -61,3 +61,11 @@ _Avoid_: revision
 **Conflicted copy**:
 A file Kumo creates when a file's content changed both on the Mac and on MEGA before syncing. It holds the Mac's edit, next to the cloud version, which keeps the original name.
 _Avoid_: duplicate, conflict file
+
+**Ignore rule**:
+A line in a `.megaignore` file naming files or folders that don't sync between the Mac and MEGA.
+_Avoid_: exclusion, exclusion rule, filter
+
+**Ignored item**:
+A file or folder an Ignore rule keeps out of sync. One on the Mac stays only on the Mac, and Finder labels it Ineligible. One on MEGA stays out of the Drive.
+_Avoid_: excluded item, unsynced file
