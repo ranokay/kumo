@@ -21,7 +21,7 @@ try writePlist(bundleBasics.merging([
         [
             "UTTypeIdentifier": badgeUTIPrefix + art.name,
             "UTTypeDescription": "Kumo prototype badge: \(art.name)",
-            "UTTypeConformsTo": ["com.apple.icon-decoration.badge"],
+            "UTTypeConformsTo": [art.emboss ? "com.apple.icon-decoration.emboss" : "com.apple.icon-decoration.badge"],
             "UTTypeIconFile": "\(art.name).icns",
             "UTTypeIcons": ["UTTypeIconFile": "\(art.name).icns"],
         ]
@@ -55,6 +55,7 @@ func rgb(_ hex: UInt32) -> NSColor {
 }
 
 /// Draws a badge like the system's: a gradient circle with a white glyph, or a dark glyph alone for embossing.
+/// Finder draws every badge in a slot of fixed size, so the circle fills the whole canvas.
 func png(_ art: BadgeArt, _ px: Int) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -62,14 +63,15 @@ func png(_ art: BadgeArt, _ px: Int) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let s = CGFloat(px)
     if !art.emboss {
-        let inset = s * 0.04
-        let circle = NSBezierPath(ovalIn: NSRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset))
+        let circle = NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: s, height: s).insetBy(dx: 0.5, dy: 0.5))
         NSGradient(starting: rgb(art.colors.0), ending: rgb(art.colors.1))!.draw(in: circle, angle: -90)
     }
-    let config = NSImage.SymbolConfiguration(pointSize: s * (art.emboss ? 0.6 : 0.46), weight: .semibold)
+    let config = NSImage.SymbolConfiguration(pointSize: 100, weight: .semibold)
         .applying(NSImage.SymbolConfiguration(paletteColors: [art.emboss ? .black : .white]))
     let glyph = NSImage(systemSymbolName: art.symbol, accessibilityDescription: nil)!.withSymbolConfiguration(config)!
-    let g = glyph.size
+    // Fit the glyph's longer side to a share of the canvas, so wide and tall symbols read the same size.
+    let fit = s * (art.emboss ? 0.8 : 0.6) / max(glyph.size.width, glyph.size.height)
+    let g = NSSize(width: glyph.size.width * fit, height: glyph.size.height * fit)
     glyph.draw(in: NSRect(x: (s - g.width) / 2, y: (s - g.height) / 2, width: g.width, height: g.height))
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!

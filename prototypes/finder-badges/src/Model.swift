@@ -80,7 +80,22 @@ enum Disk {
         return s
     }
 
-    static func wipe() { try? FileManager.default.removeItem(at: dir) }
+    /// Replaces the tree with a fresh seed. Generations keep rising and the old items become tombstones,
+    /// so Finder's change anchor still sees every difference.
+    static func reset() {
+        let old = read()
+        try? FileManager.default.removeItem(at: dir)
+        update { s in
+            s.gen = max(s.gen, old.gen) + 1
+            for id in s.nodes.keys { s.nodes[id]?.gen = s.gen }
+            for id in old.nodes.keys { s.tombstones[id] = s.gen }
+        }
+    }
+
+    /// Republishes every item, for when the extension's code changes what an item reports.
+    static func republish() {
+        update { s in for id in Array(s.nodes.keys) { s.touch(id) } }
+    }
 }
 
 extension Store {

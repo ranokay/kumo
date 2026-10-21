@@ -2,14 +2,17 @@
 // The build tool turns this into the Info.plists; the extension reads the decoration ids.
 import Foundation
 
-let badgeUTIPrefix = "dev.ranokay.kumoproto.badge."
+// The system caches a badge type's icon by identifier, so new artwork needs a new identifier.
+let badgeUTIPrefix = "dev.ranokay.kumoproto.badge.v2."
 
 /// Custom badge artwork for variant B, rendered from SF Symbols into .icns at build time.
 struct BadgeArt {
     let name: String
     let symbol: String
     let colors: (UInt32, UInt32)  // top and bottom of the circle's gradient
-    var emboss = false             // FolderBadge: a dark glyph the system embosses on the folder
+    // FolderBadge art. Conforming to com.apple.icon-decoration.badge drew it as a small black corner glyph,
+    // not an emboss, so this art conforms to com.apple.icon-decoration.emboss instead.
+    var emboss = false
 }
 
 let badgeArt = [
@@ -19,7 +22,6 @@ let badgeArt = [
     BadgeArt(name: "readonly", symbol: "eye.fill", colors: (0xB8B8BE, 0x7E7E86)),
     BadgeArt(name: "addonly", symbol: "tray.and.arrow.down.fill", colors: (0x5FD3C4, 0x1E9E8E)),
     BadgeArt(name: "full", symbol: "pencil", colors: (0x6BD47A, 0x2E9E46)),
-    BadgeArt(name: "shared", symbol: "person.2.fill", colors: (0, 0), emboss: true),
     BadgeArt(name: "recovered", symbol: "lifepreserver", colors: (0, 0), emboss: true),
 ]
 
@@ -27,7 +29,7 @@ enum Deco: String, CaseIterable {
     case aKept = "a.kept"
     case bKept = "b.kept", bLink = "b.link", bConflict = "b.conflict"
     case bReadOnly = "b.readonly", bAddOnly = "b.addonly", bFull = "b.full"
-    case bShared = "b.shared", bRecovered = "b.recovered"
+    case bRecovered = "b.recovered"
     case cKept = "c.kept", cConflict = "c.conflict"
     case cShare = "c.share", cAddedBy = "c.addedby", cSharedByYou = "c.sharedbyyou", cLink = "c.link", cRecovered = "c.recovered"
     case cStatus = "c.status"
@@ -49,7 +51,6 @@ enum Deco: String, CaseIterable {
         case .bReadOnly: return badge(badgeUTIPrefix + "readonly", "Shared folder, read-only")
         case .bAddOnly: return badge(badgeUTIPrefix + "addonly", "Shared folder, read/write: you can add files but not change them")
         case .bFull: return badge(badgeUTIPrefix + "full", "Shared folder, full access")
-        case .bShared: return badge(badgeUTIPrefix + "shared", "Shared", category: "FolderBadge")
         case .bRecovered: return badge(badgeUTIPrefix + "recovered", "Recovered files", category: "FolderBadge")
         case .cKept: return badge("com.apple.icon-decoration.badge.pinned", "Kept downloaded")
         case .cConflict: return badge("com.apple.icon-decoration.badge.warning", "Conflicted copy")

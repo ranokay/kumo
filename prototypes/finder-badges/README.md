@@ -13,6 +13,7 @@ Turn the Drive on once in System Settings > General > Login Items & Extensions >
 
 - `./proto.sh download-kept` asks the system to download everything the seed marks as Keep Downloaded.
 - `./proto.sh reset` restores the sample tree after experiments.
+- `./proto.sh republish` makes Finder reread every item after a code change. Close and reopen the Finder window to redraw badges.
 - `./proto.sh logs 10m` shows the extension's log.
 - `./proto.sh uninstall` removes the Drive and the extension.
 
@@ -40,7 +41,7 @@ Every item in a Shared folder reports `isShared` and its owner, in all three var
 
 **A · Finder only.** One badge, Apple's own pin (`com.apple.icon-decoration.badge.pinned`), on marked items. Nothing else is badged; sharing relies on what Finder shows for `isShared`. Actions: Keep Downloaded, Stop Keeping Downloaded, Copy Link, Refresh.
 
-**B · Kumo badges.** Custom artwork for every MEGA state. Corner badges: kept, link, Conflicted copy, and the Access level on each Shared folder (eye read-only, tray read/write, pencil full access). Embossed folder badges: people on shared folders, a life ring on Recovered. Each item shows only its first corner badge, so `Team` shows kept, not full access. Actions: Keep Downloaded, Stop Keeping Downloaded, Get Link, Remove Link, Share Folder on mega.nz…, Version History on mega.nz…, Show on mega.nz, Refresh.
+**B · Kumo badges.** The user's choice. Custom corner badges for kept, Conflicted copy, link, and each Shared folder's Access level (eye read-only, tray read/write, pencil full access). Each item gets one corner badge at most, in that order, so `Team` shows kept, not full access. The Recovered folder gets an embossed life ring. Shared folders get no badge of Kumo's: Finder already embosses them and writes "Shared by Alice" or "Shared by Me" under them. Actions: Keep Downloaded, Stop Keeping Downloaded, Get Link, Remove Link, Share Folder on mega.nz…, Version History on mega.nz…, Show on mega.nz, Refresh.
 
 **C · Words.** Text beside the icon instead of pictures (`Sharing` category): "Alice · Read-only" on Shared folders, "Added by Carol" inside them, "Shared by you", "Public link". System pin and warning badges for kept items and Conflicted copies. It also tries iCloud Drive's undocumented `FolderStatus` category, "12.4 GB available on MEGA". Actions use MEGA's name: Copy MEGA Link, Show on mega.nz, Refresh from MEGA, plus the two Keep Downloaded actions.
 
@@ -60,9 +61,13 @@ Moving an item out of a Shared folder, or out of `Projects`, asks first, and so 
 - Copy Link: the extension tries the pasteboard itself (logged), then the host app copies the link and posts a notification.
 - Drag a file out of `Shared with me/Team` into the variant folder for the alert.
 
-## Open technical questions this answers
+## What the prototype showed (macOS 27.2)
 
-- Whether a badge UTI exported by the host app (Nextcloud's pattern) is enough.
-- How the `Sharing` and `FolderStatus` text categories render, and where.
-- Whether action rules see `inheritedUserInfo` the way the header describes. The rules test for the key's presence, because subscripting a missing dotted key throws in `NSPredicate`.
-- Whether the extension may write the pasteboard.
+- A badge type exported by the host app with `UTTypeIconFile` works, as in Nextcloud. Finder draws custom badges in the same fixed slot as Apple's, so artwork can only grow by filling that slot: the circle fills the canvas and the glyph takes 60% of it.
+- The system caches a badge type's icon by identifier. New artwork for an existing identifier doesn't show; a new identifier does.
+- `FolderBadge` art whose type conforms to `com.apple.icon-decoration.badge`, as the header asks, is drawn as a small corner glyph. Conforming to `com.apple.icon-decoration.emboss` embosses it on the folder.
+- With two `Badge` decorations, Finder drew the second, not the first as the header says. Kumo returns one per category.
+- `isShared` and `ownerNameComponents` alone give a folder Apple's shared emboss and a "Shared by Carol" line (`com.apple.FileProvider.SharedByOther`); `isSharedByCurrentUser` gives "Shared by Me".
+- Finder adds its own lock badge to a folder the Account can't write to, such as `Shared with me`.
+- The system evaluates action rules with `inheritedUserInfo` as the header describes: Keep Downloaded shows on `Notes.txt`, Stop Keeping Downloaded on the marked `Photos`, and neither on a picture inside it. The rules test whether `kd.inherited` is present, because `NSPredicate` throws when a subscripted dotted key is missing.
+- `fileproviderctl evaluate <path>` prints an item's decorations and evaluates every action rule against it.

@@ -101,16 +101,10 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
         case "A":
             if node.marked { d.append(.aKept) }
         case "B":
-            if node.marked { d.append(.bKept) }
-            if node.conflicted { d.append(.bConflict) }
-            if node.link { d.append(.bLink) }
-            switch node.access {
-            case "r": d.append(.bReadOnly)
-            case "rw": d.append(.bAddOnly)
-            case "full": d.append(.bFull)
-            default: break
-            }
-            if node.access != nil || node.outgoing || node.sharedWithMe { d.append(.bShared) }
+            // Finder drew the second of two corner badges, against the header's "first", so return one at most.
+            let access: Deco? = ["r": .bReadOnly, "rw": .bAddOnly, "full": .bFull][node.access ?? ""]
+            let corner: [Deco?] = [node.marked ? .bKept : nil, node.conflicted ? .bConflict : nil, node.link ? .bLink : nil, access]
+            if let first = corner.compactMap({ $0 }).first { d.append(first) }
             if node.recovered { d.append(.bRecovered) }
         default:
             if node.marked { d.append(.cKept) }

@@ -25,8 +25,10 @@ case "add":
 case "remove":
     waitFor { done in NSFileProviderManager.remove(domain) { print("remove:", $0.map { "\($0)" } ?? "ok"); done() } }
 case "reset":
-    Disk.wipe()
-    _ = Disk.read()
+    Disk.reset()
+    signal()
+case "republish":
+    Disk.republish()
     signal()
 case "signal":
     signal()
@@ -54,5 +56,5 @@ case "link" where args.count == 4:
 case "open" where args.count == 2:
     NSWorkspace.shared.open(URL(string: args[1])!)
 default:
-    print("usage: KumoBadgesProto add | remove | reset | signal | download-kept")
+    print("usage: KumoBadgesProto add | remove | reset | republish | signal | download-kept")
 }

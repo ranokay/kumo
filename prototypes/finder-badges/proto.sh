@@ -1,5 +1,5 @@
 #!/bin/zsh
-# PROTOTYPE runner. usage: proto.sh install | reset | download-kept | logs | uninstall
+# PROTOTYPE runner. usage: proto.sh install | reset | republish | download-kept | logs | uninstall
 set -uo pipefail
 ROOT=${0:A:h}; APP=$ROOT/out/KumoBadgesProto.app; EXT=$APP/Contents/PlugIns/KumoBadgesExt.appex
 BIN=$APP/Contents/MacOS/KumoBadgesProto
@@ -13,9 +13,10 @@ install)
   echo "If the Drive is new, turn on \"Kumo Badges Prototype\" in System Settings > General > Login Items & Extensions > File Providers."
   ;;
 reset) $BIN reset ;;
+republish) $BIN republish ;;
 download-kept) $BIN download-kept ;;
-logs) /usr/bin/log show --last ${2:-5m} --style compact --predicate 'subsystem == "dev.ranokay.kumoproto.badges"' ;;
+logs) /usr/bin/log show --last ${2:-5m} --info --style compact --predicate 'subsystem == "dev.ranokay.kumoproto.badges"' ;;
 uninstall)
   $BIN remove; pluginkit -r $EXT; $LSREG -u $APP ;;
-*) echo "usage: proto.sh install | reset | download-kept | logs [5m] | uninstall" ;;
+*) echo "usage: proto.sh install | reset | republish | download-kept | logs [5m] | uninstall" ;;
 esac
