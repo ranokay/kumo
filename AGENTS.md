@@ -17,6 +17,7 @@ Read the matching note before re-investigating:
 - `docs/research/mega-sdk.md` covers MEGA SDK facts: license, Swift package, ranged reads, thumbnails, change feed.
 - `docs/research/signing.md` covers which signatures macOS accepts for a File Provider (spike in `spikes/fp-signing/`).
 - `docs/research/mega-sdk-build.md` covers building the MEGA SDK on macOS (the patch its Swift package needs, its outdated prebuilt dependencies), running it sandboxed, and its resume time and memory per node (spike in `spikes/mega-sdk-cli/`).
+- `docs/research/finder-decorations.md` covers how Finder draws File Provider badges, action rules and move alerts, where it departs from Apple's headers, and how to inspect them (prototype on the branch `prototype/finder-badges`).
 
 ## Constraints
 
