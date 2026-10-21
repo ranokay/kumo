@@ -152,7 +152,8 @@ final class Enumerator: NSObject, NSFileProviderEnumerator {
 
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
         let s = Disk.read()
-        let nodes = isWorkingSet ? Array(s.nodes.values) : s.children(of: container)
+        let nodes = (isWorkingSet ? Array(s.nodes.values) : s.children(of: container)).filter { !s.isHidden($0.id) }
+        log.info("enumerateItems \(self.container, privacy: .public): \(nodes.count) items")
         observer.didEnumerate(nodes.map { Item($0, s.context(of: $0.id)) })
         observer.finishEnumerating(upTo: nil)
     }
@@ -160,11 +161,13 @@ final class Enumerator: NSObject, NSFileProviderEnumerator {
     func enumerateChanges(for observer: NSFileProviderChangeObserver, from syncAnchor: NSFileProviderSyncAnchor) {
         let s = Disk.read()
         let since = Int(String(decoding: syncAnchor.rawValue, as: UTF8.self)) ?? 0
-        let changed = s.nodes.values.filter { $0.gen > since && (isWorkingSet || $0.parent == container) }
+        let changed = s.nodes.values.filter { $0.gen > since && (isWorkingSet || $0.parent == container) && !s.isHidden($0.id) }
         if !changed.isEmpty { observer.didUpdate(changed.map { Item($0, s.context(of: $0.id)) }) }
-        let gone = s.tombstones.filter { $0.value > since }.map { NSFileProviderItemIdentifier($0.key) }
+        let goneIDs = s.tombstones.filter { $0.value > since }.map(\.key)
+        let gone = goneIDs.map { NSFileProviderItemIdentifier($0) }
         if !gone.isEmpty { observer.didDeleteItems(withIdentifiers: gone) }
-        log.info("changes \(self.container, privacy: .public) since \(since): \(changed.count) updated, \(gone.count) deleted")
+        let names = changed.map(\.name).joined(separator: ", ")
+        log.info("changes \(self.container, privacy: .public) since \(since): updated [\(names, privacy: .public)], deleted \(goneIDs, privacy: .public)")
         observer.finishEnumeratingChanges(upTo: anchor(s.gen), moreComing: false)
     }
 
@@ -182,9 +185,11 @@ final class Ext: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCust
 
     func item(for identifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest,
               completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void) -> Progress {
-        if let item = makeItem(identifier.rawValue, Disk.read()) {
+        let s = Disk.read()
+        if !s.isHidden(identifier.rawValue), let item = makeItem(identifier.rawValue, s) {
             completionHandler(item, nil)
         } else {
+            log.info("item \(identifier.rawValue, privacy: .public) → noSuchItem")
             completionHandler(nil, NSFileProviderError(.noSuchItem))
         }
         return Progress()
@@ -200,7 +205,7 @@ final class Ext: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCust
         do {
             let url = try manager.temporaryDirectoryURL().appendingPathComponent(UUID().uuidString)
             try FileManager.default.copyItem(at: Disk.blob(n.id), to: url)
-            log.info("fetchContents \(n.name, privacy: .public)")
+            log.info("fetchContents \(n.name, privacy: .public) id \(n.id, privacy: .public)")
             completionHandler(url, Item(n, s.context(of: n.id)), nil)
         } catch {
             completionHandler(nil, nil, error)
@@ -212,6 +217,24 @@ final class Ext: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCust
                     options: NSFileProviderCreateItemOptions = [], request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
         let isFolder = itemTemplate.contentType?.conforms(to: .folder) ?? false
+        let tid = itemTemplate.itemIdentifier.rawValue
+        let pid = itemTemplate.parentItemIdentifier.rawValue
+        log.info("""
+            createItem \(itemTemplate.filename, privacy: .public) template id \(tid, privacy: .public) parent \(pid, privacy: .public) \
+            folder \(isFolder) fields \(fields.rawValue) options \(options.rawValue) contents \(url != nil) \
+            version \(itemTemplate.itemVersion.map { String(decoding: $0.contentVersion, as: UTF8.self) } ?? "nil", privacy: .public)
+            """)
+        let s0 = Disk.read()
+        if s0.rulesOn, matchesRule(itemTemplate.filename, folder: isFolder) {
+            log.info("createItem \(itemTemplate.filename, privacy: .public) → excludedFromSync (rule)")
+            completionHandler(nil, [], false, NSFileProviderError(.excludedFromSync))
+            return Progress()
+        }
+        if options.contains(.deletionConflicted), s0.isHidden(tid) {
+            log.info("createItem \(itemTemplate.filename, privacy: .public) → excludedFromSync (deletion conflict on a hidden item)")
+            completionHandler(nil, [], false, NSFileProviderError(.excludedFromSync))
+            return Progress()
+        }
         let item = Disk.update { s -> Item in
             s.gen += 1
             let id = String(UUID().uuidString.prefix(8)).lowercased()
@@ -222,6 +245,7 @@ final class Ext: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCust
             s.nodes[id] = n
             return Item(n, s.context(of: id))
         }
+        log.info("createItem \(itemTemplate.filename, privacy: .public) → created id \(item.node.id, privacy: .public)")
         completionHandler(item, [], false, nil)
         return Progress()
     }
@@ -230,6 +254,23 @@ final class Ext: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCust
                     contents newContents: URL?, options: NSFileProviderModifyItemOptions = [], request: NSFileProviderRequest,
                     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
         let id = item.itemIdentifier.rawValue
+        let isFolder = item.contentType?.conforms(to: .folder) ?? false
+        log.info("""
+            modifyItem \(item.filename, privacy: .public) id \(id, privacy: .public) fields \(changedFields.rawValue) \
+            options \(options.rawValue) contents \(newContents != nil) \
+            base \(String(decoding: version.contentVersion, as: UTF8.self), privacy: .public)
+            """)
+        let s0 = Disk.read()
+        let refusal: (String, NSFileProviderError.Code)? =
+            if s0.isExcludedLate(id) { ("late exclusion", .excludedFromSync) }
+            else if s0.rulesOn, changedFields.contains(.filename), matchesRule(item.filename, folder: isFolder) { ("rule", .excludedFromSync) }
+            else if s0.nodes[id]?.blockUpload == true, changedFields.contains(.contents) { ("upload blocked", .cannotSynchronize) }
+            else { nil }
+        if let (why, code) = refusal {
+            log.info("modifyItem \(item.filename, privacy: .public) → error \(code.rawValue) (\(why, privacy: .public))")
+            completionHandler(nil, [], false, NSFileProviderError(code))
+            return Progress()
+        }
         let result = Disk.update { s -> Item? in
             guard var n = s.nodes[id] else { return nil }
             if changedFields.contains(.filename) { n.name = item.filename }
@@ -255,7 +296,21 @@ final class Ext: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCust
     func deleteItem(identifier: NSFileProviderItemIdentifier, baseVersion version: NSFileProviderItemVersion,
                     options: NSFileProviderDeleteItemOptions = [], request: NSFileProviderRequest,
                     completionHandler: @escaping (Error?) -> Void) -> Progress {
-        Disk.update { $0.remove(identifier.rawValue) }
+        let id = identifier.rawValue
+        let outcome = Disk.update { s -> String in
+            guard let n = s.nodes[id] else { return "unknown id" }
+            // After a late exclusion the cloud copy stays; the prototype only stops enumerating it.
+            if s.isExcludedLate(id) || s.isHidden(id) {
+                s.nodes[id]?.hidden = true
+                return "\(n.name): forgotten, cloud copy kept"
+            }
+            s.remove(id)
+            return "\(n.name): removed"
+        }
+        log.info("""
+            deleteItem id \(id, privacy: .public) options \(options.rawValue) \
+            base \(String(decoding: version.contentVersion, as: UTF8.self), privacy: .public) → \(outcome, privacy: .public)
+            """)
         completionHandler(nil)
         return Progress()
     }

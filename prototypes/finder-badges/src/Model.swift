@@ -31,12 +31,22 @@ struct Node: Codable {
     var access: String?     // on Shared folder top folders: "r", "rw" or "full"
     var owner: String?      // on Shared folder top folders
     var addedBy: String?
+    // Exclusion experiments (EXCLUDED.md)
+    var hidden = false      // left out of enumerations, as an ignored cloud item would be
+    var excludeLate = false // modifyItem answers excludedFromSync
+    var blockUpload = false // modifyItem with contents fails with cannotSynchronize, so the edit stays pending
 }
 
 struct Store: Codable {
     var gen = 1
     var nodes: [String: Node] = [:]
     var tombstones: [String: Int] = [:]
+    var rulesOn = true
+}
+
+/// The prototype's ignore rule: names ending `.tmp`, and folders named `ignored`.
+func matchesRule(_ name: String, folder: Bool) -> Bool {
+    name.hasSuffix(".tmp") || (folder && name == "ignored")
 }
 
 /// What an item inherits from the folders above it.
@@ -123,6 +133,37 @@ extension Store {
         children(of: id).flatMap { [$0] + descendants(of: $0.id) }
     }
 
+    /// The item or a folder above it is hidden.
+    func isHidden(_ id: String) -> Bool {
+        var cur = nodes[id]
+        while let n = cur {
+            if n.hidden { return true }
+            cur = nodes[n.parent]
+        }
+        return false
+    }
+
+    /// The item or a folder above it is being excluded late.
+    func isExcludedLate(_ id: String) -> Bool {
+        var cur = nodes[id]
+        while let n = cur {
+            if n.excludeLate { return true }
+            cur = nodes[n.parent]
+        }
+        return false
+    }
+
+    /// Resolves a path relative to the Drive's root, such as `X/late-folder`, preferring visible items.
+    func node(atPath path: String) -> Node? {
+        var cur = rootID
+        for part in path.split(separator: "/").map(String.init) {
+            let named = children(of: cur).filter { $0.name == part }
+            guard let next = named.first(where: { !$0.hidden }) ?? named.first else { return nil }
+            cur = next.id
+        }
+        return nodes[cur]
+    }
+
     mutating func touch(_ id: String) {
         gen += 1
         nodes[id]?.gen = gen
@@ -179,6 +220,14 @@ struct Seed {
             let minutes = folder("Minutes", in: team) { $0.addedBy = "Dan" }
             file("2026-10-14.md", in: minutes) { $0.addedBy = "Dan" }
         }
+        // Exclusion experiments: plain items with full access, no variant decorations.
+        let x = folder("X", in: rootID)
+        for name in ["late-downloaded.txt", "late-placeholder.txt", "hide-placeholder.txt", "hide-downloaded.txt", "hide-edited.txt"] {
+            file(name, in: x)
+        }
+        let lateFolder = folder("late-folder", in: x)
+        file("downloaded.txt", in: lateFolder)
+        file("placeholder.txt", in: lateFolder)
         return s
     }
 

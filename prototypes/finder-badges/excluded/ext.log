@@ -1,0 +1,96 @@
+Timestamp               Ty Process[PID:TID]
+2026-10-21 06:00:45.408 fetchContents late-downloaded.txt id 9b17f85a
+2026-10-21 06:00:46.055 fetchContents downloaded.txt id 45cb5cfa
+2026-10-21 06:00:46.705 fetchContents hide-downloaded.txt id b5f74436
+2026-10-21 06:00:47.357 fetchContents hide-edited.txt id 2ab84e4a
+2026-10-21 06:01:01.013 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 06:01:01.016 modifyItem X fields 128
+2026-10-21 06:01:01.032 createItem a.tmp template id __fp/fs/docID(169662) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:01:01.033 createItem a.tmp → excludedFromSync (rule)
+2026-10-21 06:03:02.118 createItem a.tmp template id __fp/fs/docID(169662) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:03:02.120 createItem a.tmp → excludedFromSync (rule)
+2026-10-21 06:03:11.911 createItem a.tmp template id __fp/fs/docID(169662) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:03:11.913 createItem a.tmp → excludedFromSync (rule)
+2026-10-21 06:03:40.318 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 06:03:40.322 modifyItem X fields 128
+2026-10-21 06:03:40.338 createItem b.tmp template id __fp/fs/docID(169662) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:03:40.339 createItem b.tmp → excludedFromSync (rule)
+2026-10-21 06:03:57.769 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 06:03:57.773 modifyItem X fields 128
+2026-10-21 06:03:57.777 createItem sub template id __fp/fs/fileID(156942652) parent 9efcb448 folder true fields 1478 options 0 contents false version
+2026-10-21 06:03:57.783 createItem sub → created id ba2989a1
+2026-10-21 06:04:01.604 modifyItem sub id ba2989a1 fields 128 options 0 contents false base 1
+2026-10-21 06:04:01.607 modifyItem sub fields 128
+2026-10-21 06:04:01.610 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 06:04:01.613 modifyItem X fields 128
+2026-10-21 06:04:01.633 createItem b.tmp template id __fp/fs/docID(169662) parent ba2989a1 folder false fields 1479 options 0 contents true version
+2026-10-21 06:04:01.634 createItem b.tmp → excludedFromSync (rule)
+2026-10-21 06:04:12.153 modifyItem sub id ba2989a1 fields 128 options 0 contents false base 1
+2026-10-21 06:04:12.156 modifyItem sub fields 128
+2026-10-21 06:04:12.171 createItem a.txt template id __fp/fs/docID(169662) parent ba2989a1 folder false fields 1479 options 0 contents true version
+2026-10-21 06:04:12.178 createItem a.txt → created id 655f27b3
+2026-10-21 06:04:28.426 createItem ignored template id __fp/fs/fileID(156942741) parent 9efcb448 folder true fields 1478 options 0 contents false version
+2026-10-21 06:04:28.428 createItem ignored → excludedFromSync (rule)
+2026-10-21 06:04:28.428 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 06:04:28.431 modifyItem X fields 128
+2026-10-21 06:04:48.405 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 06:04:48.410 modifyItem X fields 128
+2026-10-21 06:04:48.425 createItem finder.tmp template id __fp/fs/docID(169670) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:04:48.427 createItem finder.tmp → excludedFromSync (rule)
+2026-10-21 06:07:14.627 modifyItem late-downloaded.txt id 9b17f85a fields 128 options 0 contents false base 1
+2026-10-21 06:07:14.630 modifyItem late-downloaded.txt → error -2010 (late exclusion)
+2026-10-21 06:07:14.950 deleteItem id 9b17f85a options 1 base 1 → late-downloaded.txt: forgotten, cloud copy kept
+2026-10-21 06:07:33.753 modifyItem late-placeholder.txt id 778d4cc4 fields 128 options 0 contents false base 1
+2026-10-21 06:07:33.755 modifyItem late-placeholder.txt → error -2010 (late exclusion)
+2026-10-21 06:07:33.780 fetchContents late-placeholder.txt id 778d4cc4
+2026-10-21 06:07:34.439 deleteItem id 778d4cc4 options 1 base 1 → late-placeholder.txt: forgotten, cloud copy kept
+2026-10-21 06:07:47.346 modifyItem late-folder id 48f1a596 fields 128 options 0 contents false base 1
+2026-10-21 06:07:47.348 modifyItem late-folder → error -2010 (late exclusion)
+2026-10-21 06:07:47.374 fetchContents placeholder.txt id d7b38bd1
+2026-10-21 06:07:47.970 deleteItem id 48f1a596 options 1 base 1 → late-folder: forgotten, cloud copy kept
+2026-10-21 06:07:47.991 item 45cb5cfa → noSuchItem
+2026-10-21 06:07:47.993 item d7b38bd1 → noSuchItem
+2026-10-21 06:08:56.702 changes NSFileProviderWorkingSetContainerItemIdentifier since 2: updated [sub, a.txt, X], deleted ["40d43ba7"]
+2026-10-21 06:09:09.536 changes NSFileProviderWorkingSetContainerItemIdentifier since 13: updated [], deleted ["b5f74436"]
+2026-10-21 06:09:22.730 modifyItem hide-edited.txt id 2ab84e4a fields 129 options 0 contents true base 1
+2026-10-21 06:09:22.732 modifyItem hide-edited.txt → error -2005 (upload blocked)
+2026-10-21 06:09:33.939 changes NSFileProviderWorkingSetContainerItemIdentifier since 14: updated [], deleted ["2ab84e4a"]
+2026-10-21 06:09:33.952 createItem hide-edited.txt template id 2ab84e4a parent 9efcb448 folder false fields 1479 options 2 contents true version 1
+2026-10-21 06:09:33.954 createItem hide-edited.txt → excludedFromSync (deletion conflict on a hidden item)
+2026-10-21 06:11:23.487 createItem ignored template id __fp/fs/fileID(156942741) parent 9efcb448 folder true fields 1478 options 0 contents false version
+2026-10-21 06:11:23.495 createItem ignored → created id e8c4bfdf
+2026-10-21 06:11:23.497 createItem late-folder template id __fp/fs/fileID(156941805) parent 9efcb448 folder true fields 1478 options 0 contents false version
+2026-10-21 06:11:23.502 createItem late-folder → created id 682b742d
+2026-10-21 06:11:23.536 createItem late-placeholder.txt template id __fp/fs/docID(169659) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:11:23.543 createItem late-placeholder.txt → created id 5b6c4877
+2026-10-21 06:11:23.544 createItem finder.tmp template id __fp/fs/docID(169670) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:11:23.550 createItem finder.tmp → created id 3cfacbd1
+2026-10-21 06:11:23.550 createItem late-downloaded.txt template id __fp/fs/docID(169658) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:11:23.556 createItem late-downloaded.txt → created id 5ec73a38
+2026-10-21 06:11:23.592 createItem inner.txt template id __fp/fs/docID(169669) parent e8c4bfdf folder false fields 1479 options 0 contents true version
+2026-10-21 06:11:23.598 createItem inner.txt → created id 5b0cb9b7
+2026-10-21 06:11:23.599 createItem downloaded.txt template id __fp/fs/docID(169660) parent 682b742d folder false fields 1479 options 0 contents true version
+2026-10-21 06:11:23.605 createItem downloaded.txt → created id ac59d2cf
+2026-10-21 06:11:23.606 createItem placeholder.txt template id __fp/fs/docID(169661) parent 682b742d folder false fields 1479 options 0 contents true version
+2026-10-21 06:11:23.612 createItem placeholder.txt → created id 9c774445
+2026-10-21 06:12:13.565 createItem hide-edited.txt template id __fp/fs/docID(169656) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:12:13.573 createItem hide-edited.txt → created id a36cf222
+2026-10-21 06:13:33.442 modifyItem a.txt id 655f27b3 fields 8 options 0 contents false base 1
+2026-10-21 06:13:33.447 modifyItem a.txt fields 8
+2026-10-21 06:13:36.876 modifyItem sub id ba2989a1 fields 128 options 0 contents false base 1
+2026-10-21 06:13:36.880 modifyItem sub fields 128
+2026-10-21 06:13:37.419 modifyItem a.txt id 655f27b3 fields 649 options 0 contents true base 1
+2026-10-21 06:13:37.426 modifyItem a.txt fields 649
+2026-10-21 06:14:25.718 modifyItem late-downloaded.txt id 5ec73a38 fields 128 options 0 contents false base 1
+2026-10-21 06:14:25.720 modifyItem late-downloaded.txt → error -2010 (late exclusion)
+2026-10-21 06:14:26.080 deleteItem id 5ec73a38 options 1 base 1 → late-downloaded.txt: forgotten, cloud copy kept
+2026-10-21 06:14:33.828 createItem late-downloaded.txt template id __fp/fs/docID(169658) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 06:14:33.835 createItem late-downloaded.txt → created id b553aa6b
+2026-10-21 06:14:47.138 modifyItem sub id ba2989a1 fields 128 options 0 contents false base 1
+2026-10-21 06:14:47.143 modifyItem sub fields 128
+2026-10-21 06:14:47.147 modifyItem renamed.tmp id 655f27b3 fields 2 options 0 contents false base 2
+2026-10-21 06:14:47.148 modifyItem renamed.tmp → error -2010 (rule)
+2026-10-21 06:14:47.341 deleteItem id 655f27b3 options 1 base 2 → a.txt: removed
+2026-10-21 06:15:02.017 modifyItem late-folder id 682b742d fields 128 options 0 contents false base 1
+2026-10-21 06:15:02.021 modifyItem late-folder fields 128
+2026-10-21 06:15:03.648 deleteItem id ac59d2cf options 1 base 1 → downloaded.txt: removed

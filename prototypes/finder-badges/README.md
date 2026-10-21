@@ -19,6 +19,8 @@ Turn the Drive on once in System Settings > General > Login Items & Extensions >
 
 State lives in the app-group container under `PROTOTYPE-finder-badges-wipe-me/`.
 
+The top-level folder `X` and the commands `show`, `exclude-late`, `hide`, `block-upload`, `rules` and `resolve-excluded` belong to the excluded-from-sync spike. See [EXCLUDED.md](EXCLUDED.md).
+
 ## The sample tree (in every variant)
 
 | Item | State |
