@@ -37,7 +37,9 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
         var read: NSFileProviderItemCapabilities = [.allowsReading]
         if node.folder { read.insert(.allowsContentEnumerating) }
         if node.id == rootID || node.variant != nil { return read.union(.allowsAddingSubItems) }
-        if node.id == trashID || node.sharedWithMe { return read }
+        // A read-only trash container left Finder's Move to Trash hanging; the trash must accept items.
+        if node.id == trashID { return read.union([.allowsAddingSubItems, .allowsWriting]) }
+        if node.sharedWithMe { return read }
         switch ctx.shareRoot?.access {
         case "r": return read
         case "rw": return node.folder ? read.union(.allowsAddingSubItems) : read

@@ -1,0 +1,55 @@
+Timestamp               Ty Process[PID:TID]
+2026-10-21 09:31:15.422 ┏7217b ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: CADAF39C-1C31-476D-AFB4-EB6984D8B315, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:31:15.422 ┏7217d ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: CADAF39C-1C31-476D-AFB4-EB6984D8B315, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:33:46.797 Removing domain <private> on extension <private> for pid=81886 name=KumoBadgesProto path=/Users/ranokay/Downloads/workspaces/kumo/.claude/worktrees/agent-af77dd844d13f1501/prototypes/finder-badges/out/KumoBadgesProto.app/Contents/MacOS/
+2026-10-21 09:33:46.812 removing FPFS domain data with mode removeAll
+2026-10-21 09:36:34.863 ┏72567 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 9089DEA7-04A3-46CE-9051-CA6C166837BF, options: --------m (0x40000000), range: <full>)
+2026-10-21 09:36:35.034 ┏7260b ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 7FCAB824-6313-4E5B-A61D-09059AEC224E, options: w-------- (0x1), range: <full>)
+2026-10-21 09:36:35.045 ┏7261c ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: FEB802F7-51F1-4808-8508-756CCC42ED9A, options: w-------- (0x1), range: <full>)
+2026-10-21 09:36:42.295 ┏72b17 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: D26D419B-4828-448B-8649-78E6945D507A, options: --------m (0x40000000), range: <full>)
+2026-10-21 09:36:42.357 ┏72b57 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 80E655D5-67F9-4FE4-820E-8682CB2E6376, options: --------m (0x40000000), range: <full>)
+2026-10-21 09:36:46.748 ┏72c6d  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: true)
+2026-10-21 09:36:46.769 ┏72c9c  💡 trigger: itemIgnoreStateChanged(.main(docID(169695)), isIgnored: true)
+2026-10-21 09:36:46.917  ✍️  persist job: <FS4 ⏯  ignore-children(fileID(156964570)) why: sched:background#1792564606.915358>
+2026-10-21 09:36:46.926  ✍️  persist job: <FS5 ⏯  ignore-children(docID(169695)) why: sched:background#1792564606.925126>
+2026-10-21 09:36:46.932 ┳72d04 ✅  done executing <FS4 ✅  ignore-children(fileID(156964570)) why: sched:background#1792564606.915358> [duration 1ms83µs]
+2026-10-21 09:36:46.932 ┏72d08  💡 trigger: itemIgnoreStateChanged(.main(docID(169696)), isIgnored: true)
+2026-10-21 09:36:46.933 ┳72d05 ✅  done executing <FS5 ✅  ignore-children(docID(169695)) why: sched:background#1792564606.925126> [duration 1ms495µs]
+2026-10-21 09:36:54.976 ┏72d47 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: CF32DDC7-F953-4F5C-B302-1EBD7CE9144B, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:36:54.976 ┏72d49 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: CF32DDC7-F953-4F5C-B302-1EBD7CE9144B, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:37:04.320 ┏72e33 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: F3F551D0-1DCE-4E5D-A83D-EB7DA1D234EC, options: ----r---- (0x20000), range: <full>)
+2026-10-21 09:37:19.739 ┏72ed2 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: F7396DC5-11E3-462D-BAAE-7C583AF23D1B, options: ----r---- (0x20000), range: <full>)
+2026-10-21 09:37:19.739 ┏72ed4 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: F7396DC5-11E3-462D-BAAE-7C583AF23D1B, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:37:19.850 ┏72eff  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: false)
+2026-10-21 09:37:19.869 ┏72f15  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: true)
+2026-10-21 09:37:19.879  ✍️  persist job: <FS1 ⏯  ignore-children(fileID(156964570)) why: sched:background#1792564639.876844>
+2026-10-21 09:37:19.889 ┳72f30 ✅  done executing <FS1 ✅  ignore-children(fileID(156964570)) why: sched:background#1792564639.876844> [duration 603µs]
+2026-10-21 09:37:24.836 ┏72f8e  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: false)
+2026-10-21 09:37:24.851 ┏72fa2  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: true)
+2026-10-21 09:37:24.855  ✍️  persist job: <FS1 ⏯  ignore-children(fileID(156964570)) why: sched:background#1792564644.853671>
+2026-10-21 09:37:24.864 ┳72fbe ✅  done executing <FS1 ✅  ignore-children(fileID(156964570)) why: sched:background#1792564644.853671> [duration 2ms872µs]
+2026-10-21 09:38:29.280 ┏73036 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: AA9871CA-5879-41A1-97D6-3740099C2E5B, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:38:29.539 ┏730d4  💡 trigger: itemIgnoreStateChanged(.main(docID(169695)), isIgnored: true)
+2026-10-21 09:38:29.701  ✍️  persist job: <FS1 ⏯  ignore-children(docID(169695)) why: sched:background#1792564709.6995>
+2026-10-21 09:38:29.703 ┳73139 ✅  done executing <FS1 ✅  ignore-children(docID(169695)) why: sched:background#1792564709.6995> [duration 76µs]
+2026-10-21 09:38:43.395 ┏731db ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 5F151D13-CDD3-459C-8BC2-25993AF4B0EE, options: --------- (0x200000), range: <full>)
+2026-10-21 09:38:43.458 ┏731ed ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 9167EFBD-0DBE-4DB2-BED7-F7863942398A, options: --------- (0x0), range: <full>)
+2026-10-21 09:38:45.129 ┏73237 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 7A0A250B-76A1-477B-8061-2C0169884E29, options: ----r---- (0x20000), range: <full>)
+2026-10-21 09:38:45.129 ┏7323a ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 7A0A250B-76A1-477B-8061-2C0169884E29, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:38:45.332 ┏7328e  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: false)
+2026-10-21 09:38:45.358 ┏732b8  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: true)
+2026-10-21 09:38:45.362  ✍️  persist job: <FS5 ⏯  ignore-children(fileID(156964570)) why: sched:background#1792564725.360383>
+2026-10-21 09:38:45.365  ✍️  persist job: <FS5 ⏯  ignore-children(fileID(156964570)) why: sched:background#1792564725.3639169>
+2026-10-21 09:38:45.372 ┳732d3 ✅  done executing <FS5 ✅  ignore-children(fileID(156964570)) why: sched:background#1792564725.360383> [duration 800µs]
+2026-10-21 09:38:45.374 ┏732df  💡 trigger: itemIgnoreStateChanged(.main(docID(169696)), isIgnored: true)
+2026-10-21 09:38:45.541  ✍️  persist job: <FS1 ⏯  ignore-children(docID(169696)) why: sched:background#1792564725.5391479>
+2026-10-21 09:38:45.547 ┳73372 ✅  done executing <FS1 ✅  ignore-children(docID(169696)) why: sched:background#1792564725.5391479> [duration 1ms357µs]
+2026-10-21 09:38:45.669 ┏73397 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 9ADFC019-FBD0-4A0E-BDE8-6E06FF06F92E, options: w-------- (0x1), range: <full>)
+2026-10-21 09:38:45.669 ┏73399 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: FC93621C-6C19-4FDE-8936-5E271F5EC4EF, options: --------- (0x200000), range: <full>)
+2026-10-21 09:38:45.676 ┏733a3 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 09D9BABC-671B-4391-A344-3DF88832BA9F, options: --------- (0x0), range: <full>)
+2026-10-21 09:40:24.778 ┏73660 ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 0B98D5C6-52B8-40BB-904F-D883F9FB2165, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:40:34.061 ┏736ce ⭕️ NSFileCoordinator requested <private> to provide item at <private> (consumer: <private>, readerID: 3B25A7C9-E0B1-4F09-BA38-576D8D1C9FEB, options: -------p- (0x20000000), range: <full>)
+2026-10-21 09:40:34.284 ┏736de  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: false)
+2026-10-21 09:40:34.302 ┏736f2  💡 trigger: itemIgnoreStateChanged(.main(fileID(156964570)), isIgnored: true)
+2026-10-21 09:40:34.307  ✍️  persist job: <FS3 ⏯  ignore-children(fileID(156964570)) why: sched:background#1792564834.305903>
+2026-10-21 09:40:34.323 ┳7371a ✅  done executing <FS3 ✅  ignore-children(fileID(156964570)) why: sched:background#1792564834.305903> [duration 8ms467µs]

@@ -107,6 +107,49 @@ Related observations:
   - The extension got `modifyItem` on `sub` (fields 128), then `modifyItem` on `a.txt` (fields 649: contents, last used date, modification date and extended attributes).
   - The extension got no `createItem` for the temp file.
 
+## 6. Moving an excluded item to the Trash
+
+Second run, 2026-10-21 09:31 to 09:41. Evidence: `excluded/ext-q6.log` (extension calls, from `log stream`) and `excluded/fileproviderd-q6.log`.
+
+### Trash support in the prototype (observed)
+
+- The host app never sets `supportsSyncingTrash`, which defaults to YES (`NSFileProviderDomain.h:240-255`). `fileproviderctl dump` lists the domain with `features: repl,syncTrash`, and the Drive has a `.Trash` folder at its root.
+- The extension answers `item(for: .trashContainer)` and enumerates the trash container's children.
+- The trash container's capabilities were read-only, so the Drive's `.Trash` was `dr-x`. A Finder Move to Trash of a synced file then stalled. Finder showed "Moving 'q6-synced.txt' to 'Trash'" indefinitely, the extension got no call, and fileproviderd logged only an `NSFileCoordinator requested ... to provide item` (options 0x20000000).
+- Finder's stop button did not end the stalled move. `NSFileProviderManager.remove` waited until Finder was relaunched, then finished.
+- Fix: the trash container now reports `allowsAddingSubItems` and `allowsWriting`. After rebuilding and re-adding the domain, `.Trash` is `drwx`. The domain came back enabled without any action in System Settings.
+- Baseline after the fix: Finder's Move to Trash (Finder `delete` through AppleScript) of a synced file gave `modifyItem` with fields 4 (parent). The file moved to the Drive's `.Trash`.
+
+### Move to Trash (observed)
+
+Test items: `X/trash-me.tmp`, refused in `createItem`, and `X/q6/ignored/inside.txt`. The folder `X/q6/ignored` was refused, and `inside.txt` never reached the extension.
+
+| Item | Extension calls | Where the file went |
+|---|---|---|
+| `trash-me.tmp` | none for the file. Only `modifyItem` on `X` (fields 128) | `~/.Trash/trash-me.tmp`, the user's home Trash. Finder's AppleScript result was `document file trash-me.tmp of item .Trash of folder ranokay`. `evaluate` there answers "No item for URL". |
+| `q6/ignored/inside.txt` | `createItem ignored` again, refused. Then `createItem inside.txt` with parent `NSFileProviderTrashContainerItemIdentifier`, options 0, template `__fp/fs/docID(169696)` | The Drive's `.Trash`. The extension accepted the item (`.txt` matches no rule), so it now exists in the fake cloud's trash. `evaluate` reports `isTrashed = 1`, `isUploaded = 1`, `isExcludedFromSync = 0`. |
+
+fileproviderd tracks the children of an excluded folder as "ignored". The log shows `itemIgnoreStateChanged(.main(docID(169696)), isIgnored: true)` when `ignored` is refused. While Finder moved `inside.txt` out, the folder flipped `isIgnored: false` and back to `true`.
+
+Finder's Trash window lists items from the home Trash and the Drive's trash together. `trash-me.tmp` shows no status glyph there.
+
+### Put Back (observed)
+
+Put Back used File > Put Back on the item, selected in Finder's Trash window, through cua-driver `invoke_menu`.
+
+- **`trash-me.tmp`** returned to `X`. The system sent `createItem` with the same template id as before trashing (`__fp/fs/docID(169695)`) and the original parent. The extension refused it, so the file is excluded again: `isExcludedFromSync = 1`, -2010, the same as before.
+- **`inside.txt`** returned to `X/q6/ignored/`. The system sent `createItem ignored` again (refused), then `deleteItem` for the trashed copy's identifier `165561fd`, options 1. Afterwards `evaluate` on `inside.txt` answers "No item for URL" again, its state before trashing. The prototype passed that `deleteItem` to its fake cloud, which removed the trashed copy.
+
+### Delete Immediately (substitute observed, Finder command not tested)
+
+- Not tested in Finder: "Delete Immediately…" is the Option-key alternate of Move to Trash.
+  - Pressing it through accessibility did nothing.
+  - ⌥⌘⌫ sent to Finder's process in the background failed to deliver.
+  - Foreground keyboard control of the desktop was not used.
+- Substitute: a coordinated delete. It runs `NSFileCoordinator` `coordinate(writingItemAt:options: .forDeleting)`, then `FileManager.removeItem`, with no Trash.
+- **`trash-me.tmp`.** The file is gone from disk and is in neither trash. The extension got nothing for it, only `modifyItem` on `X` (fields 128).
+- **`q6/ignored/inside.txt`.** The file is gone from disk. The extension got `createItem ignored` again (refused) and nothing for `inside.txt`.
+
 ## Prototype limits
 
 - After the rule was lifted, the extension created new identifiers for items whose old nodes it still kept hidden. The fake cloud ignores the name clash.

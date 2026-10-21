@@ -1,0 +1,46 @@
+Timestamp               Ty Process[PID:TID]
+2026-10-21 09:31:03.424 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 09:31:03.428 modifyItem X fields 128
+2026-10-21 09:31:03.434 createItem q6 template id __fp/fs/fileID(156962831) parent 9efcb448 folder true fields 1478 options 0 contents false version
+2026-10-21 09:31:03.442 createItem q6 → created id 80a33724
+2026-10-21 09:31:03.480 createItem trash-me.tmp template id __fp/fs/docID(169683) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 09:31:03.482 createItem trash-me.tmp → excludedFromSync (rule)
+2026-10-21 09:31:03.483 createItem ignored template id __fp/fs/fileID(156962832) parent 80a33724 folder true fields 1478 options 0 contents false version
+2026-10-21 09:31:03.485 createItem ignored → excludedFromSync (rule)
+2026-10-21 09:31:03.487 createItem q6-synced.txt template id __fp/fs/docID(169682) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 09:31:03.498 createItem q6-synced.txt → created id 65681008
+2026-10-21 09:36:46.721 modifyItem q6 id 80a33724 fields 128 options 0 contents false base 1
+2026-10-21 09:36:46.724 modifyItem q6 fields 128
+2026-10-21 09:36:46.733 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 09:36:46.735 modifyItem X fields 128
+2026-10-21 09:36:46.739 createItem ignored template id __fp/fs/fileID(156964570) parent 80a33724 folder true fields 1478 options 0 contents false version
+2026-10-21 09:36:46.740 createItem ignored → excludedFromSync (rule)
+2026-10-21 09:36:46.762 createItem trash-me.tmp template id __fp/fs/docID(169695) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 09:36:46.763 createItem trash-me.tmp → excludedFromSync (rule)
+2026-10-21 09:36:55.185 modifyItem q6-synced.txt id 65681008 fields 4 options 0 contents false base 1
+2026-10-21 09:36:55.188 modifyItem q6-synced.txt fields 4
+2026-10-21 09:36:55.193 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 09:36:55.196 modifyItem X fields 128
+2026-10-21 09:37:00.132 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 09:37:00.136 modifyItem X fields 128
+2026-10-21 09:37:04.436 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 09:37:04.440 modifyItem X fields 128
+2026-10-21 09:37:19.856 createItem ignored template id __fp/fs/fileID(156964570) parent 80a33724 folder true fields 1478 options 0 contents false version
+2026-10-21 09:37:19.858 createItem ignored → excludedFromSync (rule)
+2026-10-21 09:37:19.877 createItem inside.txt template id __fp/fs/docID(169696) parent NSFileProviderTrashContainerItemIdentifier folder false fields 1479 options 0 contents true version
+2026-10-21 09:37:19.886 createItem inside.txt → created id 165561fd
+2026-10-21 09:37:24.842 createItem ignored template id __fp/fs/fileID(156964570) parent 80a33724 folder true fields 1478 options 0 contents false version
+2026-10-21 09:37:24.844 createItem ignored → excludedFromSync (rule)
+2026-10-21 09:38:29.514 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 09:38:29.518 modifyItem X fields 128
+2026-10-21 09:38:29.533 createItem trash-me.tmp template id __fp/fs/docID(169695) parent 9efcb448 folder false fields 1479 options 0 contents true version
+2026-10-21 09:38:29.535 createItem trash-me.tmp → excludedFromSync (rule)
+2026-10-21 09:38:45.340 createItem ignored template id __fp/fs/fileID(156964570) parent 80a33724 folder true fields 1478 options 0 contents false version
+2026-10-21 09:38:45.342 createItem ignored → excludedFromSync (rule)
+2026-10-21 09:38:45.535 deleteItem id 165561fd options 1 base 1 → inside.txt: removed
+2026-10-21 09:38:50.370 modifyItem q6 id 80a33724 fields 128 options 0 contents false base 1
+2026-10-21 09:38:50.374 modifyItem q6 fields 128
+2026-10-21 09:40:25.310 modifyItem X id 9efcb448 fields 128 options 0 contents false base 1
+2026-10-21 09:40:25.315 modifyItem X fields 128
+2026-10-21 09:40:34.291 createItem ignored template id __fp/fs/fileID(156964570) parent 80a33724 folder true fields 1478 options 0 contents false version
+2026-10-21 09:40:34.293 createItem ignored → excludedFromSync (rule)
