@@ -52,6 +52,10 @@ _Avoid_: dataless file, stub
 Bringing a Placeholder's content onto disk, either when it is opened or on request.
 _Avoid_: hydrate, materialize, fetch
 
+**Upload**:
+Sending a new file or a saved edit from the Mac to MEGA. A change counts as synced only once MEGA has it. Until then, Finder shows the file as uploading and won't remove its download.
+_Avoid_: sync up, push
+
 **Keep Downloaded**:
 A mark on a file or folder telling Kumo to keep its content on disk, including files later added to a marked folder and new versions of marked files. Set and cleared with Kumo's own Finder actions, Keep Downloaded and Stop Keeping Downloaded, named after Finder's item for iCloud Drive.
 _Avoid_: pin, available offline, offline file
