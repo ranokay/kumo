@@ -1,17 +1,18 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+// MEGA_SDK=cmake links the xcframeworks build-cmake.sh makes from the SDK's CMake and vcpkg build.
+// Otherwise the SDK's own Swift package, with sdk-package.patch applied; fetch-sdk.sh sets it up.
+let sdk = Context.environment["MEGA_SDK"] == "cmake" ? "megasdk-cmake" : "sdk"
+
 let package = Package(
     name: "MegaSpike",
     platforms: [.macOS(.v26)],
-    dependencies: [
-        // MEGA SDK v10.21.0 with sdk-package.patch applied; fetch-sdk.sh sets it up.
-        .package(path: "vendor/sdk"),
-    ],
+    dependencies: [.package(path: "vendor/\(sdk)")],
     targets: [
         .executableTarget(
             name: "MegaSpike",
-            dependencies: [.product(name: "MEGASdk", package: "sdk"), "MegaApiShim"],
+            dependencies: [.product(name: "MEGASdk", package: sdk), "MegaApiShim"],
             // A sandboxed command-line tool needs an embedded Info.plist naming its bundle ID.
             linkerSettings: [.unsafeFlags([
                 "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
@@ -22,8 +23,8 @@ let package = Package(
         .target(
             name: "MegaApiShim",
             dependencies: [
-                .product(name: "MEGASdk", package: "sdk"),
-                .product(name: "MEGASdkCpp", package: "sdk"),
+                .product(name: "MEGASdk", package: sdk),
+                .product(name: "MEGASdkCpp", package: sdk),
             ]
         ),
     ],

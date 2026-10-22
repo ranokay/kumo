@@ -1,13 +1,15 @@
 #!/bin/zsh
 # Builds MegaSpike in release mode and signs it sandboxed with the Personal Team identity.
+# MEGA_SDK=cmake links the CMake and vcpkg build from build-cmake.sh and writes out-cli-cmake/.
 set -euo pipefail
-ROOT=${0:A:h}; OUT=$ROOT/out-cli; TEAM=2W2K6387KJ
+ROOT=${0:A:h}; TEAM=2W2K6387KJ
+VARIANT=${MEGA_SDK:+-$MEGA_SDK}; OUT=$ROOT/out-cli$VARIANT; SCRATCH=(--scratch-path $ROOT/.build$VARIANT)
 BID=dev.ranokay.kumo.megaspike; GROUP=$TEAM.group.$BID
 ID=E82CC46CB70543AAEFC13F8486AEC65CCD38D8B3
 cd $ROOT
-time xcrun swift build -c release --product MegaSpike
+time xcrun swift build -c release $SCRATCH --product MegaSpike
 rm -rf $OUT; mkdir -p $OUT
-cp "$(xcrun swift build -c release --show-bin-path)/MegaSpike" $OUT/MegaSpike
+cp "$(xcrun swift build -c release $SCRATCH --show-bin-path)/MegaSpike" $OUT/MegaSpike
 cat > $OUT/MegaSpike.entitlements <<ENT
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
