@@ -18,6 +18,7 @@ Read the matching note before re-investigating:
 - `docs/research/signing.md` covers which signatures macOS accepts for a File Provider and which keychain that signing allows (spikes in `spikes/fp-signing/` and `spikes/keychain-session/`).
 - `docs/research/mega-sdk-build.md` covers building the MEGA SDK on macOS (the patch its Swift package needs, its outdated prebuilt dependencies, and MEGA's CMake and vcpkg build packaged as xcframeworks), running it sandboxed, and its resume time and memory per node (spike in `spikes/mega-sdk-cli/`).
 - `docs/research/finder-decorations.md` covers how Finder draws File Provider badges, action rules and move alerts, where it departs from Apple's headers, and how to inspect them (prototype on the branch `prototype/finder-badges`).
+- `docs/research/diagnostics.md` covers what the MEGA SDK logs at each level and which secrets and names it leaks, how MEGAsync logs, and what a sandboxed app signed without a profile can read of unified logs, `fileproviderctl` and crash reports.
 - `docs/research/fp-excluded-items.md` covers items a File Provider refuses with `excludedFromSync`: what Finder shows, the calls around a late exclusion, and how they behave in the Trash (prototype on the branch `prototype/fp-excluded`).
 
 ## Constraints

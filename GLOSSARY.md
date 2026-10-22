@@ -77,3 +77,9 @@ _Avoid_: exclusion, exclusion rule, filter
 **Ignored item**:
 A file or folder an Ignore rule keeps out of sync. One on the Mac stays only on the Mac, and Finder labels it Ineligible. One on MEGA stays out of the Drive.
 _Avoid_: excluded item, unsynced file
+
+### Troubleshooting
+
+**Diagnostics export**:
+A zip of Kumo's logs and state, saved from Settings to look into a problem. It never holds a Session, password or key, and hides names and email addresses unless the user includes them.
+_Avoid_: bug report, log bundle, sysdiagnose

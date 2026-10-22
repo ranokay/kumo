@@ -8,7 +8,7 @@ File Provider Testing Mode lets a test decide when the system calls the extensio
 - Kumo Dev has its own bundle ID, app group, socket, item stores and Drives, and signs in only to the two test accounts. A test build never replaces the user's Kumo or sees their Account. A new domain stays off until the user enables it, so the user turns on each Kumo Dev Drive once, and live tests never add or remove a Drive.
 - Only one Kumo Dev can be installed, so live runs take turns through a lock on the Mac.
 - Debug builds of Kumo Dev answer test commands on a second socket in the app group: wait until the Drive is stable, read an item's row, go offline, force an SDK reload or a catch-up, stop at a named point, and sign an Account in again. Release builds leave them out. Waiting uses `waitForStabilization`, whose header names no entitlement, and then Kumo's own queue.
-- Tests assert on state (the item store, `fileproviderctl evaluate`, the files on disk, MEGA), not on log lines. A failed live test is never retried.
+- Tests assert on state (the item store, `fileproviderctl evaluate`, the files on disk, MEGA), not on log lines. A failed live test is never retried. It saves Kumo Dev's Diagnostics export, with names included, beside its results (ADR-0011).
 - No agent test runs the release build, so the manual checklist opens a file in the user's own Drive after each release.
 
 ## Considered options
