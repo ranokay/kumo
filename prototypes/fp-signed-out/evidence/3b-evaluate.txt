@@ -1,0 +1,60 @@
+== 08:05:38 fileproviderctl evaluate Disconnect/edit-me.txt
+            documentSize = 18;
+            filename = "edit-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            itemIdentifier = b133b1d5;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1004 \"Your device couldn\U2019t connect to the server. There may be a problem with the server or network.\" UserInfo={NSLocalizedFailureReason=Signed out of MEGA. Sign in to Kumo to reconnect., NSFileProviderErrorDomainDisconnectionStateKey=4}";
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 08:05:38 fileproviderctl evaluate Disconnect/new-while-disconnected.txt
+            documentSize = 17;
+            filename = "new-while-disconnected.txt";
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1004 \"Your device couldn\U2019t connect to the server. There may be a problem with the server or network.\" UserInfo={NSLocalizedFailureReason=Signed out of MEGA. Sign in to Kumo to reconnect., NSFileProviderErrorDomainDisconnectionStateKey=4}";
+== 08:05:38 fileproviderctl evaluate Disconnect/open-me.txt
+            documentSize = 46;
+            filename = "open-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 0;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            itemIdentifier = 7f53c11c;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1004 \"Your device couldn\U2019t connect to the server. There may be a problem with the server or network.\" UserInfo={NSLocalizedFailureReason=Signed out of MEGA. Sign in to Kumo to reconnect., NSFileProviderErrorDomainDisconnectionStateKey=4}";
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 08:05:38 fileproviderctl evaluate Disconnect/read-me.txt
+            documentSize = 46;
+            filename = "read-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = d459ee36;
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 08:05:38 fileproviderctl evaluate Disconnect/Never opened/Deeper
+            documentSize = 0;
+            filename = Deeper;
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 0;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = df7a8ee3;
+            versionIdentifier = {length = 1, bytes = 0x31};

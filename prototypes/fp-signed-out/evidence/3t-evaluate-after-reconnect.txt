@@ -1,0 +1,24 @@
+== 08:07:39 fileproviderctl evaluate Temporary/edit-me.txt
+            documentSize = 15;
+            filename = "edit-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = 2a7b360a;
+            versionIdentifier = {length = 1, bytes = 0x32};
+== 08:07:39 fileproviderctl evaluate Temporary/new-while-temporary.txt
+            documentSize = 14;
+            filename = "new-while-temporary.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = a27a37ab;
+            versionIdentifier = {length = 1, bytes = 0x31};

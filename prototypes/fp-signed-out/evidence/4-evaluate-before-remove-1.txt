@@ -1,0 +1,47 @@
+== 08:07:56 fileproviderctl evaluate Removal/dirty.txt
+            documentSize = 27;
+            filename = "dirty.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            itemIdentifier = 871498c9;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1000 \"Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\"\" UserInfo={NSDebugDescription=Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\", NSLocalizedDescription=You need to authenticate before accessing this item.}";
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 08:07:56 fileproviderctl evaluate Removal/new-dirty.txt
+            documentSize = 25;
+            filename = "new-dirty.txt";
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1000 \"Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\"\" UserInfo={NSDebugDescription=Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\", NSLocalizedDescription=You need to authenticate before accessing this item.}";
+== 08:07:56 fileproviderctl evaluate Removal/clean.txt
+            documentSize = 44;
+            filename = "clean.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = 35e92bdb;
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 08:07:56 fileproviderctl evaluate Removal/placeholder.txt
+            documentSize = 50;
+            filename = "placeholder.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 0;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = bb442110;
+            versionIdentifier = {length = 1, bytes = 0x31};

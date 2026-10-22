@@ -1,0 +1,61 @@
+== 07:59:36 fileproviderctl evaluate Auth/edit-me.txt
+            documentSize = 10;
+            filename = "edit-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            itemIdentifier = 67a18026;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1000 \"Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\"\" UserInfo={NSDebugDescription=Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\", NSLocalizedDescription=You need to authenticate before accessing this item.}";
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 07:59:36 fileproviderctl evaluate Auth/new-while-auth.txt
+            documentSize = 9;
+            filename = "new-while-auth.txt";
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1000 \"Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\"\" UserInfo={NSDebugDescription=Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\", NSLocalizedDescription=You need to authenticate before accessing this item.}";
+== 07:59:36 fileproviderctl evaluate Auth/open-me.txt
+            documentSize = 46;
+            filename = "open-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 0;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            itemIdentifier = 5baeba7e;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1000 \"Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\"\" UserInfo={NSDebugDescription=Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\", NSLocalizedDescription=You need to authenticate before accessing this item.}";
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 07:59:36 fileproviderctl evaluate Auth/read-me.txt
+            documentSize = 46;
+            filename = "read-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = d23e2774;
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 07:59:36 fileproviderctl evaluate Auth
+            documentSize = 0;
+            filename = Auth;
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 0;
+            isUploading = 1;
+            itemIdentifier = 9dd6a663;
+            uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1000 \"Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\"\" UserInfo={NSDebugDescription=Error Domain=NSFileProviderErrorDomain Code=-1000 \"You need to authenticate before accessing this item.\", NSLocalizedDescription=You need to authenticate before accessing this item.}";
+            versionIdentifier = {length = 1, bytes = 0x31};

@@ -1,0 +1,18 @@
+remove(preserve-downloaded) at 08:08:52 returned preservedLocation:
+  ~/Library/CloudStorage/KumoSignedOutProto-KumoSigned-outPrototype (22-10-2026 08:08) 2
+State before removal (fresh domain): Removal/dirty.txt edited and Removal/new-dirty.txt created while uploads were refused; Removal/clean.txt and Baseline/read-me.txt downloaded and synced; everything else a Placeholder or an unpopulated folder.
+
+ls -ldO of every entry:
+drwx------  4 ranokay  staff  - 128 Oct 22 08:08 .
+drwx------@ 3 ranokay  staff  -  96 Oct  9  2025 ./Baseline
+-rw-------@ 1 ranokay  staff  -  46 Oct  9  2025 ./Baseline/read-me.txt
+drwx------@ 5 ranokay  staff  - 160 Oct 22 08:08 ./Removal
+-rw-------@ 1 ranokay  staff  -  44 Oct  9  2025 ./Removal/clean.txt
+-rw-------@ 1 ranokay  staff  -  27 Oct 22 08:08 ./Removal/dirty.txt
+-rw-r--r--@ 1 ranokay  staff  -  25 Oct 22 08:08 ./Removal/new-dirty.txt
+
+Contents (first line):
+./Baseline/read-me.txt: read-me.txt [8bbb951d]
+./Removal/clean.txt: clean.txt [237dd842]
+./Removal/dirty.txt: dirty edit, never uploaded
+./Removal/new-dirty.txt: new file, never uploaded

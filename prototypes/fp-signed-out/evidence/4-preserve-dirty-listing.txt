@@ -1,0 +1,46 @@
+remove(preserve-dirty) at 08:08:02 returned preservedLocation:
+  ~/Library/CloudStorage/KumoSignedOutProto-KumoSigned-outPrototype (22-10-2026 08:08)
+State before removal: Removal/dirty.txt edited and Removal/new-dirty.txt created while the extension refused uploads (isUploaded 0); Removal/clean.txt downloaded and synced; Removal/placeholder.txt a Placeholder. Every other file in the Drive was synced; the downloaded ones are the edit-me/read-me files and Baseline/open-me.txt.
+
+ls -ldO of every entry:
+drwx------  8 ranokay  staff  -       256 Oct 22 08:08 .
+-rw-r--r--@ 1 ranokay  staff  hidden 8196 Oct 22 08:08 ./.DS_Store
+drwx------@ 5 ranokay  staff  -       160 Oct  9  2025 ./Auth
+-rw-------@ 1 ranokay  staff  -        10 Oct  9  2025 ./Auth/edit-me.txt
+-rw-r--r--@ 1 ranokay  staff  -         9 Oct  9  2025 ./Auth/new-while-auth.txt
+-rw-------@ 1 ranokay  staff  -        46 Oct  9  2025 ./Auth/read-me.txt
+drwx------@ 5 ranokay  staff  -       160 Oct  9  2025 ./Baseline
+-rw-------@ 1 ranokay  staff  -        14 Oct  9  2025 ./Baseline/edit-me.txt
+-rw-------@ 1 ranokay  staff  -        46 Oct  9  2025 ./Baseline/open-me.txt
+-rw-------@ 1 ranokay  staff  -        46 Oct  9  2025 ./Baseline/read-me.txt
+drwx------@ 5 ranokay  staff  -       160 Oct  9  2025 ./Disconnect
+-rw-------@ 1 ranokay  staff  -        18 Oct  9  2025 ./Disconnect/edit-me.txt
+-rw-r--r--@ 1 ranokay  staff  -        17 Oct  9  2025 ./Disconnect/new-while-disconnected.txt
+-rw-------@ 1 ranokay  staff  -        46 Oct  9  2025 ./Disconnect/read-me.txt
+drwx------@ 5 ranokay  staff  -       160 Oct 22 08:07 ./Removal
+-rw-------@ 1 ranokay  staff  -        44 Oct  9  2025 ./Removal/clean.txt
+-rw-------@ 1 ranokay  staff  -        27 Oct 22 08:07 ./Removal/dirty.txt
+-rw-r--r--@ 1 ranokay  staff  -        25 Oct 22 08:07 ./Removal/new-dirty.txt
+drwx------@ 5 ranokay  staff  -       160 Oct  9  2025 ./Temporary
+-rw-------@ 1 ranokay  staff  -        15 Oct  9  2025 ./Temporary/edit-me.txt
+-rw-r--r--@ 1 ranokay  staff  -        14 Oct  9  2025 ./Temporary/new-while-temporary.txt
+-rw-------@ 1 ranokay  staff  -        46 Oct  9  2025 ./Temporary/read-me.txt
+
+Contents (first line):
+./Auth/edit-me.txt: auth edit
+./Auth/new-while-auth.txt: auth new
+./Auth/read-me.txt: read-me.txt [d23e2774]
+./Baseline/edit-me.txt: baseline edit
+./Baseline/open-me.txt: open-me.txt [5e61aa3c]
+./Baseline/read-me.txt: read-me.txt [0b7a9225]
+./Disconnect/edit-me.txt: disconnected edit
+./Disconnect/new-while-disconnected.txt: disconnected new
+./Disconnect/read-me.txt: read-me.txt [d459ee36]
+./Removal/clean.txt: clean.txt [35e92bdb]
+./Removal/dirty.txt: dirty edit, never uploaded
+./Removal/new-dirty.txt: new file, never uploaded
+./Temporary/edit-me.txt: temporary edit
+./Temporary/new-while-temporary.txt: temporary new
+./Temporary/read-me.txt: read-me.txt [d4cbab8f]
+
+Missing compared with the Drive: every Placeholder (open-me.txt and open-me-2.txt in Auth/Disconnect/Temporary, Baseline/open-me-2.txt, Removal/placeholder.txt) and every folder never populated (each Never opened/ and Deeper/).

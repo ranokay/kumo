@@ -1,0 +1,24 @@
+== 08:06:35 fileproviderctl evaluate Disconnect/edit-me.txt
+            documentSize = 18;
+            filename = "edit-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = b133b1d5;
+            versionIdentifier = {length = 1, bytes = 0x32};
+== 08:06:35 fileproviderctl evaluate Disconnect/new-while-disconnected.txt
+            documentSize = 17;
+            filename = "new-while-disconnected.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = a6fac45f;
+            versionIdentifier = {length = 1, bytes = 0x31};

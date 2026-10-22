@@ -1,0 +1,36 @@
+== 08:03:01 fileproviderctl evaluate Auth/edit-me.txt
+            documentSize = 10;
+            filename = "edit-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = 67a18026;
+            versionIdentifier = {length = 1, bytes = 0x32};
+== 08:03:01 fileproviderctl evaluate Auth/new-while-auth.txt
+            documentSize = 9;
+            filename = "new-while-auth.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = bd1c7a79;
+            versionIdentifier = {length = 1, bytes = 0x31};
+== 08:03:01 fileproviderctl evaluate Auth
+            documentSize = 0;
+            filename = Auth;
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isDownloading = 0;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = 9dd6a663;
+            versionIdentifier = {length = 1, bytes = 0x31};

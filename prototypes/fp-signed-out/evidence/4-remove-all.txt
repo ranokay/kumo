@@ -1,0 +1,10 @@
+remove(remove-all) at 08:09:22 returned preservedLocation nil, no error.
+State before removal (fresh domain): Removal/dirty.txt edited and Removal/new-dirty.txt created while uploads were refused (isUploaded 0); Removal/clean.txt and Baseline/read-me.txt downloaded and synced.
+Afterwards ~/Library/CloudStorage held no KumoSignedOutProto-KumoSigned-outPrototype folder and no new preserved folder; the unsynced edit and the unsynced new file were gone from disk. No dialog or warning appeared.
+
+ls -la ~/Library/CloudStorage/ after removal:
+total 40
+drwxr-xr-x+   7 ranokay  staff    224 Oct 11 12:36 .
+drwx------+ 104 ranokay  staff   3328 Oct 15 12:57 ..
+drwx------    8 ranokay  staff    256 Oct 22 08:08 KumoSignedOutProto-KumoSigned-outPrototype (22-10-2026 08:08)
+drwx------    4 ranokay  staff    128 Oct 22 08:08 KumoSignedOutProto-KumoSigned-outPrototype (22-10-2026 08:08) 2

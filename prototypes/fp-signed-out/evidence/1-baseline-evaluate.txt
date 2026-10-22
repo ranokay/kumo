@@ -1,0 +1,11 @@
+== 07:57:36 fileproviderctl evaluate Baseline/edit-me.txt
+            documentSize = 14;
+            filename = "edit-me.txt";
+            hasUnresolvedConflicts = 0;
+            isDownloaded = 1;
+            isExcludedFromSync = 0;
+            isSyncPaused = 0;
+            isUploaded = 1;
+            isUploading = 0;
+            itemIdentifier = 2d5bdac3;
+            versionIdentifier = {length = 1, bytes = 0x32};

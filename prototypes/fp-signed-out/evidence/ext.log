@@ -1,0 +1,355 @@
+# Extension log (subsystem dev.ranokay.kumoproto.signedout), from log stream, with ### markers for the steps. Times are local (EEST).
+# createItem fields 1479 = contents, filename, parent, creation date, modification date, file system flags, type and creator. modifyItem fields 129 = contents + content modification date; 128 = content modification date; 8 = last used date. deleteItem options 1 = recursive.
+07:54:58.000 ### Drive enabled by the user
+07:54:58.431 init domain signedout disconnected false userEnabled true
+07:54:58.521 item(for:) NSFileProviderRootContainerItemIdentifier Kumo
+07:54:58.524 item(for:) NSFileProviderTrashContainerItemIdentifier Trash
+07:54:58.524 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+07:54:58.577 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+07:54:58.580 enumerateItems workingSet: 40 items, authFail false
+07:54:58.716 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+07:54:58.718 enumerateChanges workingSet since 1: updated [], deleted 0
+07:54:58.735 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+07:54:58.737 enumerateItems root: 5 items, authFail false
+07:54:59.041 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+07:54:59.043 enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items, authFail false
+07:54:59.224 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+07:54:59.226 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+07:54:59.236 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+07:54:59.270 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+07:55:25.626 enumerator(for:) 6af8bb36
+07:55:25.629 enumerateItems Baseline: 5 items, authFail false
+07:55:25.700 enumerator(for:) 6af8bb36
+07:55:25.702 enumerateItems Baseline: 5 items, authFail false
+07:55:41.358 enumerator(for:) 365fcc1c
+07:55:41.361 enumerateItems Disconnect: 5 items, authFail false
+07:55:41.428 enumerator(for:) 205f84e4
+07:55:41.429 enumerator(for:) 365fcc1c
+07:55:41.431 enumerateItems Disconnect/Never opened: 2 items, authFail false
+07:55:41.433 enumerateItems Disconnect: 5 items, authFail false
+07:55:41.490 enumerator(for:) 205f84e4
+07:55:41.492 enumerateItems Disconnect/Never opened: 2 items, authFail false
+07:55:59.487 enumerator(for:) 6af8bb36
+07:56:34.000 ### 1 Baseline: cat Baseline/edit-me.txt and read-me.txt (download)
+07:56:34.841 fetchContents Baseline/edit-me.txt id 2d5bdac3
+07:56:35.127 fetchContents Baseline/read-me.txt id 0b7a9225
+07:56:52.800 ### 1 Baseline: Finder opens Placeholder Baseline/open-me.txt (TextEdit shows it)
+07:56:52.852 fetchContents Baseline/open-me.txt id 5e61aa3c
+07:56:52.901 modifyItem open-me.txt id 5e61aa3c fields 8 options 0 base 1 contents "-"
+07:56:52.926 enumerator(for:) 5e61aa3c
+07:56:53.647 enumerator(for:) 5e61aa3c
+07:57:22.300 ### 1 Baseline: Terminal overwrites Baseline/edit-me.txt
+07:57:22.549 modifyItem edit-me.txt id 2d5bdac3 fields 129 options 0 base 1 contents "baseline edit⏎"
+07:57:47.402 enumerator(for:) 9dd6a663
+07:57:47.405 enumerateItems Auth: 5 items, authFail false
+07:57:47.472 fetchContents Auth/edit-me.txt id 67a18026
+07:57:47.486 enumerator(for:) 9dd6a663
+07:57:47.488 enumerateItems Auth: 5 items, authFail false
+07:57:47.671 fetchContents Auth/read-me.txt id d23e2774
+07:57:49.809 enumerator(for:) 9dd6a663
+07:58:04.615 ### 2 mode (a): auth-fail on
+07:58:05.000 ### 2 mode (a): Finder opens Placeholder Auth/open-me.txt
+07:58:05.148 fetchContents Auth/open-me.txt id 5baeba7e
+07:58:05.149 fetchContents Auth/open-me.txt → notAuthenticated (-1000)
+07:58:05.177 fetchContents Auth/open-me.txt id 5baeba7e
+07:58:05.177 fetchContents Auth/open-me.txt → notAuthenticated (-1000)
+07:58:05.189 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+07:58:05.190 modifyItem open-me.txt → notAuthenticated (-1000)
+07:58:05.201 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+07:58:05.202 modifyItem open-me.txt → notAuthenticated (-1000)
+07:58:10.060 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+07:58:10.061 modifyItem open-me.txt → notAuthenticated (-1000)
+07:58:21.062 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+07:58:21.062 modifyItem open-me.txt → notAuthenticated (-1000)
+07:58:39.830 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+07:58:39.830 modifyItem open-me.txt → notAuthenticated (-1000)
+07:58:56.000 ### 2 mode (a): cat Auth/open-me-2.txt (Placeholder) fails "Need authenticator"
+07:58:56.478 fetchContents Auth/open-me-2.txt id 29e746f8
+07:58:56.479 fetchContents Auth/open-me-2.txt → notAuthenticated (-1000)
+07:58:56.496 fetchContents Auth/open-me-2.txt id 29e746f8
+07:58:56.496 fetchContents Auth/open-me-2.txt → notAuthenticated (-1000)
+07:58:57.000 ### 2 mode (a): overwrite Auth/edit-me.txt, create Auth/new-while-auth.txt, cat Auth/read-me.txt (downloaded, works)
+07:58:57.280 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+07:58:57.281 modifyItem Auth → notAuthenticated (-1000)
+07:58:57.301 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+07:58:57.302 modifyItem edit-me.txt → notAuthenticated (-1000)
+07:58:57.302 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+07:58:57.303 modifyItem Auth → notAuthenticated (-1000)
+07:58:57.303 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+07:58:57.304 createItem new-while-auth.txt → notAuthenticated (-1000)
+07:58:57.329 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+07:58:57.330 modifyItem edit-me.txt → notAuthenticated (-1000)
+07:58:57.331 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+07:58:57.331 createItem new-while-auth.txt → notAuthenticated (-1000)
+07:59:01.907 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+07:59:01.908 modifyItem edit-me.txt → notAuthenticated (-1000)
+07:59:02.052 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+07:59:02.053 modifyItem Auth → notAuthenticated (-1000)
+07:59:02.075 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+07:59:02.076 createItem new-while-auth.txt → notAuthenticated (-1000)
+07:59:11.000 ### 2 mode (a): rm Auth/open-me-2.txt; ls "Auth/Never opened" (never browsed, works)
+07:59:11.254 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+07:59:11.255 createItem new-while-auth.txt → notAuthenticated (-1000)
+07:59:11.624 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+07:59:11.625 modifyItem Auth → notAuthenticated (-1000)
+07:59:11.820 enumerator(for:) 602398bb
+07:59:11.821 enumerateItems Auth/Never opened: 2 items, authFail true
+07:59:11.872 enumerator(for:) 602398bb
+07:59:11.873 enumerateItems Auth/Never opened: 2 items, authFail true
+07:59:11.886 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+07:59:11.887 modifyItem edit-me.txt → notAuthenticated (-1000)
+07:59:13.484 deleteItem id 29e746f8 options 1
+07:59:13.485 deleteItem 29e746f8 → notAuthenticated (-1000)
+07:59:14.510 deleteItem id 29e746f8 options 1
+07:59:14.511 deleteItem 29e746f8 → notAuthenticated (-1000)
+07:59:19.455 deleteItem id 29e746f8 options 1
+07:59:19.456 deleteItem 29e746f8 → notAuthenticated (-1000)
+07:59:19.667 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+07:59:19.668 modifyItem open-me.txt → notAuthenticated (-1000)
+07:59:29.549 deleteItem id 29e746f8 options 1
+07:59:29.551 deleteItem 29e746f8 → notAuthenticated (-1000)
+07:59:30.388 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+07:59:30.389 modifyItem edit-me.txt → notAuthenticated (-1000)
+07:59:31.522 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+07:59:31.522 modifyItem Auth → notAuthenticated (-1000)
+07:59:32.609 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+07:59:32.609 createItem new-while-auth.txt → notAuthenticated (-1000)
+07:59:45.470 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+07:59:45.473 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+07:59:49.090 deleteItem id 29e746f8 options 1
+07:59:49.091 deleteItem 29e746f8 → notAuthenticated (-1000)
+08:00:11.529 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+08:00:11.530 modifyItem edit-me.txt → notAuthenticated (-1000)
+08:00:13.100 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+08:00:13.101 modifyItem Auth → notAuthenticated (-1000)
+08:00:16.271 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+08:00:16.272 createItem new-while-auth.txt → notAuthenticated (-1000)
+08:00:28.956 deleteItem id 29e746f8 options 1
+08:00:28.958 deleteItem 29e746f8 → notAuthenticated (-1000)
+08:00:40.218 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+08:00:40.219 modifyItem open-me.txt → notAuthenticated (-1000)
+08:01:26.099 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+08:01:26.100 modifyItem Auth → notAuthenticated (-1000)
+08:01:30.525 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+08:01:30.526 modifyItem edit-me.txt → notAuthenticated (-1000)
+08:01:33.360 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+08:01:33.361 createItem new-while-auth.txt → notAuthenticated (-1000)
+08:01:54.430 deleteItem id 29e746f8 options 1
+08:01:54.432 deleteItem 29e746f8 → notAuthenticated (-1000)
+08:02:49.888 ### 2 mode (a): auth-fail off
+08:02:49.922 ### 2 mode (a): signalErrorResolved(notAuthenticated)
+08:02:49.930 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:02:49.944 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:02:49.944 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:02:49.945 enumerator(for:) 6af8bb36
+08:02:49.947 enumerator(for:) 9dd6a663
+08:02:49.951 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:02:49.975 modifyItem open-me.txt id 5baeba7e fields 8 options 0 base 1 contents "-"
+08:02:50.055 modifyItem Auth id 9dd6a663 fields 128 options 0 base 1 contents "-"
+08:02:50.060 deleteItem id 29e746f8 options 1
+08:02:50.102 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:02:50.104 enumerateChanges workingSet since 1: updated [Auth, open-me.txt, open-me.txt, edit-me.txt], deleted 1
+08:02:50.106 modifyItem edit-me.txt id 67a18026 fields 129 options 0 base 1 contents "auth edit⏎"
+08:02:50.113 createItem new-while-auth.txt template __fp/fs/docID(169752) parent 9dd6a663 folder false fields 1479 options 0 contents "auth new⏎"
+08:02:50.119 createItem new-while-auth.txt → created id bd1c7a79
+08:02:50.125 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:02:50.127 item(for:) 9dd6a663 Auth
+08:02:50.139 item(for:) 29e746f8 → noSuchItem
+08:02:50.140 item(for:) 5baeba7e open-me.txt
+08:02:50.166 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:02:50.177 enumerator(for:) 6af8bb36
+08:02:50.177 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:02:50.189 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:02:50.207 enumerator(for:) 9dd6a663
+08:03:10.700 ### 3 mode (b): cat Disconnect/edit-me.txt and read-me.txt (download)
+08:03:10.721 fetchContents Disconnect/edit-me.txt id b133b1d5
+08:03:10.974 fetchContents Disconnect/read-me.txt id d459ee36
+08:03:13.127 enumerator(for:) 365fcc1c
+08:03:21.599 ### 3 mode (b): disconnect(reason:options: []) returns ok
+08:03:21.599 invalidate
+08:04:22.000 ### 3 mode (b): ls "Disconnect/Never opened/Deeper" and cat Disconnect/open-me-2.txt fail with ETIMEDOUT; cat read-me.txt works
+08:04:33.400 ### 3 mode (b): Finder opens Placeholder Disconnect/open-me.txt (alert)
+08:05:33.597 ### 3 mode (b): overwrite Disconnect/edit-me.txt, create Disconnect/new-while-disconnected.txt
+08:06:00.000 ### 3 mode (b): kill-ext finds no extension process; getDomains still isDisconnected true
+08:06:17.510 ### 3 mode (b): reconnect returns ok
+08:06:17.633 init domain signedout disconnected false userEnabled true
+08:06:17.640 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:06:17.641 modifyItem open-me.txt id 7f53c11c fields 8 options 0 base 1 contents "-"
+08:06:17.653 modifyItem Disconnect id 365fcc1c fields 128 options 0 base 1 contents "-"
+08:06:17.656 modifyItem Never opened id 205f84e4 fields 128 options 0 base 1 contents "-"
+08:06:17.660 createItem new-while-disconnected.txt template __fp/fs/docID(169762) parent 365fcc1c folder false fields 1479 options 0 contents "disconnected new⏎"
+08:06:17.664 createItem new-while-disconnected.txt → created id a6fac45f
+08:06:17.665 modifyItem edit-me.txt id b133b1d5 fields 129 options 0 base 1 contents "disconnected edit⏎"
+08:06:17.670 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:06:17.670 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:06:17.670 enumerator(for:) 6af8bb36
+08:06:17.670 enumerator(for:) 9dd6a663
+08:06:17.670 enumerator(for:) 365fcc1c
+08:06:17.670 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:06:43.375 ### 3 mode (b): ls "Disconnect/Never opened/Deeper" (Finder had shown Loading... since 08:04)
+08:06:43.433 enumerator(for:) df7a8ee3
+08:06:43.436 enumerateItems Disconnect/Never opened/Deeper: 1 items, authFail false
+08:06:43.484 enumerator(for:) df7a8ee3
+08:06:43.485 enumerateItems Disconnect/Never opened/Deeper: 1 items, authFail false
+08:06:54.660 enumerator(for:) cbca50d8
+08:06:54.663 enumerateItems Temporary: 5 items, authFail false
+08:06:54.700 ### 3 temporary: ls Temporary, cat Temporary/edit-me.txt and read-me.txt (download)
+08:06:54.730 enumerator(for:) cbca50d8
+08:06:54.732 enumerateItems Temporary: 5 items, authFail false
+08:06:54.746 fetchContents Temporary/edit-me.txt id 2a7b360a
+08:06:54.899 fetchContents Temporary/read-me.txt id d4cbab8f
+08:06:57.371 enumerator(for:) cbca50d8
+08:07:03.132 ### 3 temporary: disconnect(reason:options: [.temporary]) returns ok
+08:07:03.132 invalidate
+08:07:22.503 ### 3 temporary: ls "Temporary/Never opened" and cat Temporary/open-me-2.txt fail with ETIMEDOUT; overwrite edit-me.txt, create new-while-temporary.txt
+08:07:35.183 ### 3 temporary: reconnect returns ok
+08:07:35.294 init domain signedout disconnected false userEnabled true
+08:07:35.301 modifyItem Temporary id cbca50d8 fields 128 options 0 base 1 contents "-"
+08:07:35.312 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:07:35.312 createItem new-while-temporary.txt template __fp/fs/docID(169771) parent cbca50d8 folder false fields 1479 options 0 contents "temporary new⏎"
+08:07:35.316 createItem new-while-temporary.txt → created id a27a37ab
+08:07:35.317 modifyItem edit-me.txt id 2a7b360a fields 129 options 0 base 1 contents "temporary edit⏎"
+08:07:35.322 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:07:35.322 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:07:35.322 enumerator(for:) 6af8bb36
+08:07:35.322 enumerator(for:) 9dd6a663
+08:07:35.322 enumerator(for:) 365fcc1c
+08:07:35.322 enumerator(for:) cbca50d8
+08:07:35.322 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:07:52.727 enumerator(for:) 51b52907
+08:07:52.731 enumerateItems Removal: 3 items, authFail false
+08:07:52.815 enumerator(for:) 51b52907
+08:07:52.817 enumerateItems Removal: 3 items, authFail false
+08:07:52.831 fetchContents Removal/dirty.txt id 871498c9
+08:07:53.067 fetchContents Removal/clean.txt id 35e92bdb
+08:07:53.304 ### 4 removal: auth-fail on; overwrite Removal/dirty.txt, create Removal/new-dirty.txt
+08:07:53.458 modifyItem Removal id 51b52907 fields 128 options 0 base 1 contents "-"
+08:07:53.459 modifyItem Removal → notAuthenticated (-1000)
+08:07:53.486 createItem new-dirty.txt template __fp/fs/docID(169778) parent 51b52907 folder false fields 1479 options 0 contents "new file, never uploaded⏎"
+08:07:53.487 createItem new-dirty.txt → notAuthenticated (-1000)
+08:07:53.488 modifyItem Removal id 51b52907 fields 128 options 0 base 1 contents "-"
+08:07:53.488 modifyItem Removal → notAuthenticated (-1000)
+08:07:53.489 modifyItem dirty.txt id 871498c9 fields 129 options 0 base 1 contents "dirty edit, never uploaded⏎"
+08:07:53.490 modifyItem dirty.txt → notAuthenticated (-1000)
+08:07:53.523 createItem new-dirty.txt template __fp/fs/docID(169778) parent 51b52907 folder false fields 1479 options 0 contents "new file, never uploaded⏎"
+08:07:53.524 createItem new-dirty.txt → notAuthenticated (-1000)
+08:07:53.525 modifyItem dirty.txt id 871498c9 fields 129 options 0 base 1 contents "dirty edit, never uploaded⏎"
+08:07:53.526 modifyItem dirty.txt → notAuthenticated (-1000)
+08:07:58.314 modifyItem Removal id 51b52907 fields 128 options 0 base 1 contents "-"
+08:07:58.316 modifyItem Removal → notAuthenticated (-1000)
+08:07:58.401 modifyItem dirty.txt id 871498c9 fields 129 options 0 base 1 contents "dirty edit, never uploaded⏎"
+08:07:58.402 modifyItem dirty.txt → notAuthenticated (-1000)
+08:07:58.994 createItem new-dirty.txt template __fp/fs/docID(169778) parent 51b52907 folder false fields 1479 options 0 contents "new file, never uploaded⏎"
+08:07:58.995 createItem new-dirty.txt → notAuthenticated (-1000)
+08:08:02.911 invalidate
+08:08:02.938 ### 4 removal: remove(preserve-dirty) returns preservedLocation "... (22-10-2026 08:08)"
+08:08:34.815 ### 4 removal: reset store, add domain (comes back enabled)
+08:08:34.957 init domain signedout disconnected false userEnabled true
+08:08:34.963 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:08:34.967 item(for:) NSFileProviderRootContainerItemIdentifier Kumo
+08:08:34.988 item(for:) NSFileProviderTrashContainerItemIdentifier Trash
+08:08:35.009 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:08:35.011 enumerateItems workingSet: 40 items, authFail false
+08:08:35.100 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:08:35.101 enumerateItems root: 5 items, authFail false
+08:08:35.128 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:08:35.130 enumerateChanges workingSet since 17: updated [], deleted 0
+08:08:35.258 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:08:35.261 enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items, authFail false
+08:08:35.413 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:08:35.418 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:08:35.949 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:08:35.962 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:08:48.453 enumerator(for:) 06fa3e51
+08:08:48.455 enumerateItems Removal: 3 items, authFail false
+08:08:48.542 enumerator(for:) 06fa3e51
+08:08:48.545 enumerateItems Removal: 3 items, authFail false
+08:08:48.561 fetchContents Removal/dirty.txt id 4f1305a2
+08:08:48.691 fetchContents Removal/clean.txt id 237dd842
+08:08:48.887 enumerator(for:) 1780899e
+08:08:48.890 enumerateItems Baseline: 5 items, authFail false
+08:08:48.985 fetchContents Baseline/read-me.txt id 8bbb951d
+08:08:49.014 enumerator(for:) 1780899e
+08:08:49.017 enumerateItems Baseline: 5 items, authFail false
+08:08:49.139 ### 4 removal: auth-fail on; overwrite Removal/dirty.txt, create Removal/new-dirty.txt
+08:08:49.301 modifyItem Removal id 06fa3e51 fields 128 options 0 base 1 contents "-"
+08:08:49.302 modifyItem Removal → notAuthenticated (-1000)
+08:08:49.336 modifyItem Removal id 06fa3e51 fields 128 options 0 base 1 contents "-"
+08:08:49.337 modifyItem Removal → notAuthenticated (-1000)
+08:08:49.341 createItem new-dirty.txt template __fp/fs/docID(169790) parent 06fa3e51 folder false fields 1479 options 0 contents "new file, never uploaded⏎"
+08:08:49.342 createItem new-dirty.txt → notAuthenticated (-1000)
+08:08:49.343 modifyItem dirty.txt id 4f1305a2 fields 129 options 0 base 1 contents "dirty edit, never uploaded⏎"
+08:08:49.344 modifyItem dirty.txt → notAuthenticated (-1000)
+08:08:49.382 createItem new-dirty.txt template __fp/fs/docID(169790) parent 06fa3e51 folder false fields 1479 options 0 contents "new file, never uploaded⏎"
+08:08:49.383 createItem new-dirty.txt → notAuthenticated (-1000)
+08:08:49.384 modifyItem dirty.txt id 4f1305a2 fields 129 options 0 base 1 contents "dirty edit, never uploaded⏎"
+08:08:49.385 modifyItem dirty.txt → notAuthenticated (-1000)
+08:08:52.541 invalidate
+08:08:52.556 ### 4 removal: remove(preserve-downloaded) returns preservedLocation "... (22-10-2026 08:08) 2"
+08:09:14.229 ### 4 removal: reset store, add domain
+08:09:14.369 init domain signedout disconnected false userEnabled true
+08:09:14.376 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:09:14.379 item(for:) NSFileProviderRootContainerItemIdentifier Kumo
+08:09:14.393 item(for:) NSFileProviderTrashContainerItemIdentifier Trash
+08:09:14.408 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:09:14.410 enumerateItems workingSet: 40 items, authFail false
+08:09:14.501 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:09:14.503 enumerateItems root: 5 items, authFail false
+08:09:14.524 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:09:14.525 enumerateChanges workingSet since 18: updated [], deleted 0
+08:09:14.628 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:14.631 enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items, authFail false
+08:09:14.779 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:14.785 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:16.182 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:16.197 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:18.317 enumerator(for:) 832d3872
+08:09:18.320 enumerateItems Removal: 3 items, authFail false
+08:09:18.406 fetchContents Removal/dirty.txt id 7b2673c9
+08:09:18.433 enumerator(for:) 832d3872
+08:09:18.436 enumerateItems Removal: 3 items, authFail false
+08:09:18.502 fetchContents Removal/clean.txt id 5bddd497
+08:09:18.696 enumerator(for:) 5c4dfb48
+08:09:18.700 enumerateItems Baseline: 5 items, authFail false
+08:09:18.807 fetchContents Baseline/read-me.txt id 24aa03db
+08:09:18.828 enumerator(for:) 5c4dfb48
+08:09:18.831 enumerateItems Baseline: 5 items, authFail false
+08:09:18.941 ### 4 removal: auth-fail on; overwrite Removal/dirty.txt, create Removal/new-dirty.txt
+08:09:19.096 modifyItem Removal id 832d3872 fields 128 options 0 base 1 contents "-"
+08:09:19.097 modifyItem Removal → notAuthenticated (-1000)
+08:09:19.129 modifyItem Removal id 832d3872 fields 128 options 0 base 1 contents "-"
+08:09:19.129 modifyItem Removal → notAuthenticated (-1000)
+08:09:19.133 createItem new-dirty.txt template __fp/fs/docID(169801) parent 832d3872 folder false fields 1479 options 0 contents "new file, never uploaded⏎"
+08:09:19.134 createItem new-dirty.txt → notAuthenticated (-1000)
+08:09:19.135 modifyItem dirty.txt id 7b2673c9 fields 129 options 0 base 1 contents "dirty edit, never uploaded⏎"
+08:09:19.136 modifyItem dirty.txt → notAuthenticated (-1000)
+08:09:19.172 createItem new-dirty.txt template __fp/fs/docID(169801) parent 832d3872 folder false fields 1479 options 0 contents "new file, never uploaded⏎"
+08:09:19.173 createItem new-dirty.txt → notAuthenticated (-1000)
+08:09:19.174 modifyItem dirty.txt id 7b2673c9 fields 129 options 0 base 1 contents "dirty edit, never uploaded⏎"
+08:09:19.175 modifyItem dirty.txt → notAuthenticated (-1000)
+08:09:22.215 invalidate
+08:09:22.223 ### 4 removal: remove(removeAll) returns preservedLocation nil
+08:09:49.933 ### extra: add domain, then disconnect at 08:09:54.260
+08:09:50.071 init domain signedout disconnected false userEnabled true
+08:09:50.077 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:09:50.081 item(for:) NSFileProviderRootContainerItemIdentifier Kumo
+08:09:50.094 item(for:) NSFileProviderTrashContainerItemIdentifier Trash
+08:09:50.103 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:09:50.104 enumerateItems workingSet: 40 items, authFail false
+08:09:50.196 enumerator(for:) NSFileProviderRootContainerItemIdentifier
+08:09:50.198 enumerateItems root: 5 items, authFail false
+08:09:50.228 enumerator(for:) NSFileProviderWorkingSetContainerItemIdentifier
+08:09:50.229 enumerateChanges workingSet since 19: updated [], deleted 0
+08:09:50.332 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:50.335 enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items, authFail false
+08:09:50.481 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:50.485 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:51.018 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:51.026 enumerator(for:) NSFileProviderTrashContainerItemIdentifier
+08:09:53.994 enumerator(for:) cefa4b72
+08:09:53.999 enumerateItems Removal: 3 items, authFail false
+08:09:54.070 fetchContents Removal/clean.txt id 7dcd026c
+08:09:54.106 enumerator(for:) cefa4b72
+08:09:54.110 enumerateItems Removal: 3 items, authFail false
+08:09:54.260 invalidate
+08:11:02.021 ### extra: Delete in Finder's banner confirmation; fileproviderd removes the domain for Finder with mode removeAll
