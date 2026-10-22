@@ -7,8 +7,16 @@ Kumo shows MEGA accounts in Finder as drives whose files take disk space only wh
 ### Accounts and drives
 
 **Account**:
-A MEGA account signed in to Kumo. Kumo holds several at once.
+A MEGA account added to Kumo, signed in or not. Kumo holds several at once.
 _Avoid_: login, profile, user
+
+**Session**:
+What Kumo keeps for an Account instead of its password, so it can stay signed in.
+_Avoid_: token, login, credentials
+
+**Signed out**:
+An Account whose Session has ended, through Sign Out or by MEGA. Its Drive stays in Finder.
+_Avoid_: logged out, disconnected
 
 **Drive**:
 One Account's place in Finder's sidebar, labelled with the account's email. It holds the Account's whole Cloud Drive plus its Shared with me folder.
