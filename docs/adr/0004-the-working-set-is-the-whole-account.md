@@ -10,6 +10,7 @@ Kumo's working set holds every item of the Account: the Cloud Drive, the Rubbish
 - After a full SDK reload, the app writes each difference between the reloaded tree and the store as an ordinary change. The store's identifiers survive a reload, so anchors stay valid and the system skips the rescan. The epoch changes only when the store is rebuilt, and `reimportItems` handles that case (ADR-0003).
 - The app calls `signalEnumerator(for: .workingSet)` 1 second after each store transaction that wrote changes, with at most one signal per Drive in flight. When the two halves of a new version arrive in separate callbacks (ADR-0003), the temporary row usually appears and disappears within that second. The system then enumerates after the merge, and Finder never shows a second file of the same name.
 - The first enumeration of a new Drive lists every item, about 8,300 on the user's main Account, and fileproviderd keeps a record of each one. Revisit at about 100,000 items, the threshold already set for the SDK's node cache.
+- ADR-0012 adds one exception. An upload that finishes after its call has ended stays out of the change journal until a call picks it up.
 
 ## Considered options
 
