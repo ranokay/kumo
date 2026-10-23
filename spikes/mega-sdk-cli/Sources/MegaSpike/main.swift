@@ -11,6 +11,9 @@ let usage = """
            MegaSpike seed <folders> <files-per-folder>
            MegaSpike unseed
            MegaSpike logout
+           MegaSpike thumbs <list | fetch [--serial] [--preview] | upload <kind> <folder> | get <node> |
+                             set <node> | download <node> | rm <node>>   (see Thumbs.swift)
+    MEGASPIKE_DIR picks the folder in the app group (default megaspike); MEGASPIKE_LOG=1 or max logs to the console.
     """
 
 struct SpikeError: Error, CustomStringConvertible {
@@ -130,17 +133,21 @@ struct Spike {
     let watcher = NodesCurrentWatcher()
     let timeline = Timeline()
     let sessionFile: URL
+    let workDir: URL
 
     init() throws {
         guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) else {
             throw SpikeError(description: "no app-group container for \(groupID)")
         }
-        let cache = group.appending(path: "megaspike/cache")
+        let dir = ProcessInfo.processInfo.environment["MEGASPIKE_DIR"] ?? "megaspike"
+        let cache = group.appending(path: "\(dir)/cache")
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        sessionFile = group.appending(path: "megaspike/session")
+        sessionFile = group.appending(path: "\(dir)/session")
+        workDir = group.appending(path: "\(dir)/work")
 
         timeline.mark("start", ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"].map { "sandbox: \($0)" } ?? "not sandboxed")
-        MEGASdk.setLogLevel(ProcessInfo.processInfo.environment["MEGASPIKE_LOG"] == nil ? .fatal : .info)
+        let logSetting = ProcessInfo.processInfo.environment["MEGASPIKE_LOG"]
+        MEGASdk.setLogLevel(logSetting == nil ? .fatal : logSetting == "max" ? .max : .info)
         MEGASdk.setLogToConsole(ProcessInfo.processInfo.environment["MEGASPIKE_LOG"] != nil)
         guard let sdk = MEGASdk(appKey: "", userAgent: "KumoSpike/0.1", basePath: cache.path) else {
             throw SpikeError(description: "MEGASdk init failed")
@@ -216,7 +223,7 @@ struct Spike {
         timeline.mark("logged out", "session invalidated; the SDK deleted its cache")
     }
 
-    private func fastLogin() async throws {
+    func fastLogin() async throws {
         guard let session = try? String(contentsOf: sessionFile, encoding: .utf8) else {
             throw SpikeError(description: "no saved session; run login first")
         }
@@ -224,7 +231,7 @@ struct Spike {
         timeline.mark("fastLogin")
     }
 
-    private func fetchNodes() async throws {
+    func fetchNodes() async throws {
         _ = try await requests.run { _, d in sdk.fetchNodes(with: d) }
         timeline.mark("fetchNodes", "\(sdk.totalNodes) nodes in account")
         await watcher.wait()
@@ -233,7 +240,7 @@ struct Spike {
         }
     }
 
-    private func createFolder(_ name: String, in parent: MEGANode) async throws -> MEGANode {
+    func createFolder(_ name: String, in parent: MEGANode) async throws -> MEGANode {
         let handle = try await requests.run { _, d in sdk.createFolder(withName: name, parent: parent, delegate: d) }
         guard let folder = sdk.node(forHandle: handle) else {
             throw SpikeError(description: "created folder \(name) but cannot find it")
@@ -288,6 +295,8 @@ struct Main {
                 try await spike.unseed()
             case "logout":
                 try await spike.logout()
+            case "thumbs":
+                try await spike.thumbs(Array(args.dropFirst()))
             default:
                 throw SpikeError(description: usage)
             }
