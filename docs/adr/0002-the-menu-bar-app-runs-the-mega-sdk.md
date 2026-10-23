@@ -8,7 +8,7 @@ This accepts the IPC hop that ADR-0001 held against the .NET design: the extensi
 
 - Each Account has an item store, a SQLite database in the app-group container that holds every node of the Account. Only the app writes it. The extension reads it directly to list folders, look up items and read the change journal, so browsing a Drive works while the app is quit, offline or busy.
 - For downloads, uploads, edits, thumbnails and custom actions, the extension connects to the app over a Unix-domain socket in the app-group container. File contents move as files in that container. The app downloads into a staging folder there, and the extension makes an APFS clone of an upload's source file into it. Apple's `NSFileProviderService` XPC was rejected because the connection runs from the app to the extension, and the app can't tell when a new extension process starts.
-- When the socket doesn't answer, the extension starts the app with `NSWorkspace`, at most once a minute. Otherwise it returns `serverUnreachable`, and the app calls `signalErrorResolved` once it runs. Quitting the app stops MEGA's change feed only until Finder next needs a file's content or a change uploaded.
+- When the socket doesn't answer, the extension starts the app with `NSWorkspace`, at most once a minute. Otherwise it returns `serverUnreachable`, and the app calls `signalErrorResolved` once it runs. Thumbnail requests wait for the app instead (ADR-0017). Quitting the app stops MEGA's change feed only until Finder next needs a file's content or a change uploaded.
 
 ## Considered options
 

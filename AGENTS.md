@@ -23,6 +23,7 @@ Read the matching note before re-investigating:
 - `docs/research/drive-labels.md` covers how Finder labels a Drive in the sidebar, the path bar and `~/Library/CloudStorage/` with one domain and with several, and when a new domain arrives enabled (prototype on the branch `prototype/drive-labels`).
 - `docs/research/fp-switched-off.md` covers turning a File Provider's domains off and on in System Settings and Finder: what Finder shows, what happens to downloaded files, waiting changes and running calls, and how the app learns of it (prototype on the branch `prototype/fp-switched-off`).
 - `docs/research/fp-search.md` covers how Finder search and Spotlight find a Drive's items: only items on disk are indexed, the ways to list a Drive's folders, what `NSFileProviderSearching` gets called for, and what turning a Drive off does to search (prototype on the branch `prototype/fp-search`).
+- `docs/research/fp-thumbnails.md` covers which thumbnails Finder asks a Drive for and when: one 2048 px image per content version, what it caches, how it treats `nil`, errors and slow answers, and that the preview pane, gallery view and Quick Look download the whole file (prototype on the branch `prototype/fp-thumbnails`).
 
 ## Constraints
 

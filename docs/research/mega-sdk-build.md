@@ -62,7 +62,7 @@ MEGA_SDK=cmake ./run.sh resume --walk
 
 `build-cmake.sh` follows the SDK's README for macOS: `cmake -DVCPKG_ROOT=...` on an unpatched v10.21.0 clone, with vcpkg cloned beside it. CMake runs vcpkg while it configures, and vcpkg builds every dependency from source as a static library for MEGA's overlay triplet `arm64-osx-mega`. The README asks for CMake and Xcode, plus autoconf, autoconf-archive, automake, pkg-config, nasm and libtool. This Mac had pkg-config. I installed the rest with Homebrew before the first build, so which port needs which tool wasn't checked. vcpkg used the CMake on `PATH` and downloaded no tools of its own. The script uses Ninja, which the README doesn't mention.
 
-The script sets the Swift package's feature set, the same as MEGA's `mega-ios` CMake preset: chat, libuv and MediaInfo on, and sync off. It turns off the examples and tests, and FreeImage, FFmpeg, PDFium and readline, which the macOS defaults would otherwise build. Thumbnails then come from CoreGraphics (`src/gfx/GfxProcCG.mm`), as in the package.
+The script sets the Swift package's feature set, the same as MEGA's `mega-ios` CMake preset: chat, libuv and MediaInfo on, and sync off. It turns off the examples and tests, and FreeImage, FFmpeg, PDFium and readline, which the macOS defaults would otherwise build. The package's thumbnails come from CoreGraphics (`src/gfx/GfxProcCG.mm`), but CMake compiles that file only for iOS, so this build makes no images ([What thumbnails does MEGA keep for a file, and how does the SDK make and fetch them?](https://github.com/ranokay/kumo/issues/39)).
 
 ### Dependencies
 
