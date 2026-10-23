@@ -34,6 +34,10 @@ _Avoid_: transfer quota, bandwidth quota
 One Account's place in Finder's sidebar. It holds the Account's whole Cloud Drive plus its Shared with me folder. A lone Drive is labelled "Kumo", and once there are several, each is labelled "Kumo - " and its Account's email.
 _Avoid_: domain, mount, volume
 
+**Turned off**:
+A Drive the user has switched off. Finder still lists it and opens its downloaded files, but nothing syncs until the user turns it on again.
+_Avoid_: disabled, not enabled, disconnected
+
 **Shared with me**:
 The top-level folder in a Drive that holds the Account's Shared folders.
 _Avoid_: incoming shares, inshares

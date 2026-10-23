@@ -21,11 +21,12 @@ Read the matching note before re-investigating:
 - `docs/research/diagnostics.md` covers what the MEGA SDK logs at each level and which secrets and names it leaks, how MEGAsync logs, and what a sandboxed app signed without a profile can read of unified logs, `fileproviderctl` and crash reports.
 - `docs/research/fp-excluded-items.md` covers items a File Provider refuses with `excludedFromSync`: what Finder shows, the calls around a late exclusion, and how they behave in the Trash (prototype on the branch `prototype/fp-excluded`).
 - `docs/research/drive-labels.md` covers how Finder labels a Drive in the sidebar, the path bar and `~/Library/CloudStorage/` with one domain and with several, and when a new domain arrives enabled (prototype on the branch `prototype/drive-labels`).
+- `docs/research/fp-switched-off.md` covers turning a File Provider's domains off and on in System Settings and Finder: what Finder shows, what happens to downloaded files, waiting changes and running calls, and how the app learns of it (prototype on the branch `prototype/fp-switched-off`).
 
 ## Constraints
 
 - Sign every build with the Personal Team identity `Apple Development: apple@ranokay.com` (team `2W2K6387KJ`). Ad-hoc signatures lose the app-group container. App-group IDs take the form `2W2K6387KJ.group.<bundle-id>`, and no provisioning profile is needed.
-- A File Provider app's domains stay disabled (`NSFileProviderErrorDomainDisabled`, -2011) until the user turns the app on in System Settings > General > Login Items & Extensions > File Providers. Ask the user to do it. The switch is per bundle ID: once it is on, new domains arrive enabled, even after reinstalling.
+- A File Provider app's first domain arrives disabled (`NSFileProviderErrorDomainDisabled`, -2011), and so does one added while all the others are off. No API enables a domain. Ask the user to click Enable in the banner Finder shows in the Drive's window, which turns that domain on. System Settings > General > Login Items & Extensions > File Providers shows one switch per app, but each click turns only one domain on or off. Once a domain is on, new domains arrive enabled, even after reinstalling.
 - Keep source, build output and test data outside `~/Library/CloudStorage/`. Folders there belong to File Provider domains, which evict files and sync whatever lands in them.
 - Air Live Drive is a behavioural reference: compare against its observable behaviour and bundle metadata, and write Kumo's code from Apple's documentation and the MEGA SDK.
 - Inspect File Provider state with `fileproviderctl evaluate <path>` and `/usr/bin/log show`. In zsh, plain `log` is a shell builtin.
