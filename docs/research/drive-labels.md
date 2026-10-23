@@ -19,7 +19,7 @@ Tested on 2026-10-23 on macOS 27.2 (26B5091g), File Provider 4838.40.92.501.2, w
 
 ## Enabling
 
-- The first domain stays disabled (`userEnabled = false`) until the user turns the app on in System Settings > General > Login Items & Extensions > File Providers. The switch belongs to the app, not to each domain.
-- Once the switch is on, a domain with a new identifier arrives with `userEnabled = true`.
-- The switch survives removing every domain and unregistering the app and extension (`pluginkit -r`, `lsregister -u`): after reinstalling, a new domain arrived enabled.
-- Untested: what turning the switch off does to existing domains, and whether it survives a new signing certificate.
+- The first domain stays disabled (`userEnabled = false`) until the user turns it on in System Settings > General > Login Items & Extensions > File Providers, or with the Enable button Finder shows in the Drive's windows. Each domain is on or off by itself (`docs/research/fp-switched-off.md`).
+- Once a domain is on, a domain with a new identifier arrives with `userEnabled = true`.
+- This survives removing every domain and unregistering the app and extension (`pluginkit -r`, `lsregister -u`): after reinstalling, a new domain arrived enabled.
+- Untested: whether it survives a new signing certificate.

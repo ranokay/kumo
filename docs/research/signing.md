@@ -14,7 +14,7 @@ Kumo's app and extension share the item stores, the socket and the staging folde
 ## Details
 
 - App-group identifiers start with the team ID: `2W2K6387KJ.group.<bundle-id>`. macOS approves that form from the signature alone, without a provisioning profile.
-- `NSFileProviderManager.add(domain)` succeeds, but the domain stays disabled (`NSFileProviderErrorDomainDisabled`, -2011) until the user switches the app on in System Settings > General > Login Items & Extensions > File Providers. No API enables it. The switch covers every domain of the app, so later domains arrive enabled (`docs/research/drive-labels.md`).
+- `NSFileProviderManager.add(domain)` succeeds, but the domain stays disabled (`NSFileProviderErrorDomainDisabled`, -2011) until the user turns it on, in System Settings > General > Login Items & Extensions > File Providers or with the Enable button Finder shows in the Drive's windows. No API enables it. Once one domain is on, later domains arrive enabled (`docs/research/drive-labels.md`, `docs/research/fp-switched-off.md`).
 - The certificate `Apple Development: apple@ranokay.com` expires on 2027-04-06. Renew it in Xcode (free) and rebuild.
 - Without a paid membership there is no Developer ID or notarization, so Kumo runs only on Macs the user builds it on.
 
