@@ -1,0 +1,45 @@
+### snapshot 4 after Finder's Enable on first@ at 08:26:47
+charlie "third@example.com" userEnabled false disconnected false hidden false
+delta "fourth@example.com" userEnabled true disconnected false hidden false
+alpha "first@example.com" userEnabled true disconnected false hidden false
+extension pid 73277
+extension pid 92500
+domain: c{5}e (t{11}e.com)
+ no process observed; grace period timer not running
+  + (⏹  user-disabled)
+domain: dev.ranokay.kumoproto.switchoff.ext/c{5}e
+      enabled:        no
+      cacheDelete enabled: true
+domain: d{3}a (f{12}e.com)
+domain: dev.ranokay.kumoproto.switchoff.ext/d{3}a
+      enabled:        yes
+      cacheDelete enabled: true
+domain: a{3}a (f{11}e.com)
+domain: dev.ranokay.kumoproto.switchoff.ext/a{3}a
+      enabled:        yes
+      cacheDelete enabled: true
+domain: (default) (hidden)
+ no process observed; grace period timer not running
+  + (⏹  user-disabled)
+KumoSwitchProto-first@example.com
+KumoSwitchProto-fourth@example.com
+KumoSwitchProto-second@example.com (23-10-2026 08:24)
+KumoSwitchProto-third@example.com
+== KumoSwitchProto-first@example.com
+Kept/read-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/edit-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/open-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/refused.txt   isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/held.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+== KumoSwitchProto-fourth@example.com
+Kept/read-me.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/edit-me.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/open-me.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/refused.txt   isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/held.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+== KumoSwitchProto-second@example.com (23-10-2026 08:24)
+Kept/read-me.txt     
+== KumoSwitchProto-third@example.com
+08:26:48.181 pending set of charlie: ok, 0 items
+08:26:48.210 pending set of delta: ok, 0 items
+08:26:48.239 pending set of alpha: ok, 0 items

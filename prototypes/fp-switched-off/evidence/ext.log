@@ -1,0 +1,72 @@
+Filtering the log data using "subsystem == "dev.ranokay.kumoproto.switchoff""
+Timestamp               Ty Process[PID:TID]
+2026-10-23 08:19:48.530 Df KumoSwitchExt[92500:27525b6] [dev.ranokay.kumoproto.switchoff:ext] [alpha] init pid 92500 userEnabled true disconnected false
+2026-10-23 08:19:48.674 Df KumoSwitchExt[92500:27525b5] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems workingSet: 12 items
+2026-10-23 08:19:48.746 Df KumoSwitchExt[92500:27525b7] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems root: 4 items
+2026-10-23 08:19:48.782 Df KumoSwitchExt[92500:27525b7] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 08:19:48.956 Df KumoSwitchExt[92500:27525b5] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items
+2026-10-23 08:19:48.978 Df KumoSwitchExt[92500:27525b5] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 08:19:49.212 Df KumoSwitchExt[92500:27525b5] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 08:20:06.153 Df KumoSwitchExt[93509:2752c43] [dev.ranokay.kumoproto.switchoff:ext] [bravo] init pid 93509 userEnabled true disconnected false
+2026-10-23 08:20:06.196 Df KumoSwitchExt[93509:2752c42] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateItems workingSet: 12 items
+2026-10-23 08:20:06.237 Df KumoSwitchExt[93509:2752c42] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateItems root: 4 items
+2026-10-23 08:20:06.257 Df KumoSwitchExt[93509:2752c42] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 08:20:06.355 Df KumoSwitchExt[93509:2752c42] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items
+2026-10-23 08:20:08.120 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems Kept: 3 items
+2026-10-23 08:20:08.193 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems Offline: 0 items
+2026-10-23 08:20:08.194 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems Kept: 3 items
+2026-10-23 08:20:08.254 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems Waiting: 2 items
+2026-10-23 08:20:08.348 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateItems Waiting: 2 items
+2026-10-23 08:20:08.362 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] fetchContents Kept/read-me.txt
+2026-10-23 08:20:08.565 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] fetchContents Kept/edit-me.txt
+2026-10-23 08:20:08.762 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] fetchContents Waiting/refused.txt
+2026-10-23 08:20:08.961 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] fetchContents Waiting/held.txt
+2026-10-23 08:20:09.217 Df KumoSwitchExt[93509:2752c43] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateItems Kept: 3 items
+2026-10-23 08:20:09.308 Df KumoSwitchExt[93509:2752c42] [dev.ranokay.kumoproto.switchoff:ext] [bravo] fetchContents Kept/read-me.txt
+2026-10-23 08:20:09.328 Df KumoSwitchExt[93509:2752c42] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateItems Kept: 3 items
+2026-10-23 08:20:13.542 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem held.txt fields 129 base 1 contents "held.txt edited on the Mac at 08:20:13, upload in flight⏎"
+2026-10-23 08:20:13.543 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem held.txt held
+2026-10-23 08:20:17.304 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt fields 129 base 1 contents "refused.txt edited on the Mac at 08:20:16, upload refused⏎"
+2026-10-23 08:20:17.305 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt → serverUnreachable (-1004)
+2026-10-23 08:20:18.510 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt fields 129 base 1 contents "refused.txt edited on the Mac at 08:20:16, upload refused⏎"
+2026-10-23 08:20:18.511 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt → serverUnreachable (-1004)
+2026-10-23 08:20:24.558 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt fields 129 base 1 contents "refused.txt edited on the Mac at 08:20:16, upload refused⏎"
+2026-10-23 08:20:24.560 Df KumoSwitchExt[92500:2752c91] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt → serverUnreachable (-1004)
+2026-10-23 08:20:36.008 Df KumoSwitchExt[92500:275376b] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt fields 129 base 1 contents "refused.txt edited on the Mac at 08:20:16, upload refused⏎"
+2026-10-23 08:20:36.009 Df KumoSwitchExt[92500:275376b] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt → serverUnreachable (-1004)
+2026-10-23 08:20:58.549 Df KumoSwitchExt[92500:2757f26] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt fields 129 base 1 contents "refused.txt edited on the Mac at 08:20:16, upload refused⏎"
+2026-10-23 08:20:58.550 Df KumoSwitchExt[92500:2757f26] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt → serverUnreachable (-1004)
+2026-10-23 08:21:04.942 Df KumoSwitchExt[93509:2752c43] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateItems Waiting: 2 items
+2026-10-23 08:21:04.986 Df KumoSwitchExt[93509:2752c43] [dev.ranokay.kumoproto.switchoff:ext] [bravo] enumerateItems Waiting: 2 items
+2026-10-23 08:21:37.674 Df KumoSwitchExt[92500:2757f26] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt fields 129 base 1 contents "refused.txt edited on the Mac at 08:20:16, upload refused⏎"
+2026-10-23 08:21:37.676 Df KumoSwitchExt[92500:2757f26] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt → serverUnreachable (-1004)
+2026-10-23 08:24:14.299 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem held.txt released after 240 s, cancelled false
+2026-10-23 08:24:14.306 Df KumoSwitchExt[92500:27525ef] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem held.txt → uploaded
+2026-10-23 08:24:46.768 Df KumoSwitchExt[93509:2766515] [dev.ranokay.kumoproto.switchoff:ext] [bravo] invalidate
+2026-10-23 08:24:46.768 Df KumoSwitchExt[93509:2766515] [dev.ranokay.kumoproto.switchoff:ext] [bravo] deinit
+2026-10-23 08:25:50.423 Df KumoSwitchExt[92500:27676a6] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt fields 129 base 1 contents "refused.txt edited on the Mac at 08:20:16, upload refused⏎"
+2026-10-23 08:25:50.428 Df KumoSwitchExt[92500:27676a6] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem refused.txt → uploaded
+2026-10-23 08:25:50.429 Df KumoSwitchExt[92500:2767b4f] [dev.ranokay.kumoproto.switchoff:ext] [alpha] createItem new-while-off.txt parent 2c1f47d8 folder false contents "new-while-off.txt created at 08:23:30, while the switch is off⏎"
+2026-10-23 08:25:50.433 Df KumoSwitchExt[92500:2767b4f] [dev.ranokay.kumoproto.switchoff:ext] [alpha] createItem new-while-off.txt → created 1b970950
+2026-10-23 08:25:50.433 Df KumoSwitchExt[92500:2767b4f] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem Offline fields 128 base 1 contents "-"
+2026-10-23 08:25:50.436 Df KumoSwitchExt[92500:2767b4f] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem edit-me.txt fields 129 base 1 contents "edit-me.txt edited on the Mac at 08:23:30, while the switch is off⏎"
+2026-10-23 08:25:50.440 Df KumoSwitchExt[92500:2767b4f] [dev.ranokay.kumoproto.switchoff:ext] [alpha] modifyItem edit-me.txt → uploaded
+2026-10-23 08:25:50.443 Df KumoSwitchExt[92500:27676a6] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateChanges workingSet since 1: updated [held.txt, Offline, new-while-off.txt, read-me.txt, refused.txt, edit-me.txt], deleted 0
+2026-10-23 08:25:50.448 Df KumoSwitchExt[92500:27676a6] [dev.ranokay.kumoproto.switchoff:ext] [alpha] fetchContents Kept/open-me.txt
+2026-10-23 08:25:50.492 Df KumoSwitchExt[92500:2767b4f] [dev.ranokay.kumoproto.switchoff:ext] [alpha] fetchContents Kept/read-me.txt
+2026-10-23 08:25:50.672 Df KumoSwitchExt[92500:27676a6] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateChanges workingSet since 8: updated [], deleted 0
+2026-10-23 08:25:50.968 Df KumoSwitchExt[92500:2767ed6] [dev.ranokay.kumoproto.switchoff:ext] [alpha] enumerateChanges workingSet since 8: updated [], deleted 0
+2026-10-23 08:26:38.755 Df KumoSwitchExt[73277:276985b] [dev.ranokay.kumoproto.switchoff:ext] [delta] init pid 73277 userEnabled true disconnected false
+2026-10-23 08:26:38.801 Df KumoSwitchExt[73277:2769862] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateItems workingSet: 12 items
+2026-10-23 08:26:38.841 Df KumoSwitchExt[73277:276985a] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 08:26:38.862 Df KumoSwitchExt[73277:276985b] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateItems root: 4 items
+2026-10-23 08:26:38.998 Df KumoSwitchExt[73277:276985b] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items
+2026-10-23 08:26:47.882 Df KumoSwitchExt[73277:2769862] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateItems Kept: 3 items
+2026-10-23 08:26:47.943 Df KumoSwitchExt[73277:276985b] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateItems Kept: 3 items
+2026-10-23 08:26:48.040 Df KumoSwitchExt[73277:276985b] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateItems Waiting: 2 items
+2026-10-23 08:26:48.093 Df KumoSwitchExt[73277:2769862] [dev.ranokay.kumoproto.switchoff:ext] [delta] enumerateItems Waiting: 2 items
+2026-10-23 08:28:08.907 Df KumoSwitchExt[77927:276b661] [dev.ranokay.kumoproto.switchoff:ext] [charlie] init pid 77927 userEnabled true disconnected false
+2026-10-23 08:28:08.956 Df KumoSwitchExt[77927:276b660] [dev.ranokay.kumoproto.switchoff:ext] [charlie] enumerateItems workingSet: 12 items
+2026-10-23 08:28:09.041 Df KumoSwitchExt[77927:276b660] [dev.ranokay.kumoproto.switchoff:ext] [charlie] enumerateItems root: 4 items
+2026-10-23 08:28:09.072 Df KumoSwitchExt[77927:276b663] [dev.ranokay.kumoproto.switchoff:ext] [charlie] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 08:28:09.680 Df KumoSwitchExt[77927:276b660] [dev.ranokay.kumoproto.switchoff:ext] [charlie] enumerateItems NSFileProviderTrashContainerItemIdentifier: 0 items

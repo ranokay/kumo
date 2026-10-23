@@ -1,0 +1,44 @@
+### snapshot 3 off, before on at 08:25:04
+charlie "third@example.com" userEnabled false disconnected false hidden false
+alpha "first@example.com" userEnabled false disconnected false hidden false
+extension pid 92500
+domain: c{5}e (t{11}e.com)
+ no process observed; grace period timer not running
+  + (⏹  user-disabled)
+domain: dev.ranokay.kumoproto.switchoff.ext/c{5}e
+      enabled:        no
+      cacheDelete enabled: true
+      i:trash create-item: 🛑 last:'1792733093 (-10s591ms)' next:'1792733134 (30s591ms)' count:5 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+      i:root create-item: 🛑 last:'1792733093 (-11s111ms)' next:'1792733130 (25s814ms)' count:5 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+      i:.root fetch-event-stream: 🛑 last:'1792733093 (-10s609ms)' next:'1792733136 (31s661ms)' count:5 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+domain: a{3}a (f{11}e.com)
+  + (⏹  user-disabled)
+domain: dev.ranokay.kumoproto.switchoff.ext/a{3}a
+      enabled:        no
+      cacheDelete enabled: true
+      i:docID(169998) create-item: 🛑 last:'1792733083 (-21s75ms)' next:'1792733159 (55s172ms)' count:6 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+      i:docID(169992) update-item: 🛑 last:'1792732985 (-1min58s)' next:'1792733132 (28s309ms)' count:7 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+      i:docID(169988) update-item: 🛑 last:'1792733094 (-10s17ms)' next:'1792733171 (1min6s)' count:6 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+      i:fileID(157994216) update-item: 🛑 last:'1792733091 (-12s712ms)' next:'1792733177 (1min13s)' count:6 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+      i:9cf960cb fetch-content: 🛑 last:'1792733094 (-10s42ms)' next:'1792733177 (1min13s)' count:6 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:background
+      i:.root fetch-event-stream: 🛑 last:'1792733092 (-12s386ms)' next:'1792733165 (1min1s)' count:6 error:'NSError: FP -2011 "Sync is not enabled for “(null)”." ' domain:domainDisabled category:<nil> prio:utility
+domain: (default) (hidden)
+ no process observed; grace period timer not running
+  + (⏹  user-disabled)
+KumoSwitchProto-first@example.com
+KumoSwitchProto-second@example.com (23-10-2026 08:24)
+KumoSwitchProto-third@example.com
+== KumoSwitchProto-first@example.com
+Kept/read-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/edit-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 0;  isUploading = 1;  uploadingError = -2011
+Kept/open-me.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/refused.txt   isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 0;  isUploading = 1;  uploadingError = -2011
+Waiting/held.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+== KumoSwitchProto-second@example.com (23-10-2026 08:24)
+Kept/read-me.txt     
+== KumoSwitchProto-third@example.com
+08:25:04.714 pending set of charlie: ok, 0 items
+08:25:04.743 pending set of alpha: ok, 3 items
+    refused.txt [e0c06375] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+    edit-me.txt [d5820aac] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+    Offline [2c1f47d8] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.

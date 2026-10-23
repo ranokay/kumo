@@ -1,0 +1,36 @@
+### snapshot 2 just after off at 08:22:10
+alpha "first@example.com" userEnabled false disconnected false hidden false
+bravo "second@example.com" userEnabled false disconnected false hidden false
+extension pid 92500
+extension pid 93509
+domain: a{3}a (f{11}e.com)
+  + (⏹  user-disabled)
+domain: dev.ranokay.kumoproto.switchoff.ext/a{3}a
+      enabled:        no
+      cacheDelete enabled: true
+domain: (default) (hidden)
+ no process observed; grace period timer not running
+  + (⏹  user-disabled)
+domain: b{3}o (s{12}e.com)
+  + (⏹  user-disabled)
+domain: dev.ranokay.kumoproto.switchoff.ext/b{3}o
+      enabled:        no
+      cacheDelete enabled: true
+KumoSwitchProto-first@example.com
+KumoSwitchProto-second@example.com
+== KumoSwitchProto-first@example.com
+Kept/read-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/edit-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/open-me.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/refused.txt   isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 0;  isUploading = 1;  uploadingError = "Error Domain=NSFileProviderErrorDomain Code=-1004 \"Error Domain=NSFileProviderErrorDomain Code=-1004 \"Your device couldn\U2019t connect to the server. There may be a problem with the server or network.\"\" UserInfo={NSDebugDescription=Error Domain=NSFileProviderErrorDomain Code=-1004 \"Your device couldn\U2019t connect to the server. There may be a problem with the server or network.\", NSLocalizedDescription=Your device couldn\U2019t connect to the server. There may be a problem with the server or network.}"; 
+Waiting/held.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 0;  isUploading = 1; 
+== KumoSwitchProto-second@example.com
+Kept/read-me.txt      isDownloaded = 1;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/edit-me.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Kept/open-me.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/refused.txt   isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+Waiting/held.txt      isDownloaded = 0;  isSyncPaused = 0;  isUploaded = 1;  isUploading = 0; 
+08:22:10.796 pending set of alpha: ok, 2 items
+    held.txt [06d953a7] uploaded Optional(false) uploadingError ok
+    refused.txt [e0c06375] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -1004: Your device couldn’t connect to the server. There may be a problem with the server or network.
+08:22:10.821 pending set of bravo: ok, 0 items

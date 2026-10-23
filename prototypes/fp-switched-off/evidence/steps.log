@@ -1,0 +1,80 @@
+### 08:20:13 prepare: hold on, edit held.txt; refuse on, edit refused.txt
+### 08:21:08 asking the user to switch KumoSwitchProto OFF
+### 08:23:30 file access while off
+$ ls Kept
+edit-me.txt
+open-me.txt
+read-me.txt
+$ cat Kept/read-me.txt (downloaded)
+read-me.txt [alpha/71e1613d]
+Cloud copy, version 1.
+$ cat Kept/open-me.txt (Placeholder)
+cat: /Users/ranokay/Library/CloudStorage/KumoSwitchProto-first@example.com/Kept/open-me.txt: Operation timed out
+( cat $A/Kept/open-me.txt 2>&1; )  0.00s user 0.00s system 27% cpu 0.006 total
+$ ls 'Never opened' (never browsed)
+ls: fts_read: Operation timed out
+( ls "$A/Never opened" 2>&1; )  0.00s user 0.00s system 21% cpu 0.011 total
+$ edit Kept/edit-me.txt
+written
+edit-me.txt edited on the Mac at 08:23:30, while the switch is off
+$ create Offline/new-while-off.txt
+written
+new-while-off.txt
+### 08:23:34 app calls while off
+08:23:34.914 signalEnumerator(workingSet) alpha: ok
+08:23:34.949 signalErrorResolved(serverUnreachable) alpha: ok
+08:23:34.983 root URL: /Users/ranokay/Library/CloudStorage/KumoSwitchProto-first@example.com
+08:23:35.019 download Kept/open-me.txt: ok
+08:23:35.052 evict Kept/read-me.txt: error NSFileProviderErrorDomain -2008: The file ‘read-me.txt’ cannot be evicted.
+08:24:05.089 waitForStabilization: no answer after 30 s
+08:24:05.141 pending set of alpha: ok, 4 items
+    held.txt [06d953a7] uploaded Optional(false) uploadingError ok
+    refused.txt [e0c06375] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+    edit-me.txt [d5820aac] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+    Offline [2c1f47d8] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+### 08:24:13 while off: release the held upload, stop refusing, change read-me.txt on MEGA
+92500 /Users/ranokay/Downloads/workspaces/kumo-fp-switched-off/prototypes/fp-switched-off/out/KumoSwitchProto.app/Contents/PlugIns/KumoSwitchExt.appex/Contents/MacOS/KumoSwitchExt -BSServiceDomains {"XPCService":{"Services":{"MainService":{}}}} -LaunchArguments eyJ0eXBlIjoxLCJzZXJ2aWNlTmFtZSI6ImRldi5yYW5va2F5Lmt1bW9wcm90by5zd2l0Y2hvZmYuZXh0IiwiZW5oYW5jZWRTZWN1cml0eSI6ZmFsc2V9
+93509 /Users/ranokay/Downloads/workspaces/kumo-fp-switched-off/prototypes/fp-switched-off/out/KumoSwitchProto.app/Contents/PlugIns/KumoSwitchExt.appex/Contents/MacOS/KumoSwitchExt -BSServiceDomains {"XPCService":{"Services":{"MainService":{}}}} -LaunchArguments eyJ0eXBlIjoxLCJzZXJ2aWNlTmFtZSI6ImRldi5yYW5va2F5Lmt1bW9wcm90by5zd2l0Y2hvZmYuZXh0IiwiZW5oYW5jZWRTZWN1cml0eSI6ZmFsc2V9
+08:24:13.997 hold alpha off
+08:24:16.050 refuse alpha off
+08:24:16.093 cloud-edit Kept/read-me.txt → version 2
+08:24:16.097 signalEnumerator(workingSet) alpha: ok
+08:24:19.147 pending set of alpha: ok, 3 items
+    refused.txt [e0c06375] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+    edit-me.txt [d5820aac] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+    Offline [2c1f47d8] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+### 08:24:19 while off: add a third Drive
+08:24:19.201 add charlie "third@example.com": ok
+charlie "third@example.com" userEnabled false disconnected false hidden false
+alpha "first@example.com" userEnabled false disconnected false hidden false
+bravo "second@example.com" userEnabled false disconnected false hidden false
+08:24:19.238 root URL: /Users/ranokay/Library/CloudStorage/KumoSwitchProto-third@example.com
+KumoSwitchProto-first@example.com
+KumoSwitchProto-second@example.com
+KumoSwitchProto-third@example.com
+### 08:24:44 while off: remove the second Drive with an unsynced file
+wrote Kept/new-in-bravo.txt
+08:24:46.727 pending set of bravo: ok, 1 items
+    Kept [0552b5ad] uploaded Optional(false) uploadingError error NSFileProviderErrorDomain -2011: Sync is not enabled for “(null)”.
+08:24:46.795 remove bravo (preserve-dirty): preservedLocation /Users/ranokay/Library/CloudStorage/KumoSwitchProto-second@example.com (23-10-2026 08:24), ok
+charlie "third@example.com" userEnabled false disconnected false hidden false
+alpha "first@example.com" userEnabled false disconnected false hidden false
+KumoSwitchProto-first@example.com
+KumoSwitchProto-second@example.com (23-10-2026 08:24)
+KumoSwitchProto-third@example.com
+### 08:25:04 asking the user to press Enable in Finder
+### 08:26:38 after Finder's Enable on first@: add a fourth Drive to read the app's switch
+08:26:38.585 add delta "fourth@example.com": ok
+charlie "third@example.com" userEnabled false disconnected false hidden false
+delta "fourth@example.com" userEnabled true disconnected false hidden false
+alpha "first@example.com" userEnabled true disconnected false hidden false
+### 08:26:55 asking the user to read the System Settings switch, then turn it off and on again there
+### 08:34:37 fresh bundle: add a Drive never switched on
+08:34:38.709 add echo "new@example.com": ok
+echo "new@example.com" userEnabled false disconnected false hidden false
+### 08:35:50 after Enable in the fresh Drive's Finder window
+echo "new@example.com" userEnabled true disconnected false hidden false
+### add a second fresh Drive
+08:35:50.154 add foxtrot "other@example.com": ok
+foxtrot "other@example.com" userEnabled true disconnected false hidden false
+echo "new@example.com" userEnabled true disconnected false hidden false

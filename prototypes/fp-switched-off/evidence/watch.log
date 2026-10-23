@@ -1,0 +1,45 @@
+08:15:16.918 watch pid 82945, polling every 2.0 s: 
+08:15:19.241 NSFileProviderDomainDidChange object nil userInfo [:]: alpha "first@example.com" userEnabled false disconnected false hidden false
+08:15:19.315 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:15:19.317 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:19:48.096 NSFileProviderDomainDidChange object nil userInfo [:]: alpha "first@example.com" userEnabled true disconnected false hidden false
+08:19:48.098 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:20:06.018 NSFileProviderDomainDidChange object nil userInfo [:]: alpha "first@example.com" userEnabled true disconnected false hidden false | bravo "second@example.com" userEnabled true disconnected false hidden false
+08:20:06.081 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:20:06.082 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:20:15.303 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:20:18.302 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:20:24.302 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:20:25.301 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:21:37.302 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:21:38.301 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:21:45.770 NSFileProviderDomainDidChange object nil userInfo [:]: alpha "first@example.com" userEnabled true disconnected false hidden false | bravo "second@example.com" userEnabled false disconnected false hidden false
+08:21:49.125 NSFileProviderDomainDidChange object nil userInfo [:]: alpha "first@example.com" userEnabled false disconnected false hidden false | bravo "second@example.com" userEnabled false disconnected false hidden false
+08:23:05.303 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:23:06.303 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:23:34.951 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:24:10.303 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:24:11.303 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:24:19.203 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled false disconnected false hidden false | alpha "first@example.com" userEnabled false disconnected false hidden false | bravo "second@example.com" userEnabled false disconnected false hidden false
+08:24:19.269 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:24:19.270 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:24:46.077 NSFileProviderPendingSetDidChange object Optional(bravo)
+08:24:46.797 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled false disconnected false hidden false | alpha "first@example.com" userEnabled false disconnected false hidden false
+08:24:46.797 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:24:52.305 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:24:55.302 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:25:33.305 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:25:50.409 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled false disconnected false hidden false | alpha "first@example.com" userEnabled true disconnected false hidden false
+08:25:50.413 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:25:51.303 NSFileProviderPendingSetDidChange object Optional(alpha)
+08:26:38.587 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled false disconnected false hidden false | delta "fourth@example.com" userEnabled true disconnected false hidden false | alpha "first@example.com" userEnabled true disconnected false hidden false
+08:26:38.657 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:26:38.659 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:27:30.400 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled false disconnected false hidden false | delta "fourth@example.com" userEnabled false disconnected false hidden false | alpha "first@example.com" userEnabled true disconnected false hidden false
+08:27:55.731 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled false disconnected false hidden false | delta "fourth@example.com" userEnabled false disconnected false hidden false | alpha "first@example.com" userEnabled false disconnected false hidden false
+08:28:04.993 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled false disconnected false hidden false | delta "fourth@example.com" userEnabled false disconnected false hidden false | alpha "first@example.com" userEnabled true disconnected false hidden false
+08:28:04.997 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:28:08.799 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled true disconnected false hidden false | delta "fourth@example.com" userEnabled false disconnected false hidden false | alpha "first@example.com" userEnabled true disconnected false hidden false
+08:28:08.801 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
+08:28:17.184 NSFileProviderDomainDidChange object nil userInfo [:]: charlie "third@example.com" userEnabled true disconnected false hidden false | delta "fourth@example.com" userEnabled true disconnected false hidden false | alpha "first@example.com" userEnabled true disconnected false hidden false
+08:28:17.187 NSFileProviderDomainDidChange object nil userInfo [:]: (no change)
