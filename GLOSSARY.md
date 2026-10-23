@@ -18,6 +18,18 @@ _Avoid_: token, login, credentials
 An Account whose Session has ended, through Sign Out or by MEGA. Its Drive stays in Finder.
 _Avoid_: logged out, disconnected
 
+**Locked**:
+An Account MEGA holds until its user verifies their email address. It stays signed in, and unlocks once verified.
+_Avoid_: blocked, suspended
+
+**Suspended**:
+An Account MEGA has closed to its user, for breaking MEGA's terms or because a business administrator disabled or removed it. Its Session ends, so it is also Signed out.
+_Avoid_: blocked, banned, terminated
+
+**Download limit**:
+MEGA's cap on how much an Account can download before the allowance resets. Once it is reached, downloads wait until the reset.
+_Avoid_: transfer quota, bandwidth quota
+
 **Drive**:
 One Account's place in Finder's sidebar. It holds the Account's whole Cloud Drive plus its Shared with me folder. A lone Drive is labelled "Kumo", and once there are several, each is labelled "Kumo - " and its Account's email.
 _Avoid_: domain, mount, volume
