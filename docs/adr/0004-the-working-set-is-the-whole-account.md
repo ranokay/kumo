@@ -1,6 +1,6 @@
 # The working set is the whole Account
 
-Kumo's working set holds every item of the Account: the Cloud Drive, the Rubbish Bin and Shared with me. Apple's headers suggest the other option, where the working set reports only changes under materialized folders. The system reports materialization changes to the extension through `materializedItemsDidChange`, but the app decides what to signal. So the extension would have to send the materialized set to the app after every change, and one lost message would leave a downloaded folder stale, since nothing else refreshes it. With every item in the working set, the app reports every change it writes. Spotlight indexes every item's name, so Finder search finds any file offline. The system may skip creating items on disk when their parent folder isn't materialized, so disk use stays small.
+Kumo's working set holds every item of the Account: the Cloud Drive, the Rubbish Bin and Shared with me. Apple's headers suggest the other option, where the working set reports only changes under materialized folders. The system reports materialization changes to the extension through `materializedItemsDidChange`, but the app decides what to signal. So the extension would have to send the materialized set to the app after every change, and one lost message would leave a downloaded folder stale, since nothing else refreshes it. With every item in the working set, the app reports every change it writes. Spotlight indexes only items on disk, and the system puts an item on disk only once its folder is listed, so Kumo also lists every folder for Finder search to find any file offline (ADR-0016). Files stay Placeholders, so disk use stays small.
 
 ## Consequences
 
@@ -14,7 +14,7 @@ Kumo's working set holds every item of the Account: the Cloud Drive, the Rubbish
 
 ## Considered options
 
-- **Only items under materialized folders**, as the headers suggest. Rejected: the extension hears about materialization changes but the app decides what to signal, so the set would have to cross the socket after every change. Spotlight would also see only materialized items.
+- **Only items under materialized folders**, as the headers suggest. Rejected: the extension hears about materialization changes but the app decides what to signal, so the set would have to cross the socket after every change.
 - **An append-only log of changes**, coalesced when read. Rejected: it grows with every change and needs compaction, while a sequence number per row stays bounded.
 - **Pruning tombstones below the last anchor the system asked for.** This is exact, but the extension would have to record that anchor, which makes it a writer of Kumo's state. ADR-0002 keeps the app as the only writer.
 - **Expiring every anchor after an SDK reload.** Rejected: the system would rescan every item, although the store still knows exactly what changed.
