@@ -1,0 +1,350 @@
+Filtering the log data using "subsystem == "dev.ranokay.kumoproto.switchoff""
+Timestamp               Ty Process[PID:TID]
+2026-10-23 21:51:41.387 Df KumoThumbExt[30103:2ae0941] [dev.ranokay.kumoproto.switchoff:ext] [a] init pid 30103 userEnabled true
+2026-10-23 21:51:41.436 Df KumoThumbExt[30103:2ae0940] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems workingSet from 0: 457 of 457
+2026-10-23 21:51:41.688 Df KumoThumbExt[30103:2ae0940] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems root from 0: 6 of 6
+2026-10-23 21:51:41.731 Df KumoThumbExt[30103:2ae0940] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 21:51:43.139 Df KumoThumbExt[30103:2ae0940] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems trash from 0: 0 of 0
+2026-10-23 22:02:21.559 Df KumoThumbExt[30103:2b11c87] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Photos from 0: 25 of 25
+2026-10-23 22:02:22.111 Df KumoThumbExt[30103:2b11c87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 size 2048x2048 count 10: Photos/photo-05.jpg v1, Photos/photo-08.jpg v1, Photos/photo-10.jpg v1, Photos/photo-03.jpg v1, Photos/photo-06.jpg v1, Photos/photo-02.jpg v1, Photos/photo-01.jpg v1, Photos/photo-09.jpg v1, Photos/photo-04.jpg v1, Photos/photo-07.jpg v1
+2026-10-23 22:02:22.114 Df KumoThumbExt[30103:2b18de4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-05.jpg → photo-05.preview.jpg 72016 B after 10 ms
+2026-10-23 22:02:22.114 Df KumoThumbExt[30103:2b18e82] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-03.jpg → photo-03.preview.jpg 70272 B after 10 ms
+2026-10-23 22:02:22.114 Df KumoThumbExt[30103:2b18e81] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-10.jpg → photo-10.preview.jpg 68480 B after 10 ms
+2026-10-23 22:02:22.114 Df KumoThumbExt[30103:2b18e83] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-06.jpg → photo-06.preview.jpg 71648 B after 11 ms
+2026-10-23 22:02:22.114 Df KumoThumbExt[30103:2b18e5c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-08.jpg → photo-08.preview.jpg 71536 B after 10 ms
+2026-10-23 22:02:22.117 Df KumoThumbExt[30103:2b18e84] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-02.jpg → photo-02.preview.jpg 68896 B after 11 ms
+2026-10-23 22:02:22.117 Df KumoThumbExt[30103:2b18e85] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-01.jpg → photo-01.preview.jpg 68096 B after 14 ms
+2026-10-23 22:02:22.117 Df KumoThumbExt[30103:2b18e86] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-09.jpg → photo-09.preview.jpg 70112 B after 14 ms
+2026-10-23 22:02:22.118 Df KumoThumbExt[30103:2b18e87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-04.jpg → photo-04.preview.jpg 72160 B after 14 ms
+2026-10-23 22:02:22.118 Df KumoThumbExt[30103:2b18e88] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Photos/photo-07.jpg → photo-07.preview.jpg 70464 B after 15 ms
+2026-10-23 22:02:22.119 Df KumoThumbExt[30103:2b18e87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 done after 15 ms
+2026-10-23 22:02:22.123 Df KumoThumbExt[30103:2b11c87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 size 2048x2048 count 10: Photos/photo-15.jpg v1, Photos/photo-13.jpg v1, Photos/photo-17.jpg v1, Photos/photo-19.jpg v1, Photos/photo-16.jpg v1, Photos/photo-20.jpg v1, Photos/photo-12.jpg v1, Photos/photo-11.jpg v1, Photos/photo-14.jpg v1, Photos/photo-18.jpg v1
+2026-10-23 22:02:22.125 Df KumoThumbExt[30103:2b11c87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-19.jpg → photo-19.preview.jpg 71856 B after 12 ms
+2026-10-23 22:02:22.125 Df KumoThumbExt[30103:2b18e88] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-15.jpg → photo-15.preview.jpg 69696 B after 12 ms
+2026-10-23 22:02:22.125 Df KumoThumbExt[30103:2b18e86] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-16.jpg → photo-16.preview.jpg 68032 B after 12 ms
+2026-10-23 22:02:22.125 Df KumoThumbExt[30103:2b18e84] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-17.jpg → photo-17.preview.jpg 67680 B after 12 ms
+2026-10-23 22:02:22.125 Df KumoThumbExt[30103:2b18e85] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-20.jpg → photo-20.preview.jpg 74416 B after 12 ms
+2026-10-23 22:02:22.126 Df KumoThumbExt[30103:2b18e83] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-12.jpg → photo-12.preview.jpg 74080 B after 12 ms
+2026-10-23 22:02:22.126 Df KumoThumbExt[30103:2b11c87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-14.jpg → photo-14.preview.jpg 71824 B after 13 ms
+2026-10-23 22:02:22.126 Df KumoThumbExt[30103:2b18e88] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-18.jpg → photo-18.preview.jpg 70480 B after 13 ms
+2026-10-23 22:02:22.126 Df KumoThumbExt[30103:2b18e81] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-11.jpg → photo-11.preview.jpg 70368 B after 13 ms
+2026-10-23 22:02:22.126 Df KumoThumbExt[30103:2b18e87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Photos/photo-13.jpg → photo-13.preview.jpg 74448 B after 13 ms
+2026-10-23 22:02:22.126 Df KumoThumbExt[30103:2b18e81] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 done after 13 ms
+2026-10-23 22:02:22.180 Df KumoThumbExt[30103:2b18e81] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 size 2048x2048 count 5: Photos/photo-24.jpg v1, Photos/photo-21.jpg v1, Photos/photo-22.jpg v1, Photos/photo-23.jpg v1, Photos/portrait.jpg v1
+2026-10-23 22:02:22.181 Df KumoThumbExt[30103:2b18e88] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 Photos/photo-21.jpg → photo-21.preview.jpg 70624 B after 5 ms
+2026-10-23 22:02:22.181 Df KumoThumbExt[30103:2b11c87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 Photos/photo-22.jpg → photo-22.preview.jpg 68640 B after 5 ms
+2026-10-23 22:02:22.181 Df KumoThumbExt[30103:2b18e87] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 Photos/photo-24.jpg → photo-24.preview.jpg 70336 B after 5 ms
+2026-10-23 22:02:22.182 Df KumoThumbExt[30103:2b18e83] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 Photos/photo-23.jpg → photo-23.preview.jpg 69408 B after 6 ms
+2026-10-23 22:02:22.182 Df KumoThumbExt[30103:2b18e81] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 Photos/portrait.jpg → portrait.preview.jpg 78176 B after 6 ms
+2026-10-23 22:02:22.182 Df KumoThumbExt[30103:2b18e83] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 done after 6 ms
+2026-10-23 22:02:22.315 Df KumoThumbExt[30103:2b18e81] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Photos from 0: 25 of 25
+2026-10-23 22:02:45.512 Df KumoThumbExt[30103:2b1d2f9] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Formats from 0: 10 of 10
+2026-10-23 22:02:45.677 Df KumoThumbExt[30103:2b1d2f9] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Formats from 0: 10 of 10
+2026-10-23 22:03:20.373 Df KumoThumbExt[30103:2b24718] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 size 2048x2048 count 9: Formats/clip.mov v1, Formats/paper.pdf v1, Formats/webclient.jpg v1, Formats/preview-only.jpg v1, Formats/alpha.png v1, Formats/report.docx v1, Formats/photo.heic v1, Formats/thumb-only.jpg v1, Formats/neither.jpg v1
+2026-10-23 22:03:20.374 Df KumoThumbExt[30103:2b2471f] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/report.docx → nil (MEGA holds no image) after 10 ms
+2026-10-23 22:03:20.374 Df KumoThumbExt[30103:2b24720] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/photo.heic → nil (MEGA holds no image) after 10 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b24722] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/neither.jpg → nil (MEGA holds no image) after 10 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b24721] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/thumb-only.jpg → thumb-only.thumb.jpg 12816 B after 11 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b2471c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/paper.pdf → paper.preview.jpg 57040 B after 11 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b2471d] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/webclient.jpg → webclient.preview.webp 20640 B after 11 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b2471e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/alpha.png → alpha.preview.png 75792 B after 11 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b24718] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/preview-only.jpg → preview-only.preview.jpg 86448 B after 11 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b213c9] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Formats/clip.mov → clip.preview.jpg 73728 B after 11 ms
+2026-10-23 22:03:20.375 Df KumoThumbExt[30103:2b24718] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 done after 11 ms
+2026-10-23 22:03:40.217 Df KumoThumbExt[30103:2b2471c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 size 2048x2048 count 1: Formats/notes.txt v1
+2026-10-23 22:03:40.217 Df KumoThumbExt[30103:2b2aecb] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Formats/notes.txt → nil (MEGA holds no image) after 11 ms
+2026-10-23 22:03:40.217 Df KumoThumbExt[30103:2b2471c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 done after 11 ms
+2026-10-23 22:03:59.621 Df KumoThumbExt[30103:2b2aecb] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Formats/alpha.png 131850 B viewer true system false app Finder
+2026-10-23 22:03:59.663 Df KumoThumbExt[30103:2b316ca] [dev.ranokay.kumoproto.switchoff:ext] [a] download Formats/alpha.png 0+131850 done after 42 ms
+2026-10-23 22:04:11.302 Df KumoThumbExt[30103:2b2aecb] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Photos/photo-01.jpg 347541 B viewer true system false app Finder
+2026-10-23 22:04:11.313 Df KumoThumbExt[30103:2b34f9c] [dev.ranokay.kumoproto.switchoff:ext] [a] download Photos/photo-01.jpg 0+347541 done after 11 ms
+2026-10-23 22:04:11.507 Df KumoThumbExt[30103:2b2aecb] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Answers from 0: 9 of 9
+2026-10-23 22:04:12.070 Df KumoThumbExt[30103:2b2aecb] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Answers from 0: 9 of 9
+2026-10-23 22:05:27.261 Df KumoThumbExt[30103:2b39e9b] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Answers/cannot-sync.jpg 371525 B viewer true system false app Finder
+2026-10-23 22:05:27.275 Df KumoThumbExt[30103:2b403c4] [dev.ranokay.kumoproto.switchoff:ext] [a] download Answers/cannot-sync.jpg 0+371525 done after 13 ms
+2026-10-23 22:05:27.333 Df KumoThumbExt[30103:2b39e9b] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 size 2048x2048 count 9: Answers/hang.jpg v1, Answers/unreachable.jpg v1, Answers/slow-40s.jpg v1, Answers/not-authenticated.jpg v1, Answers/slow-5s.jpg v1, Answers/quota.jpg v1, Answers/cannot-sync.jpg v1, Answers/cocoa-error.jpg v1, Answers/no-thumbnail.jpg v1
+2026-10-23 22:05:27.333 Df KumoThumbExt[30103:2b40425] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Answers/no-thumbnail.jpg → nil (no thumbnail) after 3 ms
+2026-10-23 22:05:27.335 Df KumoThumbExt[30103:2b39e9b] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Answers/cocoa-error.jpg → error NSCocoaErrorDomain 256 after 5 ms
+2026-10-23 22:05:27.336 Df KumoThumbExt[30103:2b40424] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Answers/cannot-sync.jpg → error NSFileProviderErrorDomain -2005 after 5 ms
+2026-10-23 22:05:27.337 Df KumoThumbExt[30103:2b403c9] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Answers/quota.jpg → error NSFileProviderErrorDomain -1003 after 7 ms
+2026-10-23 22:05:27.337 Df KumoThumbExt[30103:2b40423] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Answers/not-authenticated.jpg → error NSFileProviderErrorDomain -1000 after 7 ms
+2026-10-23 22:05:27.337 Df KumoThumbExt[30103:2b403c4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Answers/unreachable.jpg → error NSFileProviderErrorDomain -1004 after 7 ms
+2026-10-23 22:05:32.230 Df KumoThumbExt[30103:2b40423] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 cancelled after 4900 ms, 5 of 9 answered
+2026-10-23 22:05:32.366 Df KumoThumbExt[30103:2b39e9b] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 size 2048x2048 count 7: Answers/hang.jpg v1, Answers/unreachable.jpg v1, Answers/slow-40s.jpg v1, Answers/not-authenticated.jpg v1, Answers/slow-5s.jpg v1, Answers/quota.jpg v1, Answers/cocoa-error.jpg v1
+2026-10-23 22:05:32.366 Df KumoThumbExt[30103:2b40426] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Answers/cocoa-error.jpg → error NSCocoaErrorDomain 256 after 4 ms
+2026-10-23 22:05:32.366 Df KumoThumbExt[30103:2b40423] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Answers/unreachable.jpg → error NSFileProviderErrorDomain -1004 after 4 ms
+2026-10-23 22:05:32.366 Df KumoThumbExt[30103:2b403c4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Answers/quota.jpg → error NSFileProviderErrorDomain -1003 after 4 ms
+2026-10-23 22:05:32.366 Df KumoThumbExt[30103:2b40424] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Answers/not-authenticated.jpg → error NSFileProviderErrorDomain -1000 after 4 ms
+2026-10-23 22:05:37.701 Df KumoThumbExt[30103:2b40424] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Answers/slow-5s.jpg → photo-07.preview.jpg 70464 B after 5339 ms
+2026-10-23 22:06:15.034 Df KumoThumbExt[30103:2b43847] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Answers/slow-40s.jpg → photo-08.preview.jpg 71536 B after 42672 ms
+2026-10-23 22:06:15.034 Df KumoThumbExt[30103:2b472ed] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 done after 42672 ms
+Filtering the log data using "subsystem == "dev.ranokay.kumoproto.switchoff""
+Timestamp               Ty Process[PID:TID]
+2026-10-24 02:11:00.628 Df KumoThumbExt[83568:2cb261f] [dev.ranokay.kumoproto.switchoff:ext] [a] init pid 83568 userEnabled true
+2026-10-24 02:12:05.787 Df KumoThumbExt[83568:2cb5f27] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateChanges workingSet since 1: updated [unreachable.jpg v1], deleted 0
+2026-10-24 02:12:13.870 Df KumoThumbExt[83568:2cc7fb6] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateChanges workingSet since 2: updated [quota.jpg v2], deleted 0
+2026-10-24 02:12:14.750 Df KumoThumbExt[83568:2cc7fb6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 size 2048x2048 count 1: Answers/quota.jpg v2
+2026-10-24 02:12:14.752 Df KumoThumbExt[83568:2cc7b7c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 Answers/quota.jpg → photo-04.preview.jpg 72160 B after 5 ms
+2026-10-24 02:12:14.752 Df KumoThumbExt[83568:2cc7fb6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #1 done after 6 ms
+2026-10-24 02:12:34.022 Df KumoThumbExt[83568:2ccb908] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 size 2048x2048 count 4: Answers/unreachable.jpg v1, Answers/not-authenticated.jpg v1, Answers/cocoa-error.jpg v1, Answers/hang.jpg v1
+2026-10-24 02:12:34.023 Df KumoThumbExt[83568:2cc7fb7] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Answers/unreachable.jpg → photo-02.preview.jpg 68896 B after 7 ms
+2026-10-24 02:12:34.023 Df KumoThumbExt[83568:2ccb909] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Answers/not-authenticated.jpg → photo-03.preview.jpg 70272 B after 7 ms
+2026-10-24 02:12:34.025 Df KumoThumbExt[83568:2ccb90a] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 Answers/cocoa-error.jpg → error NSCocoaErrorDomain 256 after 8 ms
+2026-10-24 02:13:05.096 Df KumoThumbExt[97199:2ccf463] [dev.ranokay.kumoproto.switchoff:ext] [b] init pid 97199 userEnabled true
+2026-10-24 02:13:05.160 Df KumoThumbExt[97199:2ccf471] [dev.ranokay.kumoproto.switchoff:ext] [b] enumerateItems workingSet from 0: 457 of 457
+2026-10-24 02:13:06.160 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] enumerateItems root from 0: 6 of 6
+2026-10-24 02:13:06.208 Df KumoThumbExt[97199:2ccf471] [dev.ranokay.kumoproto.switchoff:ext] [b] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-24 02:13:06.541 Df KumoThumbExt[97199:2ccf471] [dev.ranokay.kumoproto.switchoff:ext] [b] enumerateItems trash from 0: 0 of 0
+2026-10-24 02:17:24.582 Df KumoThumbExt[83568:2cda549] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #2 cancelled after 290565 ms, 3 of 4 answered
+2026-10-24 02:17:45.518 Df KumoThumbExt[83568:2cdde18] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Global error from 0: 4 of 4
+2026-10-24 02:17:45.619 Df KumoThumbExt[83568:2cdde18] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Global error from 0: 4 of 4
+2026-10-24 02:17:45.701 Df KumoThumbExt[83568:2cdde30] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 size 2048x2048 count 4: Global error/global-03.jpg v1, Global error/global-01.jpg v1, Global error/global-04.jpg v1, Global error/global-02.jpg v1
+2026-10-24 02:17:45.806 Df KumoThumbExt[83568:2cdde30] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #3 global error global:serverUnreachable, no item answered
+2026-10-24 02:18:01.177 Df KumoThumbExt[83568:2ce47f2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 size 2048x2048 count 4: Global error/global-03.jpg v1, Global error/global-01.jpg v1, Global error/global-04.jpg v1, Global error/global-02.jpg v1
+2026-10-24 02:18:01.179 Df KumoThumbExt[83568:2ce47f2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Global error/global-04.jpg → photo-14.preview.jpg 71824 B after 9 ms
+2026-10-24 02:18:01.179 Df KumoThumbExt[83568:2cda54a] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Global error/global-03.jpg → photo-13.preview.jpg 74448 B after 9 ms
+2026-10-24 02:18:01.179 Df KumoThumbExt[83568:2ce47f3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Global error/global-01.jpg → photo-11.preview.jpg 70368 B after 9 ms
+2026-10-24 02:18:01.179 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 Global error/global-02.jpg → photo-12.preview.jpg 74080 B after 9 ms
+2026-10-24 02:18:01.179 Df KumoThumbExt[83568:2ce47f3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #4 done after 9 ms
+2026-10-24 02:18:35.255 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Many from 0: 400 of 400
+2026-10-24 02:18:36.258 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 size 2048x2048 count 10: Many/many-005.jpg v1, Many/many-001.jpg v1, Many/many-009.jpg v1, Many/many-006.jpg v1, Many/many-010.jpg v1, Many/many-004.jpg v1, Many/many-008.jpg v1, Many/many-003.jpg v1, Many/many-002.jpg v1, Many/many-007.jpg v1
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-005.jpg → photo-05.preview.jpg 72016 B after 5 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-001.jpg → photo-01.preview.jpg 68096 B after 5 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef4b4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-003.jpg → photo-03.preview.jpg 70272 B after 5 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef4b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-009.jpg → photo-09.preview.jpg 70112 B after 5 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-004.jpg → photo-04.preview.jpg 72160 B after 5 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-008.jpg → photo-08.preview.jpg 71536 B after 5 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef4b5] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-002.jpg → photo-02.preview.jpg 68896 B after 5 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-006.jpg → photo-06.preview.jpg 71648 B after 6 ms
+2026-10-24 02:18:36.259 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-010.jpg → photo-10.preview.jpg 68480 B after 5 ms
+2026-10-24 02:18:36.260 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 Many/many-007.jpg → photo-07.preview.jpg 70464 B after 6 ms
+2026-10-24 02:18:36.260 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #5 done after 6 ms
+2026-10-24 02:18:36.267 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 size 2048x2048 count 10: Many/many-020.jpg v1, Many/many-014.jpg v1, Many/many-019.jpg v1, Many/many-015.jpg v1, Many/many-011.jpg v1, Many/many-016.jpg v1, Many/many-018.jpg v1, Many/many-013.jpg v1, Many/many-017.jpg v1, Many/many-012.jpg v1
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef4b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-011.jpg → photo-11.preview.jpg 70368 B after 5 ms
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef4b4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-018.jpg → photo-18.preview.jpg 70480 B after 5 ms
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-019.jpg → photo-19.preview.jpg 71856 B after 5 ms
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-020.jpg → photo-20.preview.jpg 74416 B after 6 ms
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-014.jpg → photo-14.preview.jpg 71824 B after 6 ms
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef4b5] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-015.jpg → photo-15.preview.jpg 69696 B after 6 ms
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-016.jpg → photo-16.preview.jpg 68032 B after 6 ms
+2026-10-24 02:18:36.268 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-012.jpg → photo-12.preview.jpg 74080 B after 6 ms
+2026-10-24 02:18:36.269 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-017.jpg → photo-17.preview.jpg 67680 B after 6 ms
+2026-10-24 02:18:36.269 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 Many/many-013.jpg → photo-13.preview.jpg 74448 B after 7 ms
+2026-10-24 02:18:36.269 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #6 done after 7 ms
+2026-10-24 02:18:36.308 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 size 2048x2048 count 10: Many/many-033.jpg v1, Many/many-041.jpg v1, Many/many-038.jpg v1, Many/many-039.jpg v1, Many/many-032.jpg v1, Many/many-034.jpg v1, Many/many-036.jpg v1, Many/many-031.jpg v1, Many/many-037.jpg v1, Many/many-035.jpg v1
+2026-10-24 02:18:36.309 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-041.jpg → photo-17.preview.jpg 67680 B after 4 ms
+2026-10-24 02:18:36.309 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-033.jpg → photo-09.preview.jpg 70112 B after 4 ms
+2026-10-24 02:18:36.309 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-039.jpg → photo-15.preview.jpg 69696 B after 5 ms
+2026-10-24 02:18:36.309 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-038.jpg → photo-14.preview.jpg 71824 B after 5 ms
+2026-10-24 02:18:36.309 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-032.jpg → photo-08.preview.jpg 71536 B after 5 ms
+2026-10-24 02:18:36.309 Df KumoThumbExt[83568:2cef4b5] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-031.jpg → photo-07.preview.jpg 70464 B after 5 ms
+2026-10-24 02:18:36.310 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-037.jpg → photo-13.preview.jpg 74448 B after 5 ms
+2026-10-24 02:18:36.310 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-035.jpg → photo-11.preview.jpg 70368 B after 5 ms
+2026-10-24 02:18:36.310 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-036.jpg → photo-12.preview.jpg 74080 B after 5 ms
+2026-10-24 02:18:36.310 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 Many/many-034.jpg → photo-10.preview.jpg 68480 B after 5 ms
+2026-10-24 02:18:36.311 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #7 done after 7 ms
+2026-10-24 02:18:36.313 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 size 2048x2048 count 10: Many/many-024.jpg v1, Many/many-030.jpg v1, Many/many-026.jpg v1, Many/many-027.jpg v1, Many/many-022.jpg v1, Many/many-028.jpg v1, Many/many-029.jpg v1, Many/many-023.jpg v1, Many/many-021.jpg v1, Many/many-025.jpg v1
+2026-10-24 02:18:36.314 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-030.jpg → photo-06.preview.jpg 71648 B after 5 ms
+2026-10-24 02:18:36.314 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-027.jpg → photo-03.preview.jpg 70272 B after 5 ms
+2026-10-24 02:18:36.315 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-024.jpg → photo-24.preview.jpg 70336 B after 6 ms
+2026-10-24 02:18:36.316 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-028.jpg → photo-04.preview.jpg 72160 B after 7 ms
+2026-10-24 02:18:36.316 Df KumoThumbExt[83568:2cef4b5] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-029.jpg → photo-05.preview.jpg 72016 B after 7 ms
+2026-10-24 02:18:36.314 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-026.jpg → photo-02.preview.jpg 68896 B after 5 ms
+2026-10-24 02:18:36.317 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-021.jpg → photo-21.preview.jpg 70624 B after 8 ms
+2026-10-24 02:18:36.317 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-025.jpg → photo-01.preview.jpg 68096 B after 8 ms
+2026-10-24 02:18:36.317 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-023.jpg → photo-23.preview.jpg 69408 B after 8 ms
+2026-10-24 02:18:36.317 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 Many/many-022.jpg → photo-22.preview.jpg 68640 B after 8 ms
+2026-10-24 02:18:36.318 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #8 done after 9 ms
+2026-10-24 02:18:36.319 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 size 2048x2048 count 10: Many/many-044.jpg v1, Many/many-046.jpg v1, Many/many-045.jpg v1, Many/many-049.jpg v1, Many/many-047.jpg v1, Many/many-050.jpg v1, Many/many-042.jpg v1, Many/many-043.jpg v1, Many/many-048.jpg v1, Many/many-040.jpg v1
+2026-10-24 02:18:36.320 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-045.jpg → photo-21.preview.jpg 70624 B after 6 ms
+2026-10-24 02:18:36.320 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-044.jpg → photo-20.preview.jpg 74416 B after 6 ms
+2026-10-24 02:18:36.320 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-046.jpg → photo-22.preview.jpg 68640 B after 6 ms
+2026-10-24 02:18:36.321 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-049.jpg → photo-01.preview.jpg 68096 B after 7 ms
+2026-10-24 02:18:36.321 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-047.jpg → photo-23.preview.jpg 69408 B after 7 ms
+2026-10-24 02:18:36.321 Df KumoThumbExt[83568:2cef4b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-040.jpg → photo-16.preview.jpg 68032 B after 7 ms
+2026-10-24 02:18:36.321 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-043.jpg → photo-19.preview.jpg 71856 B after 7 ms
+2026-10-24 02:18:36.321 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-050.jpg → photo-02.preview.jpg 68896 B after 7 ms
+2026-10-24 02:18:36.321 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-048.jpg → photo-24.preview.jpg 70336 B after 7 ms
+2026-10-24 02:18:36.322 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 Many/many-042.jpg → photo-18.preview.jpg 70480 B after 8 ms
+2026-10-24 02:18:36.322 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #9 done after 8 ms
+2026-10-24 02:18:36.324 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 size 2048x2048 count 10: Many/many-060.jpg v1, Many/many-051.jpg v1, Many/many-059.jpg v1, Many/many-053.jpg v1, Many/many-055.jpg v1, Many/many-056.jpg v1, Many/many-052.jpg v1, Many/many-057.jpg v1, Many/many-054.jpg v1, Many/many-058.jpg v1
+2026-10-24 02:18:36.324 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-060.jpg → photo-12.preview.jpg 74080 B after 4 ms
+2026-10-24 02:18:36.324 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-051.jpg → photo-03.preview.jpg 70272 B after 4 ms
+2026-10-24 02:18:36.325 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-053.jpg → photo-05.preview.jpg 72016 B after 5 ms
+2026-10-24 02:18:36.325 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-059.jpg → photo-11.preview.jpg 70368 B after 5 ms
+2026-10-24 02:18:36.325 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-056.jpg → photo-08.preview.jpg 71536 B after 5 ms
+2026-10-24 02:18:36.325 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-052.jpg → photo-04.preview.jpg 72160 B after 5 ms
+2026-10-24 02:18:36.325 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-055.jpg → photo-07.preview.jpg 70464 B after 5 ms
+2026-10-24 02:18:36.325 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-054.jpg → photo-06.preview.jpg 71648 B after 5 ms
+2026-10-24 02:18:36.325 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-057.jpg → photo-09.preview.jpg 70112 B after 5 ms
+2026-10-24 02:18:36.326 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 Many/many-058.jpg → photo-10.preview.jpg 68480 B after 6 ms
+2026-10-24 02:18:36.326 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #10 done after 6 ms
+2026-10-24 02:18:36.341 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 size 2048x2048 count 10: Many/many-071.jpg v1, Many/many-066.jpg v1, Many/many-061.jpg v1, Many/many-065.jpg v1, Many/many-063.jpg v1, Many/many-064.jpg v1, Many/many-067.jpg v1, Many/many-062.jpg v1, Many/many-069.jpg v1, Many/many-068.jpg v1
+2026-10-24 02:18:36.341 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-065.jpg → photo-17.preview.jpg 67680 B after 4 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-064.jpg → photo-16.preview.jpg 68032 B after 4 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-066.jpg → photo-18.preview.jpg 70480 B after 4 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2ce47f4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-063.jpg → photo-15.preview.jpg 69696 B after 4 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef4b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-067.jpg → photo-19.preview.jpg 71856 B after 4 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef4b6] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-071.jpg → photo-23.preview.jpg 69408 B after 4 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-061.jpg → photo-13.preview.jpg 74448 B after 5 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-069.jpg → photo-21.preview.jpg 70624 B after 5 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-062.jpg → photo-14.preview.jpg 71824 B after 5 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef4b2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 Many/many-068.jpg → photo-20.preview.jpg 74416 B after 5 ms
+2026-10-24 02:18:36.342 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #11 done after 5 ms
+2026-10-24 02:18:36.349 Df KumoThumbExt[83568:2cef41e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #12 size 2048x2048 count 2: Many/many-072.jpg v1, Many/many-070.jpg v1
+2026-10-24 02:18:36.350 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #12 Many/many-070.jpg → photo-22.preview.jpg 68640 B after 4 ms
+2026-10-24 02:18:36.350 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #12 Many/many-072.jpg → photo-24.preview.jpg 70336 B after 4 ms
+2026-10-24 02:18:36.350 Df KumoThumbExt[83568:2cef4b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #12 done after 4 ms
+2026-10-24 02:18:37.803 Df KumoThumbExt[83568:2cef4b3] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Many from 0: 400 of 400
+2026-10-24 02:19:22.517 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 size 2048x2048 count 10: Many/many-049.jpg v1, Many/many-051.jpg v1, Many/many-056.jpg v1, Many/many-050.jpg v1, Many/many-047.jpg v1, Many/many-042.jpg v1, Many/many-043.jpg v1, Many/many-052.jpg v1, Many/many-040.jpg v1, Many/many-048.jpg v1
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-049.jpg → photo-01.preview.jpg 68096 B after 7 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49ae] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-043.jpg → photo-19.preview.jpg 71856 B after 7 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-047.jpg → photo-23.preview.jpg 69408 B after 7 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-050.jpg → photo-02.preview.jpg 68896 B after 7 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49ab] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-056.jpg → photo-08.preview.jpg 71536 B after 7 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-042.jpg → photo-18.preview.jpg 70480 B after 7 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49af] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-052.jpg → photo-04.preview.jpg 72160 B after 7 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-048.jpg → photo-24.preview.jpg 70336 B after 7 ms
+2026-10-24 02:19:22.520 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-040.jpg → photo-16.preview.jpg 68032 B after 8 ms
+2026-10-24 02:19:22.519 Df KumoThumbExt[83568:2cf49aa] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 Many/many-051.jpg → photo-03.preview.jpg 70272 B after 7 ms
+2026-10-24 02:19:22.520 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #13 done after 8 ms
+2026-10-24 02:19:22.535 Df KumoThumbExt[83568:2cf49aa] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 size 2048x2048 count 10: Many/many-061.jpg v1, Many/many-060.jpg v1, Many/many-059.jpg v1, Many/many-063.jpg v1, Many/many-053.jpg v1, Many/many-055.jpg v1, Many/many-054.jpg v1, Many/many-057.jpg v1, Many/many-062.jpg v1, Many/many-058.jpg v1
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49aa] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-063.jpg → photo-15.preview.jpg 69696 B after 4 ms
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-061.jpg → photo-13.preview.jpg 74448 B after 4 ms
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49ae] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-053.jpg → photo-05.preview.jpg 72016 B after 4 ms
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49af] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-059.jpg → photo-11.preview.jpg 70368 B after 5 ms
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49b1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-060.jpg → photo-12.preview.jpg 74080 B after 5 ms
+2026-10-24 02:19:22.537 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-057.jpg → photo-09.preview.jpg 70112 B after 5 ms
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-055.jpg → photo-07.preview.jpg 70464 B after 5 ms
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-054.jpg → photo-06.preview.jpg 71648 B after 5 ms
+2026-10-24 02:19:22.536 Df KumoThumbExt[83568:2cf49aa] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-062.jpg → photo-14.preview.jpg 71824 B after 5 ms
+2026-10-24 02:19:22.537 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 Many/many-058.jpg → photo-10.preview.jpg 68480 B after 6 ms
+2026-10-24 02:19:22.537 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #14 done after 6 ms
+2026-10-24 02:19:22.603 Df KumoThumbExt[83568:2cf49aa] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 size 2048x2048 count 6: Many/many-066.jpg v1, Many/many-069.jpg v1, Many/many-068.jpg v1, Many/many-067.jpg v1, Many/many-064.jpg v1, Many/many-065.jpg v1
+2026-10-24 02:19:22.603 Df KumoThumbExt[83568:2cf49aa] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 Many/many-067.jpg → photo-19.preview.jpg 71856 B after 4 ms
+2026-10-24 02:19:22.603 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 Many/many-066.jpg → photo-18.preview.jpg 70480 B after 4 ms
+2026-10-24 02:19:22.604 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 Many/many-068.jpg → photo-20.preview.jpg 74416 B after 4 ms
+2026-10-24 02:19:22.604 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 Many/many-069.jpg → photo-21.preview.jpg 70624 B after 4 ms
+2026-10-24 02:19:22.604 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 Many/many-064.jpg → photo-16.preview.jpg 68032 B after 4 ms
+2026-10-24 02:19:22.604 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 Many/many-065.jpg → photo-17.preview.jpg 67680 B after 5 ms
+2026-10-24 02:19:22.604 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #15 done after 5 ms
+2026-10-24 02:19:24.434 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #16 size 2048x2048 count 10: Many/many-076.jpg v1, Many/many-072.jpg v1, Many/many-079.jpg v1, Many/many-074.jpg v1, Many/many-075.jpg v1, Many/many-070.jpg v1, Many/many-073.jpg v1, Many/many-077.jpg v1, Many/many-078.jpg v1, Many/many-071.jpg v1
+2026-10-24 02:19:24.435 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #16 Many/many-072.jpg → photo-24.preview.jpg 70336 B after 6 ms
+2026-10-24 02:19:24.435 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #16 Many/many-071.jpg → photo-23.preview.jpg 69408 B after 6 ms
+2026-10-24 02:19:24.435 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #16 Many/many-070.jpg → photo-22.preview.jpg 68640 B after 6 ms
+2026-10-24 02:19:24.451 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #17 size 2048x2048 count 10: Many/many-084.jpg v1, Many/many-083.jpg v1, Many/many-089.jpg v1, Many/many-086.jpg v1, Many/many-081.jpg v1, Many/many-085.jpg v1, Many/many-088.jpg v1, Many/many-087.jpg v1, Many/many-082.jpg v1, Many/many-080.jpg v1
+2026-10-24 02:19:24.474 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #18 size 2048x2048 count 10: Many/many-093.jpg v1, Many/many-091.jpg v1, Many/many-099.jpg v1, Many/many-092.jpg v1, Many/many-097.jpg v1, Many/many-094.jpg v1, Many/many-096.jpg v1, Many/many-095.jpg v1, Many/many-098.jpg v1, Many/many-090.jpg v1
+2026-10-24 02:19:24.508 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #19 size 2048x2048 count 10: Many/many-108.jpg v1, Many/many-100.jpg v1, Many/many-101.jpg v1, Many/many-105.jpg v1, Many/many-107.jpg v1, Many/many-106.jpg v1, Many/many-109.jpg v1, Many/many-103.jpg v1, Many/many-104.jpg v1, Many/many-102.jpg v1
+2026-10-24 02:19:26.383 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #16 cancelled after 1953 ms, 3 of 10 answered
+2026-10-24 02:19:26.414 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #20 size 2048x2048 count 10: Many/many-119.jpg v1, Many/many-114.jpg v1, Many/many-113.jpg v1, Many/many-116.jpg v1, Many/many-118.jpg v1, Many/many-111.jpg v1, Many/many-115.jpg v1, Many/many-117.jpg v1, Many/many-110.jpg v1, Many/many-112.jpg v1
+2026-10-24 02:19:26.419 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #17 cancelled after 1972 ms, 0 of 10 answered
+2026-10-24 02:19:26.437 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #21 size 2048x2048 count 10: Many/many-127.jpg v1, Many/many-123.jpg v1, Many/many-128.jpg v1, Many/many-124.jpg v1, Many/many-122.jpg v1, Many/many-129.jpg v1, Many/many-120.jpg v1, Many/many-126.jpg v1, Many/many-125.jpg v1, Many/many-121.jpg v1
+2026-10-24 02:19:26.449 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #18 cancelled after 1979 ms, 0 of 10 answered
+2026-10-24 02:19:26.467 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #22 size 2048x2048 count 10: Many/many-137.jpg v1, Many/many-133.jpg v1, Many/many-131.jpg v1, Many/many-132.jpg v1, Many/many-134.jpg v1, Many/many-138.jpg v1, Many/many-139.jpg v1, Many/many-135.jpg v1, Many/many-136.jpg v1, Many/many-130.jpg v1
+2026-10-24 02:19:26.478 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #19 cancelled after 1973 ms, 0 of 10 answered
+2026-10-24 02:19:26.495 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #23 size 2048x2048 count 10: Many/many-144.jpg v1, Many/many-141.jpg v1, Many/many-148.jpg v1, Many/many-149.jpg v1, Many/many-143.jpg v1, Many/many-142.jpg v1, Many/many-145.jpg v1, Many/many-140.jpg v1, Many/many-147.jpg v1, Many/many-146.jpg v1
+2026-10-24 02:19:28.350 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #20 cancelled after 1940 ms, 0 of 10 answered
+2026-10-24 02:19:28.386 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #21 cancelled after 1955 ms, 0 of 10 answered
+2026-10-24 02:19:28.386 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 size 2048x2048 count 10: Many/many-151.jpg v1, Many/many-150.jpg v1, Many/many-155.jpg v1, Many/many-152.jpg v1, Many/many-157.jpg v1, Many/many-158.jpg v1, Many/many-154.jpg v1, Many/many-159.jpg v1, Many/many-156.jpg v1, Many/many-153.jpg v1
+2026-10-24 02:19:28.402 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 size 2048x2048 count 10: Many/many-164.jpg v1, Many/many-162.jpg v1, Many/many-165.jpg v1, Many/many-169.jpg v1, Many/many-166.jpg v1, Many/many-160.jpg v1, Many/many-167.jpg v1, Many/many-168.jpg v1, Many/many-161.jpg v1, Many/many-163.jpg v1
+2026-10-24 02:19:28.415 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #22 cancelled after 1955 ms, 0 of 10 answered
+2026-10-24 02:19:28.433 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 size 2048x2048 count 10: Many/many-177.jpg v1, Many/many-174.jpg v1, Many/many-175.jpg v1, Many/many-170.jpg v1, Many/many-172.jpg v1, Many/many-178.jpg v1, Many/many-173.jpg v1, Many/many-176.jpg v1, Many/many-171.jpg v1, Many/many-179.jpg v1
+2026-10-24 02:19:28.451 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #23 cancelled after 1959 ms, 0 of 10 answered
+2026-10-24 02:19:28.466 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 size 2048x2048 count 10: Many/many-186.jpg v1, Many/many-182.jpg v1, Many/many-181.jpg v1, Many/many-187.jpg v1, Many/many-180.jpg v1, Many/many-188.jpg v1, Many/many-185.jpg v1, Many/many-183.jpg v1, Many/many-184.jpg v1, Many/many-189.jpg v1
+2026-10-24 02:19:30.520 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-151.jpg → photo-07.preview.jpg 70464 B after 2142 ms
+2026-10-24 02:19:30.520 Df KumoThumbExt[83568:2cf609c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-154.jpg → photo-10.preview.jpg 68480 B after 2143 ms
+2026-10-24 02:19:30.520 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-150.jpg → photo-06.preview.jpg 71648 B after 2143 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cf609d] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-159.jpg → photo-15.preview.jpg 69696 B after 2143 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cf609e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-156.jpg → photo-12.preview.jpg 74080 B after 2143 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-162.jpg → photo-18.preview.jpg 70480 B after 2126 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-153.jpg → photo-09.preview.jpg 70112 B after 2144 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-152.jpg → photo-08.preview.jpg 71536 B after 2144 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cf609f] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-165.jpg → photo-21.preview.jpg 70624 B after 2126 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cf609c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-164.jpg → photo-20.preview.jpg 74416 B after 2126 ms
+2026-10-24 02:19:30.522 Df KumoThumbExt[83568:2cf609e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-166.jpg → photo-22.preview.jpg 68640 B after 2127 ms
+2026-10-24 02:19:30.522 Df KumoThumbExt[83568:2cf60a0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-167.jpg → photo-23.preview.jpg 69408 B after 2127 ms
+2026-10-24 02:19:30.522 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-157.jpg → photo-13.preview.jpg 74448 B after 2144 ms
+2026-10-24 02:19:30.522 Df KumoThumbExt[83568:2cf609d] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-169.jpg → photo-01.preview.jpg 68096 B after 2127 ms
+2026-10-24 02:19:30.522 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-160.jpg → photo-16.preview.jpg 68032 B after 2127 ms
+2026-10-24 02:19:30.524 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-163.jpg → photo-19.preview.jpg 71856 B after 2129 ms
+2026-10-24 02:19:30.524 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-161.jpg → photo-17.preview.jpg 67680 B after 2128 ms
+2026-10-24 02:19:30.525 Df KumoThumbExt[83568:2cf60a2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-173.jpg → photo-05.preview.jpg 72016 B after 2099 ms
+2026-10-24 02:19:30.525 Df KumoThumbExt[83568:2cf60a0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-170.jpg → photo-02.preview.jpg 68896 B after 2099 ms
+2026-10-24 02:19:30.525 Df KumoThumbExt[83568:2cf609d] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-178.jpg → photo-10.preview.jpg 68480 B after 2099 ms
+2026-10-24 02:19:30.525 Df KumoThumbExt[83568:2cf609e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-175.jpg → photo-07.preview.jpg 70464 B after 2099 ms
+2026-10-24 02:19:30.525 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-172.jpg → photo-04.preview.jpg 72160 B after 2099 ms
+2026-10-24 02:19:30.524 Df KumoThumbExt[83568:2cf60a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 Many/many-168.jpg → photo-24.preview.jpg 70336 B after 2128 ms
+2026-10-24 02:19:30.525 Df KumoThumbExt[83568:2cf609c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-174.jpg → photo-06.preview.jpg 71648 B after 2098 ms
+2026-10-24 02:19:30.521 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-155.jpg → photo-11.preview.jpg 70368 B after 2144 ms
+2026-10-24 02:19:30.520 Df KumoThumbExt[83568:2cf49ab] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 Many/many-158.jpg → photo-14.preview.jpg 71824 B after 2142 ms
+2026-10-24 02:19:30.526 Df KumoThumbExt[83568:2cf609d] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-187.jpg → photo-19.preview.jpg 71856 B after 2066 ms
+2026-10-24 02:19:30.526 Df KumoThumbExt[83568:2cf60a0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-181.jpg → photo-13.preview.jpg 74448 B after 2066 ms
+2026-10-24 02:19:30.525 Df KumoThumbExt[83568:2cf609f] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-177.jpg → photo-09.preview.jpg 70112 B after 2098 ms
+2026-10-24 02:19:30.526 Df KumoThumbExt[83568:2cf60a2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-182.jpg → photo-14.preview.jpg 71824 B after 2066 ms
+2026-10-24 02:19:30.527 Df KumoThumbExt[83568:2cf609d] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #25 done after 2132 ms
+2026-10-24 02:19:30.527 Df KumoThumbExt[83568:2cf49ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-185.jpg → photo-17.preview.jpg 67680 B after 2067 ms
+2026-10-24 02:19:30.528 Df KumoThumbExt[83568:2cf609e] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-180.jpg → photo-12.preview.jpg 74080 B after 2068 ms
+2026-10-24 02:19:30.527 Df KumoThumbExt[83568:2cf60a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-183.jpg → photo-15.preview.jpg 69696 B after 2068 ms
+2026-10-24 02:19:30.527 Df KumoThumbExt[83568:2cf60a5] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-188.jpg → photo-20.preview.jpg 74416 B after 2068 ms
+2026-10-24 02:19:30.528 Df KumoThumbExt[83568:2cf609c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-184.jpg → photo-16.preview.jpg 68032 B after 2068 ms
+2026-10-24 02:19:30.526 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-186.jpg → photo-18.preview.jpg 70480 B after 2066 ms
+2026-10-24 02:19:30.526 Df KumoThumbExt[83568:2cf49ad] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-179.jpg → photo-11.preview.jpg 70368 B after 2100 ms
+2026-10-24 02:19:30.527 Df KumoThumbExt[83568:2cf49a1] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 Many/many-189.jpg → photo-21.preview.jpg 70624 B after 2068 ms
+2026-10-24 02:19:30.526 Df KumoThumbExt[83568:2cf60a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-171.jpg → photo-03.preview.jpg 70272 B after 2100 ms
+2026-10-24 02:19:30.527 Df KumoThumbExt[83568:2cf49ab] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #24 done after 2150 ms
+2026-10-24 02:19:30.526 Df KumoThumbExt[83568:2cef4a4] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 Many/many-176.jpg → photo-08.preview.jpg 71536 B after 2100 ms
+2026-10-24 02:19:30.529 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #27 done after 2069 ms
+2026-10-24 02:19:30.529 Df KumoThumbExt[83568:2cf49b0] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #26 done after 2102 ms
+2026-10-24 02:20:16.567 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] enumerateItems Photos from 0: 25 of 25
+2026-10-24 02:20:16.683 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 size 2048x2048 count 10: Photos/photo-09.jpg v1, Photos/photo-01.jpg v1, Photos/photo-04.jpg v1, Photos/photo-07.jpg v1, Photos/photo-02.jpg v1, Photos/photo-05.jpg v1, Photos/photo-10.jpg v1, Photos/photo-06.jpg v1, Photos/photo-08.jpg v1, Photos/photo-03.jpg v1
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d00851] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-01.jpg → photo-01.thumb.jpg 11216 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d00876] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-09.jpg → photo-09.thumb.jpg 10768 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d0087b] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-10.jpg → photo-10.thumb.jpg 10560 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d00851] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-08.jpg → photo-08.thumb.jpg 11072 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d00877] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-04.jpg → photo-04.thumb.jpg 10880 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d00879] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-07.jpg → photo-07.thumb.jpg 10784 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d0087c] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-06.jpg → photo-06.thumb.jpg 10800 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-05.jpg → photo-05.thumb.jpg 10832 B after 5 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d00878] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-02.jpg → photo-02.thumb.jpg 10832 B after 6 ms
+2026-10-24 02:20:16.685 Df KumoThumbExt[97199:2d00876] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 Photos/photo-03.jpg → photo-03.thumb.jpg 10672 B after 6 ms
+2026-10-24 02:20:16.686 Df KumoThumbExt[97199:2d00878] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #1 done after 6 ms
+2026-10-24 02:20:16.688 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 size 2048x2048 count 10: Photos/photo-18.jpg v1, Photos/photo-20.jpg v1, Photos/photo-11.jpg v1, Photos/photo-14.jpg v1, Photos/photo-13.jpg v1, Photos/photo-15.jpg v1, Photos/photo-17.jpg v1, Photos/photo-12.jpg v1, Photos/photo-19.jpg v1, Photos/photo-16.jpg v1
+2026-10-24 02:20:16.689 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-20.jpg → photo-20.thumb.jpg 11760 B after 5 ms
+2026-10-24 02:20:16.689 Df KumoThumbExt[97199:2d00876] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-14.jpg → photo-14.thumb.jpg 11456 B after 5 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2d0087c] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-13.jpg → photo-13.thumb.jpg 11344 B after 5 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-11.jpg → photo-11.thumb.jpg 10736 B after 5 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-15.jpg → photo-15.thumb.jpg 11552 B after 5 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2d00876] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-17.jpg → photo-17.thumb.jpg 11520 B after 5 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2d00878] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-18.jpg → photo-18.thumb.jpg 11760 B after 5 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2d0087c] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-12.jpg → photo-12.thumb.jpg 11120 B after 6 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-16.jpg → photo-16.thumb.jpg 11504 B after 6 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 Photos/photo-19.jpg → photo-19.thumb.jpg 11744 B after 6 ms
+2026-10-24 02:20:16.690 Df KumoThumbExt[97199:2d0087c] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #2 done after 6 ms
+2026-10-24 02:20:16.735 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #3 size 2048x2048 count 5: Photos/photo-22.jpg v1, Photos/photo-23.jpg v1, Photos/photo-21.jpg v1, Photos/portrait.jpg v1, Photos/photo-24.jpg v1
+2026-10-24 02:20:16.736 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #3 Photos/photo-21.jpg → photo-21.thumb.jpg 11488 B after 6 ms
+2026-10-24 02:20:16.736 Df KumoThumbExt[97199:2ccf462] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #3 Photos/photo-23.jpg → photo-23.thumb.jpg 11360 B after 6 ms
+2026-10-24 02:20:16.736 Df KumoThumbExt[97199:2d0087c] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #3 Photos/photo-22.jpg → photo-22.thumb.jpg 11232 B after 6 ms
+2026-10-24 02:20:16.736 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #3 Photos/photo-24.jpg → photo-24.thumb.jpg 11392 B after 6 ms
+2026-10-24 02:20:16.737 Df KumoThumbExt[97199:2d00878] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #3 Photos/portrait.jpg → portrait.thumb.jpg 14480 B after 7 ms
+2026-10-24 02:20:16.737 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] thumbs #3 done after 7 ms
+2026-10-24 02:20:16.837 Df KumoThumbExt[97199:2d0087a] [dev.ranokay.kumoproto.switchoff:ext] [b] enumerateItems Photos from 0: 25 of 25
+2026-10-24 02:20:48.286 Df KumoThumbExt[97199:2d0e3d0] [dev.ranokay.kumoproto.switchoff:ext] [b] modifyItem Photos fields 128 accepted unchanged
+2026-10-24 02:21:24.374 Df KumoThumbExt[83568:2d1ea15] [dev.ranokay.kumoproto.switchoff:ext] [a] modifyItem Photos fields 128 accepted unchanged
+2026-10-24 02:22:03.516 Df KumoThumbExt[83568:2d1ea15] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Big from 0: 3 of 3
+2026-10-24 02:22:03.598 Df KumoThumbExt[83568:2d2d335] [dev.ranokay.kumoproto.switchoff:ext] [a] enumerateItems Big from 0: 3 of 3
+2026-10-24 02:22:03.678 Df KumoThumbExt[83568:2d2d335] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #28 size 2048x2048 count 3: Big/big-photo.jpg v1, Big/paper.pdf v1, Big/big-movie.mp4 v1
+2026-10-24 02:22:03.679 Df KumoThumbExt[83568:2d2d344] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #28 Big/paper.pdf → paper.preview.jpg 57040 B after 5 ms
+2026-10-24 02:22:03.679 Df KumoThumbExt[83568:2d2d385] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #28 Big/big-movie.mp4 → big-movie.preview.jpg 131184 B after 5 ms
+2026-10-24 02:22:03.680 Df KumoThumbExt[83568:2d1ea15] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #28 Big/big-photo.jpg → big-photo.preview.jpg 239744 B after 5 ms
+2026-10-24 02:22:03.680 Df KumoThumbExt[83568:2d1ea15] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #28 done after 5 ms
+2026-10-24 02:22:26.352 Df KumoThumbExt[83568:2d1ea15] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Big/big-movie.mp4 203341559 B viewer true system false app Finder
+2026-10-24 02:23:07.918 Df KumoThumbExt[83568:2d3805f] [dev.ranokay.kumoproto.switchoff:ext] [a] download Big/big-movie.mp4 0+203341559 done after 41565 ms
+2026-10-24 02:23:53.256 Df KumoThumbExt[83568:2d4008c] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Answers/cannot-sync.jpg 371525 B viewer true system false app Finder
+2026-10-24 02:23:53.342 Df KumoThumbExt[83568:2d4e494] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #29 size 2048x2048 count 1: Answers/hang.jpg v1
+2026-10-24 02:23:53.347 Df KumoThumbExt[83568:2d4e49f] [dev.ranokay.kumoproto.switchoff:ext] [a] download Answers/cannot-sync.jpg 0+371525 done after 89 ms
+2026-10-24 02:24:33.315 Df KumoThumbExt[83568:2d588a2] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #29 cancelled after 39976 ms, 0 of 1 answered
+2026-10-24 02:26:45.696 Df KumoThumbExt[83568:2d87b9c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #30 size 2048x2048 count 1: Photos/photo-01.jpg v1
+2026-10-24 02:26:45.697 Df KumoThumbExt[83568:2d802ac] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #30 Photos/photo-01.jpg → photo-01.preview.jpg 68096 B after 10 ms
+2026-10-24 02:26:45.698 Df KumoThumbExt[83568:2d87b9c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #30 done after 10 ms
+2026-10-24 02:27:04.214 Df KumoThumbExt[83568:2d802ac] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Formats/neither.jpg 389143 B viewer false system true app fileproviderd
+2026-10-24 02:27:04.227 Df KumoThumbExt[83568:2d8b1d0] [dev.ranokay.kumoproto.switchoff:ext] [a] download Formats/neither.jpg 0+389143 done after 12 ms
