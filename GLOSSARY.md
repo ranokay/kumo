@@ -74,6 +74,10 @@ _Avoid_: revision
 A file Kumo creates when a file's content changed both on the Mac and on MEGA before syncing. It holds the Mac's edit, next to the cloud version, which keeps the original name.
 _Avoid_: duplicate, conflict file
 
+**Paused**:
+Kumo's state in which uploads and Keep Downloaded downloads wait, for every Account, while files the user opens still download and renames, moves and MEGA's changes keep syncing.
+_Avoid_: syncing paused, suspended, offline
+
 **Ignore rule**:
 A line in a `.megaignore` file naming files or folders that don't sync between the Mac and MEGA.
 _Avoid_: exclusion, exclusion rule, filter
