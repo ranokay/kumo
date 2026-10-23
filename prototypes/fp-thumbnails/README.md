@@ -30,7 +30,7 @@ The fake cloud holds `Photos/` (24 landscape photos and a portrait), `Formats/` 
 ## The run
 
 - macOS 27.2 (26B5091g), MacOSX27.0 SDK. One run on 2026-10-23 from 21:51 to 22:06, and on 2026-10-24 from 02:10 to 02:28 local time.
-- Finder was driven through cua-driver in one background window. The run's own mistakes: five early attempts to open Finder at a folder ran late, opened five extra Finder windows and brought Finder to the front. One of them downloaded `Photos/photo-01.jpg` and listed `Answers/`. The windows were closed by 22:06.
+- Finder was driven through cua-driver in one background window, and the user pressed Space for the Quick Look check. The run's own mistakes: five early attempts to open Finder at a folder ran late, opened five extra Finder windows and brought Finder to the front. One of them downloaded `Photos/photo-01.jpg` and listed `Answers/`. The windows were closed by 22:06.
 - The shell running the run couldn't read any Drive's folder, this one or Google Drive's: every `ls` failed with `EINTR` ("Interrupted system call"). So `qlmanage` couldn't be used, and Finder made every request.
 - Evidence in `evidence/`: screenshots and `ext-stream.log`, every extension call with times. Batch numbers restart when the extension restarts.
 
@@ -66,12 +66,12 @@ The fake cloud holds `Photos/` (24 landscape photos and a portrait), `Formats/` 
 ### Previews download the whole file
 
 - The preview pane and gallery view downloaded the selected Placeholder with `fetchContents`, whole, as a file viewer request from Finder, though the extension implements `fetchPartialContents`: a 372 KB photo in 13 ms, the 203 MB video in 41.6 s at 5 MB/s ([log](evidence/ext-stream.log), 22:05:27 and 02:22:26).
+- Quick Look's Space-bar panel did the same. With the preview pane hidden, the user selected `Big/big-photo.jpg` and pressed Space, and Finder fetched all 57 MB with `fetchContents` in 11.7 s at 5 MB/s ([log](evidence/ext-stream.log), 02:36:05).
 - While the video downloaded, gallery view showed a spinner, not MEGA's preview ([screenshot](evidence/15-big-gallery-downloading.png)). Its strip went on showing MEGA's preview after the download ([screenshot](evidence/16-big-gallery-done.png)).
 - A downloaded file can't have its download removed while gallery view shows it: `evictItem` failed with `EBUSY`.
 
 ## Not observed
 
-- The Space bar's Quick Look panel. Keys can't reach one of several Finder windows in the background.
 - Column view's preview column, and what a photo's preview shows while it downloads.
 - Whether thumbnails, and the cached "no thumbnail", survive a Finder relaunch, a logout or a restart.
 - Any client other than Finder, such as open panels or Spotlight's results.

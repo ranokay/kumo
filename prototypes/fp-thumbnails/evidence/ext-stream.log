@@ -348,3 +348,5 @@ Timestamp               Ty Process[PID:TID]
 2026-10-24 02:26:45.698 Df KumoThumbExt[83568:2d87b9c] [dev.ranokay.kumoproto.switchoff:ext] [a] thumbs #30 done after 10 ms
 2026-10-24 02:27:04.214 Df KumoThumbExt[83568:2d802ac] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Formats/neither.jpg 389143 B viewer false system true app fileproviderd
 2026-10-24 02:27:04.227 Df KumoThumbExt[83568:2d8b1d0] [dev.ranokay.kumoproto.switchoff:ext] [a] download Formats/neither.jpg 0+389143 done after 12 ms
+2026-10-24 02:36:05.438 Df KumoThumbExt[83568:2dce1f4] [dev.ranokay.kumoproto.switchoff:ext] [a] fetchContents Big/big-photo.jpg 57251334 B viewer true system false app Finder
+2026-10-24 02:36:17.142 Df KumoThumbExt[83568:2dcdec9] [dev.ranokay.kumoproto.switchoff:ext] [a] download Big/big-photo.jpg 0+57251334 done after 11702 ms
