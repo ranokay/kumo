@@ -4,7 +4,7 @@ Tested on 2026-10-23 on macOS 27.2 (26B5091g), File Provider 4838.40.92.501.2, w
 
 ## Each domain is on or off
 
-- System Settings > General > Login Items & Extensions > File Providers lists the app once, with one switch in its detail sheet. Each click on that switch turns one domain on or off: the newest first when turning off, the oldest first when turning on. With three domains it took three clicks to turn them all on. The switch's look didn't follow each click, so the user couldn't tell how many domains were on.
+- In System Settings > General > Login Items & Extensions, the app's own detail sheet, behind its Show Detail button, has one switch. Each click on that switch turns one domain on or off: the newest first when turning off, the oldest first when turning on. With three domains it took three clicks to turn them all on. The switch's look didn't follow each click, so the user couldn't tell how many domains were on. A later run found that the File Providers sheet of the By Category view lists each domain with its own switch (`docs/research/fp-search.md`).
 - Every Finder window inside a disabled domain, its root included, shows a banner naming the Drive by its label, "“KumoSwitchProto - first@example.com” is not enabled. To access “KumoSwitchProto - first@example.com” click Enable.", with an Enable button. The button turns that domain on, with no prompt, and leaves the app's other domains as they are.
 - Finder's Enable also turns on a domain that has never been on. A new app's first domain is listed in the sidebar, and its window shows "Loading…" under the banner.
 - A domain added while every other domain is off arrives disabled, and its folder in `~/Library/CloudStorage/` is created all the same. A domain added while one is on arrives enabled. No API enables a domain.
@@ -21,7 +21,7 @@ Tested on 2026-10-23 on macOS 27.2 (26B5091g), File Provider 4838.40.92.501.2, w
 - Edits and new files are written to disk and wait with `uploadingError` -2011 (`NSFileProviderErrorDomainDisabled`). Finder's help tag on the error mark reads "Sync is not enabled for “(null)”." fileproviderd keeps each job throttled and retries it on a growing backoff.
 - The extension isn't told. Its process keeps running, gets no `invalidate`, and a call it holds open isn't cancelled. A `modifyItem` held for 240 s and completed while the domain was off counted: the item reported `isUploaded = 1` and left the pending set.
 - `remove(_:mode: .preserveDirtyUserData)` works as for an enabled domain, keeping unsynced and downloaded files.
-- fileproviderd deletes the domain's Spotlight items when it turns off.
+- fileproviderd deletes the domain's Spotlight items (CoreSpotlight `delete-domains`) when it turns off. Items already on disk stay in Spotlight, and search still finds them (`docs/research/fp-search.md`).
 
 ## Turning it back on
 

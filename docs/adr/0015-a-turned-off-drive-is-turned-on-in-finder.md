@@ -1,6 +1,6 @@
 # A turned-off Drive is turned on in Finder
 
-The user can turn Kumo's Drives off in System Settings > General > Login Items & Extensions > File Providers. That screen shows one switch for Kumo, but each click turns one Drive on or off, and the switch doesn't show which. Finder shows a banner with an Enable button in every window of a turned-off Drive, and that button turns the Drive on with no prompt, even the first time (`docs/research/fp-switched-off.md`). Kumo therefore treats each Drive as on or off by itself, and sends the user to the Drive's Finder window to turn it on, never to System Settings. While a Drive is off, the system holds its changes and sends them once it is back on, and an upload already running finishes, so Kumo keeps nothing of its own for it.
+The user can turn Kumo's Drives off in System Settings > General > Login Items & Extensions. Under Extensions, the File Providers sheet of the By Category view lists each Drive with its own switch. Kumo's own sheet in the By App view has one switch, and each click turns one Drive on or off without showing which (`docs/research/fp-search.md`). Finder shows a banner with an Enable button in every window of a turned-off Drive, and that button turns the Drive on with no prompt, even the first time (`docs/research/fp-switched-off.md`). Kumo therefore treats each Drive as on or off by itself, and sends the user to the Drive's Finder window to turn it on, never to System Settings. While a Drive is off, the system holds its changes and sends them once it is back on, and an upload already running finishes, so Kumo keeps nothing of its own for it.
 
 ## Consequences
 
@@ -14,7 +14,7 @@ The user can turn Kumo's Drives off in System Settings > General > Login Items &
 
 ## Considered options
 
-- **Sending the user to System Settings.** Rejected: with several Drives, one click turns on only one of them, and the switch can look on while others are still off.
+- **Sending the user to System Settings.** Rejected: the By App view's switch turns on only one Drive per click and can look on while others are still off. The By Category view has a switch per Drive, but it sits four levels deep, while Finder's Enable button is in the window where the user finds the Drive off.
 - **One banner for all turned-off Drives.** Rejected: ADR-0014 gives each per-Account state its own banner, and each Drive is turned on in its own window.
 - **A notification when a Drive turns off.** Rejected: it would tell the user what they had just done.
 - **Counting the changes that wait.** Rejected: a file created while the Drive is off counts as its folder, so the number would be wrong.
