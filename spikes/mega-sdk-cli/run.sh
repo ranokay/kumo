@@ -1,5 +1,6 @@
 #!/bin/zsh
-# usage: run.sh login | resume [--lru <nodes>] [--walk] | seed <folders> <files> | unseed | logout
+# usage: run.sh login | resume [--lru <nodes>] [--walk] | seed <folders> <files> | unseed | tree | quota
+#        | stream <path | handle> <offset>:<length> ... [options] | serve <path | handle> <seconds> | logout
 # Wraps MegaSpike in /usr/bin/time -l. login reads the test account from the keychain
 # and passes it on stdin, so the password stays out of argv and the environment.
 # MEGA_SDK=cmake runs the build that links the CMake and vcpkg SDK.

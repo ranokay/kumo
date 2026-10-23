@@ -17,4 +17,12 @@
     return [sdk getCPtr]->getNumNodesAtCacheLRU();
 }
 
++ (BOOL)setMaxDownloadSpeed:(long long)bytesPerSecond sdk:(MEGASdk *)sdk {
+    return [sdk getCPtr]->setMaxDownloadSpeed(bytesPerSecond);
+}
+
++ (void)setStreamingMinimumRate:(int)bytesPerSecond sdk:(MEGASdk *)sdk {
+    [sdk getCPtr]->setStreamingMinimumRate(bytesPerSecond);
+}
+
 @end

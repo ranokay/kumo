@@ -16,6 +16,7 @@ cat > $OUT/MegaSpike.entitlements <<ENT
 <plist version="1.0"><dict>
 <key>com.apple.security.app-sandbox</key><true/>
 <key>com.apple.security.network.client</key><true/>
+<key>com.apple.security.network.server</key><true/>
 <key>com.apple.security.application-groups</key><array><string>$GROUP</string></array>
 </dict></plist>
 ENT

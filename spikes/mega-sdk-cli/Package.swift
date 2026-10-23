@@ -13,6 +13,8 @@ let package = Package(
         .executableTarget(
             name: "MegaSpike",
             dependencies: [.product(name: "MEGASdk", package: sdk), "MegaApiShim"],
+            // MEGASdk.h declares the HTTP server methods only under HAVE_LIBUV.
+            swiftSettings: [.unsafeFlags(["-Xcc", "-DHAVE_LIBUV"])],
             // A sandboxed command-line tool needs an embedded Info.plist naming its bundle ID.
             linkerSettings: [.unsafeFlags([
                 "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
