@@ -1,0 +1,6 @@
+walk: 5065 entries in 33.6 s
+11:25:37 deep-needle-a found after 0.84 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Never opened/Deeper/Deepest/deep-needle-a.txt
+11:25:37 bulk-a-4999 found after 0.47 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Bulk/bulk-49/bulk-a-4999.dat
+spotlight items under the Drive: 5063

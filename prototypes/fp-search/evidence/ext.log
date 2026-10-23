@@ -1,0 +1,555 @@
+# Extension calls, 2026-10-23 from 11:14 local time. item(for:) lines are counted below, not listed.
+2026-10-23 11:14:37.431 [a] init pid 68986 userEnabled true supportsStringSearchRequest false
+2026-10-23 11:14:37.585 [a] enumerateItems workingSet from 0: 1000 of 5063
+2026-10-23 11:14:38.008 [b] init pid 68999 userEnabled true supportsStringSearchRequest true
+2026-10-23 11:14:38.190 [b] enumerateItems workingSet from 0: 1000 of 5063
+2026-10-23 11:14:38.281 [a] enumerateItems root from 0: 5 of 5
+2026-10-23 11:14:38.543 [a] enumerateItems workingSet from 1000: 1000 of 5063
+2026-10-23 11:14:39.101 [b] enumerateItems root from 0: 5 of 5
+2026-10-23 11:14:39.233 [b] enumerateItems workingSet from 1000: 1000 of 5063
+2026-10-23 11:14:42.430 [a] enumerateItems workingSet from 2000: 1000 of 5063
+2026-10-23 11:14:43.584 [b] enumerateItems workingSet from 2000: 1000 of 5063
+2026-10-23 11:14:45.971 [a] enumerateItems trash from 0: 1 of 1
+2026-10-23 11:14:46.138 [a] enumerateItems workingSet from 3000: 1000 of 5063
+2026-10-23 11:14:48.693 [b] enumerateItems workingSet from 3000: 1000 of 5063
+2026-10-23 11:14:49.037 [a] enumerateItems workingSet from 4000: 1000 of 5063
+2026-10-23 11:14:52.283 [b] enumerateItems trash from 0: 1 of 1
+2026-10-23 11:14:52.411 [b] enumerateItems workingSet from 4000: 1000 of 5063
+2026-10-23 11:14:54.478 [a] enumerateItems workingSet from 5000: 63 of 5063
+2026-10-23 11:14:56.429 [a] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 11:14:57.622 [b] enumerateItems workingSet from 5000: 63 of 5063
+2026-10-23 11:15:00.012 [b] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 11:15:19.458 [a] enumerateItems trash from 0: 1 of 1
+2026-10-23 11:15:22.095 [b] enumerateItems trash from 0: 1 of 1
+2026-10-23 11:19:58.466 [a] enumerateItems Opened from 0: 2 of 2
+2026-10-23 11:19:58.627 [a] enumerateItems Opened from 0: 2 of 2
+2026-10-23 11:25:02.841 [a] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 11:25:03.035 [a] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 11:25:03.128 [a] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 11:25:03.279 [a] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 11:25:04.396 [a] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 11:25:04.504 [a] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 11:25:04.600 [a] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 11:25:04.693 [a] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 11:25:04.793 [a] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 11:25:04.898 [a] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 11:25:04.997 [a] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 11:25:05.096 [a] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 11:25:05.193 [a] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 11:25:07.831 [a] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 11:25:07.926 [a] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 11:25:08.048 [a] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 11:25:08.151 [a] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 11:25:08.247 [a] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 11:25:08.689 [a] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 11:25:08.786 [a] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 11:25:08.883 [a] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 11:25:09.413 [a] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 11:25:10.173 [a] enumerateItems Never opened/Deeper from 0: 1 of 1
+2026-10-23 11:25:10.263 [a] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 11:25:10.541 [a] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 11:25:10.654 [a] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 11:25:10.749 [a] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 11:25:11.802 [a] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 11:25:12.327 [a] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 11:25:12.420 [a] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 11:25:12.545 [a] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 11:25:12.643 [a] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 11:25:13.399 [a] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 11:25:13.495 [a] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 11:25:13.639 [a] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 11:25:13.874 [a] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 11:25:14.004 [a] enumerateItems Never opened/Deeper from 0: 1 of 1
+2026-10-23 11:25:14.100 [a] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 11:25:14.199 [a] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 11:25:14.299 [a] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 11:25:15.331 [a] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 11:25:15.466 [a] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 11:25:15.560 [a] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 11:25:15.656 [a] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 11:25:15.774 [a] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 11:25:16.023 [a] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 11:25:16.146 [a] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 11:25:16.245 [a] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 11:25:16.333 [a] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 11:25:16.443 [a] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 11:25:16.529 [a] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 11:25:17.566 [a] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 11:25:17.747 [a] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 11:25:18.489 [a] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 11:25:18.610 [a] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 11:25:19.157 [a] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 11:25:19.254 [a] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 11:25:19.377 [a] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 11:25:19.500 [a] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 11:25:19.982 [a] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 11:25:20.079 [a] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 11:25:21.468 [a] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 11:25:22.027 [a] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 11:25:22.125 [a] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 11:25:23.225 [a] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 11:25:23.323 [a] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 11:25:24.077 [a] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 11:25:24.349 [a] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 11:25:24.447 [a] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 11:25:24.544 [a] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 11:25:24.641 [a] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 11:25:24.738 [a] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 11:25:24.833 [a] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 11:25:24.929 [a] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 11:25:25.026 [a] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 11:25:25.123 [a] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 11:25:25.217 [a] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 11:25:25.334 [a] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 11:25:25.430 [a] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 11:25:25.580 [a] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 11:25:25.758 [a] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 11:25:26.869 [a] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 11:25:27.474 [a] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 11:25:27.922 [a] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 11:25:28.350 [a] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 11:25:29.032 [a] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 11:25:29.438 [a] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 11:25:30.264 [a] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 11:25:30.622 [a] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 11:25:30.716 [a] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 11:25:30.835 [a] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 11:25:30.931 [a] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 11:25:31.029 [a] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 11:25:31.127 [a] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 11:25:31.225 [a] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 11:25:31.316 [a] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 11:25:31.400 [a] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 11:25:31.508 [a] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 11:25:31.599 [a] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 11:25:32.311 [a] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 11:25:33.938 [a] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 11:25:34.374 [a] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 11:25:34.560 [a] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 11:25:34.672 [a] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 11:25:34.759 [a] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 11:25:34.846 [a] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 11:25:34.933 [a] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 11:25:35.020 [a] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 11:25:35.262 [a] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 11:25:35.814 [a] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 11:25:37.268 [a] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 11:25:37.352 [a] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 11:25:37.458 [a] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 11:25:37.543 [a] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 11:26:09.992 [a] enumerateChanges workingSet since 1: updated [added-needle-a.txt], deleted 0
+2026-10-23 11:26:15.700 [a] enumerateChanges workingSet since 2: updated [renamed-needle-a.txt], deleted 0
+2026-10-23 11:26:20.242 [a] enumerateChanges workingSet since 3: updated [], deleted 1
+2026-10-23 11:26:22.109 [b] enumerateChanges workingSet since 1: updated [added-needle-b.txt], deleted 0
+2026-10-23 11:29:17.820 [a] init pid 37680 userEnabled true supportsStringSearchRequest false
+2026-10-23 11:29:17.834 [b] init pid 37681 userEnabled true supportsStringSearchRequest true
+2026-10-23 11:29:21.479 [a] enumerateChanges workingSet since 4: updated [inner-needle-a.txt, New on MEGA], deleted 0
+2026-10-23 16:10:46.987 [a] init pid 98259 userEnabled true supportsStringSearchRequest false
+2026-10-23 16:10:46.991 [b] init pid 98261 userEnabled true supportsStringSearchRequest true
+2026-10-23 16:10:53.256 [c] init pid 98509 userEnabled true supportsStringSearchRequest false
+2026-10-23 16:10:53.418 [c] enumerateItems workingSet from 0: 1000 of 5063
+2026-10-23 16:10:56.200 [c] enumerateItems root from 0: 5 of 5
+2026-10-23 16:10:56.292 [c] enumerateItems workingSet from 1000: 1000 of 5063
+2026-10-23 16:10:59.319 [c] enumerateItems workingSet from 2000: 1000 of 5063
+2026-10-23 16:11:02.925 [c] enumerateItems trash from 0: 1 of 1
+2026-10-23 16:11:03.018 [c] enumerateItems workingSet from 3000: 1000 of 5063
+2026-10-23 16:11:03.769 [c] enumerateItems workingSet from 4000: 1000 of 5063
+2026-10-23 16:11:08.767 [c] enumerateItems workingSet from 5000: 63 of 5063
+2026-10-23 16:11:10.566 [c] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 16:11:34.185 [c] enumerateItems trash from 0: 1 of 1
+2026-10-23 16:16:01.606 [c] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 16:16:01.702 [c] enumerateItems Opened from 0: 2 of 2
+2026-10-23 16:16:01.795 [c] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 16:16:01.886 [c] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 16:16:01.979 [c] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 16:16:02.426 [c] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 16:16:02.521 [c] enumerateItems Opened from 0: 2 of 2
+2026-10-23 16:16:02.616 [c] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 16:16:04.804 [c] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 16:16:04.898 [c] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 16:17:01.611 [c] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 16:17:01.692 [c] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 16:17:01.777 [c] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 16:17:01.873 [c] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 16:17:01.970 [c] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 16:17:02.067 [c] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 16:17:02.159 [c] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 16:17:02.239 [c] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 16:17:02.318 [c] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 16:17:02.397 [c] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 16:17:02.479 [c] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 16:17:02.573 [c] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 16:17:02.669 [c] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 16:17:02.770 [c] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 16:17:02.858 [c] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 16:17:02.942 [c] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 16:17:04.652 [c] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 16:17:12.046 [c] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 16:17:12.127 [c] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 16:17:12.206 [c] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 16:17:12.285 [c] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 16:17:12.364 [c] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 16:17:12.448 [c] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 16:17:12.544 [c] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 16:17:12.634 [c] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 16:17:12.717 [c] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 16:17:12.804 [c] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 16:17:14.647 [c] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 16:17:14.746 [c] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 16:17:14.835 [c] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 16:17:15.956 [c] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 16:17:16.036 [c] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 16:17:16.139 [c] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 16:17:16.220 [c] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 16:17:16.305 [c] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 16:17:16.397 [c] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 16:17:16.479 [c] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 16:17:16.564 [c] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 16:17:16.642 [c] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 16:17:16.721 [c] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 16:17:16.803 [c] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 16:17:16.887 [c] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 16:17:16.981 [c] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 16:17:17.074 [c] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 16:17:17.165 [c] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 16:17:17.256 [c] enumerateItems Never opened/Deeper from 0: 1 of 1
+2026-10-23 16:17:17.346 [c] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 16:17:17.452 [c] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 16:17:17.545 [c] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 16:17:17.632 [c] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 16:17:25.348 [c] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 16:17:25.427 [c] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 16:17:25.540 [c] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 16:17:25.633 [c] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 16:17:25.735 [c] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 16:17:25.818 [c] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 16:17:25.905 [c] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 16:17:25.986 [c] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 16:17:26.065 [c] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 16:17:26.145 [c] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 16:17:27.004 [c] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 16:17:27.094 [c] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 16:17:27.182 [c] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 16:17:27.756 [c] enumerateItems Never opened/Deeper from 0: 1 of 1
+2026-10-23 16:17:28.267 [c] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 16:17:28.346 [c] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 16:17:28.455 [c] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 16:17:28.551 [c] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 16:17:28.652 [c] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 16:17:28.756 [c] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 16:17:28.844 [c] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 16:17:28.930 [c] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 16:17:29.007 [c] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 16:17:29.085 [c] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 16:17:29.167 [c] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 16:17:29.250 [c] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 16:17:29.345 [c] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 16:17:29.442 [c] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 16:17:29.536 [c] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 16:17:29.625 [c] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 16:17:29.704 [c] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 16:17:29.782 [c] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 16:17:37.419 [c] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 16:17:37.498 [c] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 16:17:37.579 [c] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 16:17:37.667 [c] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 16:17:37.763 [c] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 16:17:37.856 [c] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 16:17:37.956 [c] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 16:17:38.040 [c] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 16:17:38.125 [c] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 16:17:38.205 [c] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 16:17:38.280 [c] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 16:17:39.521 [c] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 16:17:39.607 [c] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 16:17:40.652 [c] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 16:17:40.738 [c] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 16:17:40.821 [c] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 16:17:40.912 [c] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 16:17:40.995 [c] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 16:17:41.079 [c] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 16:17:43.051 [c] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 16:17:43.150 [c] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 16:17:43.233 [c] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 16:18:01.619 [c] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 16:18:01.770 [c] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 16:19:29.885 [b] init pid 30946 userEnabled true supportsStringSearchRequest true
+2026-10-23 16:19:29.899 [a] init pid 30943 userEnabled true supportsStringSearchRequest false
+2026-10-23 16:19:29.918 [c] init pid 30947 userEnabled true supportsStringSearchRequest false
+2026-10-23 16:19:32.156 [b] enumerateItems Opened from 0: 2 of 2
+2026-10-23 16:19:32.356 [b] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 16:19:32.451 [b] enumerateItems Opened from 0: 2 of 2
+2026-10-23 16:19:32.591 [b] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 16:19:32.687 [b] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 16:19:34.631 [b] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 16:19:34.756 [b] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 16:19:35.665 [b] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 16:19:36.204 [b] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 16:19:36.788 [b] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 16:19:37.155 [b] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 16:19:37.376 [b] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 16:19:37.981 [b] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 16:19:38.419 [b] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 16:19:38.781 [b] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 16:19:38.910 [b] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 16:19:39.390 [b] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 16:19:39.611 [b] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 16:19:40.065 [b] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 16:19:40.639 [b] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 16:19:41.065 [b] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 16:19:41.271 [b] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 16:19:41.762 [b] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 16:19:42.008 [b] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 16:19:42.492 [b] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 16:19:42.691 [b] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 16:19:43.200 [b] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 16:19:43.433 [b] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 16:19:43.916 [b] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 16:19:44.237 [b] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 16:19:44.806 [b] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 16:19:45.025 [b] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 16:19:45.496 [b] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 16:19:45.723 [b] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 16:19:46.221 [b] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 16:19:46.458 [b] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 16:19:47.084 [b] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 16:19:47.668 [b] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 16:19:48.022 [b] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 16:19:48.149 [b] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 16:19:48.767 [b] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 16:19:49.006 [b] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 16:19:49.703 [b] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 16:19:50.181 [b] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 16:19:50.413 [b] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 16:19:50.903 [b] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 16:19:51.029 [b] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 16:19:51.269 [b] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 16:19:52.630 [b] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 16:19:52.756 [b] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 16:19:52.854 [b] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 16:19:53.266 [b] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 16:19:54.466 [b] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 16:19:54.562 [b] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 16:19:54.686 [b] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 16:19:55.506 [b] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 16:19:55.894 [b] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 16:19:56.478 [b] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 16:19:56.864 [b] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 16:19:57.471 [b] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 16:19:57.892 [b] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 16:19:58.110 [b] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 16:19:59.291 [b] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 16:19:59.383 [b] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 16:19:59.502 [b] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 16:19:59.883 [b] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 16:20:00.388 [b] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 16:20:00.612 [b] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 16:20:01.178 [b] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 16:20:01.404 [b] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 16:20:01.881 [b] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 16:20:02.172 [b] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 16:20:02.707 [b] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 16:20:02.939 [b] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 16:20:04.234 [b] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 16:20:04.360 [b] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 16:20:04.456 [b] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 16:20:05.406 [b] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 16:20:05.527 [b] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 16:20:05.820 [b] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 16:20:06.937 [b] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 16:20:07.128 [b] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 16:20:07.216 [b] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 16:20:07.589 [b] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 16:20:08.117 [b] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 16:20:09.061 [b] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 16:20:09.229 [b] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 16:20:09.610 [b] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 16:20:10.802 [b] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 16:20:10.972 [b] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 16:20:11.068 [b] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 16:20:11.467 [b] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 16:20:12.067 [b] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 16:20:12.657 [b] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 16:20:13.053 [b] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 16:20:13.289 [b] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 16:20:13.769 [b] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 16:20:14.075 [b] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 16:20:14.559 [b] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 16:20:14.777 [b] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 16:20:15.362 [b] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 16:20:15.573 [b] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 16:20:16.753 [b] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 16:20:16.886 [b] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 16:20:16.986 [b] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 16:20:17.334 [b] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 16:20:18.025 [b] enumerateItems Never opened/Deeper from 0: 2 of 2
+2026-10-23 16:20:18.124 [b] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 16:20:18.222 [b] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 16:20:18.317 [b] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 16:20:18.410 [b] enumerateItems Never opened/Deeper from 0: 2 of 2
+2026-10-23 16:20:18.509 [b] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 16:20:18.619 [b] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 16:20:18.719 [b] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 16:20:18.810 [b] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 16:20:18.905 [b] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 16:21:53.950 [c] init pid 37877 userEnabled true supportsStringSearchRequest false
+2026-10-23 16:21:53.964 [a] init pid 37878 userEnabled true supportsStringSearchRequest false
+2026-10-23 16:21:53.979 [b] init pid 37876 userEnabled true supportsStringSearchRequest true
+2026-10-23 16:21:56.895 [d] init pid 37986 userEnabled true supportsStringSearchRequest false
+2026-10-23 16:21:57.052 [d] enumerateItems workingSet from 0: 1000 of 5063
+2026-10-23 16:21:57.787 [d] enumerateItems root from 0: 5 of 5
+2026-10-23 16:21:58.021 [d] enumerateItems workingSet from 1000: 1000 of 5063
+2026-10-23 16:22:01.245 [d] enumerateItems trash from 0: 1 of 1
+2026-10-23 16:22:01.440 [d] enumerateItems workingSet from 2000: 1000 of 5063
+2026-10-23 16:22:05.278 [d] enumerateItems workingSet from 3000: 1000 of 5063
+2026-10-23 16:22:10.515 [d] enumerateItems workingSet from 4000: 1000 of 5063
+2026-10-23 16:22:17.383 [d] enumerateItems workingSet from 5000: 63 of 5063
+2026-10-23 16:22:19.768 [d] enumerateChanges workingSet since 1: updated [], deleted 0
+2026-10-23 16:22:41.967 [d] enumerateItems trash from 0: 1 of 1
+2026-10-23 16:22:56.947 [d] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 16:22:57.043 [d] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 16:22:57.139 [d] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 16:22:57.233 [d] enumerateItems Opened from 0: 2 of 2
+2026-10-23 16:22:57.330 [d] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 16:22:59.380 [d] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 16:22:59.477 [d] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 16:22:59.573 [d] enumerateItems Opened from 0: 2 of 2
+2026-10-23 16:22:59.669 [d] enumerateItems Bulk from 0: 50 of 50
+2026-10-23 16:22:59.764 [d] enumerateItems Beyond from 0: 1 of 1
+2026-10-23 16:23:56.991 [d] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 16:23:57.077 [d] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 16:23:57.159 [d] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 16:23:57.242 [d] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 16:23:57.330 [d] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 16:23:57.412 [d] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 16:23:57.493 [d] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 16:23:57.576 [d] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 16:23:57.657 [d] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 16:23:57.742 [d] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 16:23:57.824 [d] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 16:23:57.904 [d] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 16:23:57.985 [d] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 16:23:58.068 [d] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 16:23:58.157 [d] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 16:23:58.254 [d] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 16:24:05.305 [d] enumerateItems Bulk/bulk-45 from 0: 100 of 100
+2026-10-23 16:24:05.404 [d] enumerateItems Bulk/bulk-44 from 0: 100 of 100
+2026-10-23 16:24:05.502 [d] enumerateItems Bulk/bulk-47 from 0: 100 of 100
+2026-10-23 16:24:05.601 [d] enumerateItems Bulk/bulk-40 from 0: 100 of 100
+2026-10-23 16:24:05.702 [d] enumerateItems Bulk/bulk-17 from 0: 100 of 100
+2026-10-23 16:24:05.802 [d] enumerateItems Bulk/bulk-49 from 0: 100 of 100
+2026-10-23 16:24:05.901 [d] enumerateItems Bulk/bulk-16 from 0: 100 of 100
+2026-10-23 16:24:07.713 [d] enumerateItems Bulk/bulk-34 from 0: 100 of 100
+2026-10-23 16:24:07.814 [d] enumerateItems Bulk/bulk-13 from 0: 100 of 100
+2026-10-23 16:24:07.916 [d] enumerateItems Bulk/bulk-12 from 0: 100 of 100
+2026-10-23 16:24:08.706 [d] enumerateItems Bulk/bulk-37 from 0: 100 of 100
+2026-10-23 16:24:08.805 [d] enumerateItems Bulk/bulk-04 from 0: 100 of 100
+2026-10-23 16:24:08.928 [d] enumerateItems Bulk/bulk-20 from 0: 100 of 100
+2026-10-23 16:24:09.027 [d] enumerateItems Bulk/bulk-18 from 0: 100 of 100
+2026-10-23 16:24:09.127 [d] enumerateItems Bulk/bulk-24 from 0: 100 of 100
+2026-10-23 16:24:09.227 [d] enumerateItems Bulk/bulk-06 from 0: 100 of 100
+2026-10-23 16:24:09.328 [d] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 16:24:09.430 [d] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 16:24:09.525 [d] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 16:24:09.619 [d] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 16:24:09.710 [d] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 16:24:09.799 [d] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 16:24:09.895 [d] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 16:24:09.990 [d] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 16:24:10.085 [d] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 16:24:10.183 [d] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 16:24:10.280 [d] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 16:24:10.380 [d] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 16:24:10.478 [d] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 16:24:10.576 [d] enumerateItems Never opened/Deeper from 0: 1 of 1
+2026-10-23 16:24:10.670 [d] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 16:24:10.767 [d] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 16:24:20.784 [d] enumerateItems Bulk/bulk-10 from 0: 100 of 100
+2026-10-23 16:24:20.882 [d] enumerateItems Bulk/bulk-19 from 0: 100 of 100
+2026-10-23 16:24:20.979 [d] enumerateItems Bulk/bulk-30 from 0: 100 of 100
+2026-10-23 16:24:21.104 [d] enumerateItems Bulk/bulk-29 from 0: 100 of 100
+2026-10-23 16:24:21.203 [d] enumerateItems Bulk/bulk-15 from 0: 100 of 100
+2026-10-23 16:24:21.300 [d] enumerateItems Bulk/bulk-03 from 0: 100 of 100
+2026-10-23 16:24:21.400 [d] enumerateItems Bulk/bulk-48 from 0: 100 of 100
+2026-10-23 16:24:21.500 [d] enumerateItems Bulk/bulk-00 from 0: 100 of 100
+2026-10-23 16:24:21.598 [d] enumerateItems Bulk/bulk-32 from 0: 100 of 100
+2026-10-23 16:24:21.698 [d] enumerateItems Bulk/bulk-05 from 0: 100 of 100
+2026-10-23 16:24:21.796 [d] enumerateItems Bulk/bulk-41 from 0: 100 of 100
+2026-10-23 16:24:21.893 [d] enumerateItems Bulk/bulk-23 from 0: 100 of 100
+2026-10-23 16:24:21.992 [d] enumerateItems Never opened/Deeper from 0: 1 of 1
+2026-10-23 16:24:22.088 [d] enumerateItems Bulk/bulk-22 from 0: 100 of 100
+2026-10-23 16:24:22.214 [d] enumerateItems Bulk/bulk-27 from 0: 100 of 100
+2026-10-23 16:24:22.314 [d] enumerateItems Bulk/bulk-01 from 0: 100 of 100
+2026-10-23 16:24:22.413 [d] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 16:24:22.512 [d] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 16:24:22.610 [d] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 16:24:22.708 [d] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 16:24:22.804 [d] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 16:24:22.900 [d] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 16:24:22.994 [d] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 16:24:23.089 [d] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 16:24:23.181 [d] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 16:24:23.275 [d] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 16:24:23.372 [d] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 16:24:23.471 [d] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 16:24:23.570 [d] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 16:24:23.667 [d] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 16:24:23.764 [d] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 16:24:23.861 [d] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 16:24:24.959 [d] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 16:24:25.444 [d] enumerateItems Bulk/bulk-39 from 0: 100 of 100
+2026-10-23 16:24:33.380 [d] enumerateItems Bulk/bulk-31 from 0: 100 of 100
+2026-10-23 16:24:33.486 [d] enumerateItems Bulk/bulk-21 from 0: 100 of 100
+2026-10-23 16:24:33.585 [d] enumerateItems Bulk/bulk-36 from 0: 100 of 100
+2026-10-23 16:24:33.687 [d] enumerateItems Bulk/bulk-02 from 0: 100 of 100
+2026-10-23 16:24:33.786 [d] enumerateItems Bulk/bulk-28 from 0: 100 of 100
+2026-10-23 16:24:33.887 [d] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 16:24:33.984 [d] enumerateItems Bulk/bulk-14 from 0: 100 of 100
+2026-10-23 16:24:34.084 [d] enumerateItems Bulk/bulk-46 from 0: 100 of 100
+2026-10-23 16:24:34.184 [d] enumerateItems Bulk/bulk-26 from 0: 100 of 100
+2026-10-23 16:24:34.284 [d] enumerateItems Bulk/bulk-38 from 0: 100 of 100
+2026-10-23 16:24:34.387 [d] enumerateItems Bulk/bulk-25 from 0: 100 of 100
+2026-10-23 16:24:34.850 [d] enumerateItems Bulk/bulk-33 from 0: 100 of 100
+2026-10-23 16:24:34.947 [d] enumerateItems Bulk/bulk-35 from 0: 100 of 100
+2026-10-23 16:24:35.045 [d] enumerateItems Bulk/bulk-09 from 0: 100 of 100
+2026-10-23 16:24:35.823 [d] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 16:24:35.921 [d] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 16:24:36.020 [d] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 16:24:36.141 [d] enumerateItems Bulk/bulk-42 from 0: 100 of 100
+2026-10-23 16:24:36.237 [d] enumerateItems Bulk/bulk-11 from 0: 100 of 100
+2026-10-23 16:24:38.366 [d] enumerateItems Bulk/bulk-08 from 0: 100 of 100
+2026-10-23 16:24:38.492 [d] enumerateItems Bulk/bulk-43 from 0: 100 of 100
+2026-10-23 16:24:38.593 [d] enumerateItems Bulk/bulk-07 from 0: 100 of 100
+2026-10-23 16:24:57.015 [d] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 16:24:57.188 [d] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 21:12:08.888 [d] invalidate
+2026-10-23 21:12:09.132 [b] invalidate
+2026-10-23 21:12:09.262 [c] invalidate
+2026-10-23 21:12:09.274 [a] invalidate
+2026-10-23 21:12:10.841 [d] init pid 48937 userEnabled true supportsStringSearchRequest false
+2026-10-23 21:12:10.856 [c] init pid 48930 userEnabled true supportsStringSearchRequest false
+2026-10-23 21:12:10.877 [a] init pid 48928 userEnabled true supportsStringSearchRequest false
+2026-10-23 21:12:10.891 [b] init pid 48933 userEnabled true supportsStringSearchRequest true
+2026-10-23 21:12:12.273 [a] enumerateChanges workingSet since 6: updated [], deleted 0
+2026-10-23 21:16:44.650 [b] init pid 61419 userEnabled true supportsStringSearchRequest true
+2026-10-23 21:16:44.672 [d] init pid 61416 userEnabled true supportsStringSearchRequest false
+2026-10-23 21:16:44.685 [a] init pid 61418 userEnabled true supportsStringSearchRequest false
+2026-10-23 21:16:44.703 [c] init pid 61414 userEnabled true supportsStringSearchRequest false
+2026-10-23 21:16:47.837 [a] enumerateChanges workingSet since 6: updated [], deleted 0
+2026-10-23 21:16:47.961 [a] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 21:16:48.220 [a] enumerateItems Never opened from 0: 1 of 1
+2026-10-23 21:16:58.638 [a] enumerateItems Never opened/Deeper from 0: 2 of 2
+2026-10-23 21:16:58.772 [a] enumerateItems Never opened/Deeper from 0: 2 of 2
+2026-10-23 21:17:03.731 [a] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 21:17:03.920 [a] enumerateItems Never opened/Deeper/Deepest from 0: 1 of 1
+2026-10-23 21:17:34.956 [a] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 21:17:35.126 [a] enumerateItems Shared with me from 0: 1 of 1
+2026-10-23 21:17:35.707 [a] enumerateItems Shared with me/From Bob from 0: 1 of 1
+2026-10-23 21:17:35.855 [a] enumerateItems Shared with me/From Bob from 0: 1 of 1
+
+# item(for:) calls per Drive and hour
+1000 2026-10-23 11h a
+1000 2026-10-23 11h b
+ 999 2026-10-23 16h c
+1000 2026-10-23 16h d
+   2 2026-10-23 21h a

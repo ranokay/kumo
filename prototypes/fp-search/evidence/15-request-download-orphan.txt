@@ -1,0 +1,5 @@
+21:17:26.282 evict Shared with me: ok
+== shared-needle-a
+21:17:35.618 download Shared with me/From Bob: ok
+== shared-needle-a
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Shared with me/From Bob/shared-needle-a.txt

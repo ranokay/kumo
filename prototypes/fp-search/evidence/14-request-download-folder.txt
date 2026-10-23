@@ -1,0 +1,6 @@
+21:16:47.869 download Never opened: ok
+== deep-needle-a
+21:16:58.557 download Never opened/Deeper: ok
+21:17:03.645 download Never opened/Deeper/Deepest: ok
+== deep-needle-a
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Never opened/Deeper/Deepest/deep-needle-a.txt

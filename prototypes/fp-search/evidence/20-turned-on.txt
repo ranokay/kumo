@@ -1,0 +1,6 @@
+21:28:34
+d "eager2@example.com" userEnabled true supportsStringSearchRequest false supportsSyncingTrash true
+21:28:44 Drive d spotlight: 5063, deep-needle-d: 1
+21:28:55 Drive d spotlight: 5063, deep-needle-d: 1
+21:29:06 Drive d spotlight: 5063, deep-needle-d: 1
+21:29:16 Drive d spotlight: 5063, deep-needle-d: 1

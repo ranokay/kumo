@@ -1,0 +1,6 @@
+before: 5064 items
+21:12:12.786 evict Never opened: ok
+21:12:13.378 evict Bulk/bulk-07: ok
+15 s after evicting: 4960 items
+== deep-needle-a
+== bulk-a-0700

@@ -1,0 +1,10 @@
+16:21:56.763 add d "eager2@example.com" search false: ok
+16:23:11 after 75 s untouched: 60 items
+Deeper
+16:23:56 45 s after listing Never opened: 60 items
+== deep-needle-d
+== bulk-d-0001
+16:24:39 Drive d: 5062 items; deep-needle-d: 0
+16:25:10 Drive d: 5063 items; deep-needle-d: 1
+16:25:40 Drive d: 5063 items; deep-needle-d: 1
+16:26:11 Drive d: 5063 items; deep-needle-d: 1

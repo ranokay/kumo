@@ -1,0 +1,4 @@
+11:19:59 opened-needle-a found after 1.22 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Opened/opened-needle-a.txt
+11:20:00 content-a found after 0.50 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Opened/content-a.txt

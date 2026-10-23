@@ -1,0 +1,8 @@
+16:10:52
+16:10:53.122 add c "eager@example.com" search false: ok
+b "search@example.com" userEnabled true supportsStringSearchRequest true supportsSyncingTrash true
+c "eager@example.com" userEnabled true supportsStringSearchRequest false supportsSyncingTrash true
+a "nosearch@example.com" userEnabled true supportsStringSearchRequest false supportsSyncingTrash true
+16:13:53 deep-needle-c still not found after 180 s
+16:15:53 bulk-c-4999 still not found after 120 s
+spotlight items under Drive c: 60

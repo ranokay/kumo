@@ -1,0 +1,12 @@
+11:27:54.528 cloud-add Never opened/Deeper/New on MEGA/
+11:27:54.537 getDomains: error NSFileProviderErrorDomain -2001: The application cannot be used right now.
+no domain a
+11:27:57.639 cloud-add Never opened/Deeper/New on MEGA/inner-needle-a.txt
+11:27:57.646 getDomains: error NSFileProviderErrorDomain -2001: The application cannot be used right now.
+no domain a
+11:28:27 New on MEGA still not found after 30 s
+11:29:12 inner-needle-a still not found after 45 s
+11:29:21.446 signalEnumerator(workingSet) a: ok
+11:29:22 New on MEGA found after 0.55 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Never opened/Deeper/New on MEGA
+11:30:22 inner-needle-a still not found after 60 s

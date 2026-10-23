@@ -1,0 +1,15 @@
+11:26:09.667 cloud-add Never opened/Deeper/added-needle-a.txt
+11:26:09.856 signalEnumerator(workingSet) a: ok
+11:26:15 added-needle-a found after 5.44 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Never opened/Deeper/added-needle-a.txt
+11:26:15.494 cloud-rename Never opened/Deeper/added-needle-a.txt → renamed-needle-a.txt
+11:26:15.515 signalEnumerator(workingSet) a: ok
+11:26:19 renamed-needle-a found after 3.82 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-nosearch@example.com/Never opened/Deeper/renamed-needle-a.txt
+11:26:19 added-needle-a gone after 0.57 s
+11:26:20.111 cloud-delete Never opened/Deeper/renamed-needle-a.txt
+11:26:20.137 signalEnumerator(workingSet) a: ok
+11:26:21 renamed-needle-a gone after 1.51 s
+11:26:21.832 cloud-add Never opened/Deeper/added-needle-b.txt
+11:26:21.904 signalEnumerator(workingSet) b: ok
+11:27:22 added-needle-b still not found after 60 s

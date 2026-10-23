@@ -1,0 +1,11 @@
+walk error at /Users/ranokay/Library/CloudStorage/KumoSearchProto-search@example.com: The file “KumoSearchProto-search@example.com” couldn’t be opened because you don’t have permission to view it.
+16:17:00.341 walk b: 0 entries, 1 errors, 0.0 s
+16:18:00 deep-needle-b still not found after 60 s
+16:19:01 added-needle-b still not found after 60 s
+spotlight items under Drive b: 5
+16:20:18.785 walk b: 5066 entries, 0 errors, 46.7 s
+16:20:20 deep-needle-b found after 1.26 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-search@example.com/Never opened/Deeper/Deepest/deep-needle-b.txt
+16:20:20 added-needle-b found after 0.46 s
+/Users/ranokay/Library/CloudStorage/KumoSearchProto-search@example.com/Never opened/Deeper/added-needle-b.txt
+spotlight items under Drive b: 5064
