@@ -19,7 +19,7 @@ An Account whose Session has ended, through Sign Out or by MEGA. Its Drive stays
 _Avoid_: logged out, disconnected
 
 **Drive**:
-One Account's place in Finder's sidebar, labelled with the account's email. It holds the Account's whole Cloud Drive plus its Shared with me folder.
+One Account's place in Finder's sidebar. It holds the Account's whole Cloud Drive plus its Shared with me folder. A lone Drive is labelled "Kumo", and once there are several, each is labelled "Kumo - " and its Account's email.
 _Avoid_: domain, mount, volume
 
 **Shared with me**:
