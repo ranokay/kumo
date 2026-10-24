@@ -8,3 +8,5 @@ extend-ignore-re = [
 
 [default.extend-identifiers]
 PNGs = "PNGs"
+# ffmpeg's noise filter option (`noise=alls=...`), in gfx-samples.sh.
+alls = "alls"

@@ -271,6 +271,11 @@ struct Spike {
 struct Main {
     static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
+        // The graphics experiments build their own MegaApi, so they run before the bindings' Spike
+        // creates one on the same cache.
+        if args.first == "gfx" {
+            exit(Int32(KumoGfxBench.run(withArguments: Array(args.dropFirst()))))
+        }
         do {
             let spike = try Spike()
             switch args.first {

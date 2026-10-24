@@ -19,12 +19,20 @@ let package = Package(
                 "-Xlinker", Context.packageDirectory + "/Info.plist",
             ])]
         ),
-        // Reaches MegaApi calls the Objective-C wrapper leaves out.
+        // Reaches MegaApi calls the Objective-C wrapper leaves out, and builds the MegaApi that takes
+        // a graphics processor (KumoGfx.mm), which the wrapper can't.
         .target(
             name: "MegaApiShim",
             dependencies: [
                 .product(name: "MEGASdk", package: sdk),
                 .product(name: "MEGASdkCpp", package: sdk),
+            ],
+            // Must match the CMake build, or the listener vtables differ from libmegasdk's.
+            cxxSettings: sdk == "megasdk-cmake" ? [.define("ENABLE_CHAT"), .define("HAVE_LIBUV")] : [],
+            linkerSettings: [
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("QuickLookThumbnailing"),
             ]
         ),
     ],
