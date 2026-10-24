@@ -1,4 +1,4 @@
-# Pinned tools for the gates in ADR-0007. `mise install`, then `hk install`
+# Pinned tools for the gates in hk.pkl. `mise install`, then `hk install`
 # once per clone to add the pre-commit hook.
 
 [tools]

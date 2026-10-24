@@ -1,12 +1,12 @@
 # MEGA node handles across versions, moves and renames
 
-Checked on 2026-10-15 against `github.com/meganz/sdk` master at commit `7e4519cc1d8c42312444482766b761c899894e6f` (2026-10-12). Paths and line numbers refer to that commit. Claims marked "(inference)" are reasoned from the code rather than read directly. Nothing here was tested against a live account.
+Checked on 2026-10-15 against `github.com/meganz/sdk` master at commit `7e4519cc1d8c42312444482766b761c899894e6f` (2026-10-12), 182 commits after the v10.21.0 tag Kumo pins. Paths and line numbers refer to that commit. Claims marked "(inference)" are reasoned from the code rather than read directly. Nothing here was tested against a live account.
 
 ## Short answer
 
 A node handle survives a rename, a move inside the Account's own trees, a move to the Rubbish Bin and a move back out. It does not survive a new version of a file. Every upload that replaces a same-named file creates a new node with a new handle, whether file versioning is on or off. `restoreVersion` also creates a new handle, and so does a move across a share boundary, because the SDK performs that move as a copy followed by a delete.
 
-No value the SDK exposes stays stable across all of these operations. The fingerprint changes with content and mtime and is not unique. The name and parent change on rename and move. A raw handle is therefore not a stable `NSFileProviderItemIdentifier` on its own (inference). With versioning on, the change feed links the old handle to the new one, because the old node is re-parented under the new node in the same batch. With versioning off, the source shows no such link.
+No value the SDK exposes stays stable across all of these operations. The fingerprint changes with content and mtime and is not unique. The name and parent change on rename and move. A raw handle is therefore not a stable `NSFileProviderItemIdentifier` on its own (inference). With versioning on, the change feed links the old handle to the new one, because the old node is re-parented under the new node, in the same batch as the source intends (whether the server can split the pair is an open question below). With versioning off, the source shows no such link.
 
 ## How the change feed reports changes
 
@@ -27,11 +27,11 @@ No value the SDK exposes stays stable across all of these operations. The finger
 | Move inside the Account's own trees | Kept | Kept | `PARENT` | None |
 | Move to the Rubbish Bin | Kept | Kept | `PARENT`, plus `ATTRIBUTES` for the `rr` attribute | None |
 | Move back out of the Rubbish Bin | Kept | Kept | `PARENT`, plus `ATTRIBUTES` for removing `rr` | None |
-| Move across a share boundary | New | Kept (inference) | `REMOVED` | `NEW` |
+| Move across a share boundary, other than between one user's incoming shares | New | Kept (inference) | `REMOVED` | `NEW` |
 | New version, versioning on | New | New | `PARENT` (new parent is the new file node) | `NEW` |
 | New version, versioning off | New | New | `REMOVED` (inference) | `NEW` |
-| Upload of identical content and mtime under the same name | Kept, no new node | Kept | None | None |
-| Upload of identical content with a different mtime | Kept | mtime part changes | `ATTRIBUTES` (inference) | None |
+| Upload of identical content and mtime under the same name, folder of at most 100 children | Kept, no new node | Kept | None | None |
+| Upload of identical content with a different mtime, folder of at most 100 children | Kept | mtime part changes | `ATTRIBUTES` (inference) | None |
 | `restoreVersion` | New | That of the restored version | `PARENT` on the previous current node (inference) | `NEW` |
 | `remove` (permanent delete) | Gone | Gone | `REMOVED`, also for every version | None |
 
@@ -105,7 +105,7 @@ Consequences for Kumo (inference):
 - With versioning on, one `onNodesUpdate` batch shows the re-key. The old handle has `CHANGE_TYPE_PARENT` and its new parent is a file node, which is the new current version.
 - With versioning off, the batch shows only a removed handle and a new handle with the same parent and name.
 - Moves across Shared with me show up as a removed handle plus a new handle and need the same treatment.
-- A Keep Downloaded mark must follow a file to its new versions (`GLOSSARY.md`), so it has to survive the handle change too.
+- A Keep Downloaded mark must follow a file to its new versions (**Keep Downloaded** in `GLOSSARY.md`), so it has to survive the handle change too.
 
 ## Open questions
 

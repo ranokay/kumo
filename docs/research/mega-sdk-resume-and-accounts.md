@@ -1,11 +1,11 @@
 # MEGA SDK resume, change tracking and several Accounts
 
-Checked on 2026-10-15 against `github.com/meganz/sdk` master at commit `7e4519cc1d8c42312444482766b761c899894e6f` (release v10.21.0, committed 2026-10-12). Every `path:line` below refers to that commit. Statements marked "Inference" are conclusions drawn from the code, not things the SDK documents or does in one place.
+Checked on 2026-10-15 against `github.com/meganz/sdk` master at commit `7e4519cc1d8c42312444482766b761c899894e6f` (committed 2026-10-12, 182 commits after the v10.21.0 tag Kumo pins). Every `path:line` below refers to that commit. Statements marked "Inference" are conclusions drawn from the code, not things the SDK documents or does in one place.
 
 ## Short answer
 
 - `fastLogin` with an existing cache is not an offline operation. The SDK sends a login command and then a `ug` user-data command before `fetchNodes` reports success. Only then does it reopen the server-client channel at the cached sequence number and replay what changed while the app was away.
-- The node tree is not held in memory. On resume the SDK loads the root nodes and their direct children from SQLite, and loads every other node on first access. Loaded nodes stay in an LRU cache whose default size is unlimited. The SDK documents no per-node memory figure or startup time.
+- The SDK doesn't hold the whole node tree in memory. On resume the SDK loads the root nodes and their direct children from SQLite, and loads every other node on first access. Loaded nodes stay in an LRU cache whose default size is unlimited. The SDK documents no per-node memory figure or startup time.
 - The sequence number (`scsn`) is an opaque marker that changes in step with each committed batch of changes. The header says it cannot be compared. The SDK has no call that returns "changes since sequence number X", so it cannot back a File Provider sync anchor by itself.
 - `catchup` completes only when the server reports no further pending action packets for the request it forced. It has no timeout and no failure path.
 - Several `MegaApi` instances can run in one process. Each has its own thread, HTTP stack and SQLite file under its own `basePath`. Logging, libcurl initialisation and a few constants are process-wide. MEGA's own integration tests run two accounts this way.
@@ -137,6 +137,6 @@ Inference: one `MegaApi` per Account, each with its own `basePath`, matches how 
 - What are the real startup time, from `fastLogin` to `EVENT_NODES_CURRENT`, and the resident memory for a large account, with and without `setLRUCacheSize`? This needs a spike with a test account.
 - How long can a session stay offline before the server answers `API_ETOOMANY` and forces a full reload?
 - Does macOS run one File Provider extension process per domain, or one for all of Kumo's domains? That decides whether several `MegaApi` instances ever share a process.
-- Can the menu-bar app and the extension safely open the same `basePath`, or does each process need its own session and cache? The SDK assumes one `MegaClient` per SQLite file.
+- Can the menu-bar app and the extension safely open the same `basePath`, or does each process need its own session and cache? The SDK appears to assume one `MegaClient` per SQLite file (inference).
 - Does `std::chrono::steady_clock` on macOS count time asleep? This affects how fast the channel reconnects after wake without an explicit `catchup`.
 - Which account changes carry a sequence tag ("v3 enabled clients"), and could the tag ever replace the sequence number as an orderable marker?

@@ -4,10 +4,10 @@ Researched on 2026-10-15 for [#8](https://github.com/ranokay/kumo/issues/8). The
 
 ## Short answer
 
-- fileproviderd launches a replicated extension on demand. The system terminates it once it has no outstanding completion handlers. On Air Live Drive the process exited about 20 seconds after its last request.
+- fileproviderd launches a replicated extension on demand. Apple expects the system to terminate it once it has no outstanding completion handlers. On Air Live Drive the process exited about 20 seconds after its last request.
 - Apple documents no memory or CPU limit for File Provider extensions on macOS. The 20 MB limit that Apple staff cite applies to iOS only. RunningBoard set no memory limit on Air Live Drive's extension.
 - Each domain gets its own extension instance. Since macOS 14.4 each domain also gets its own process, but Apple calls the process mapping an implementation detail.
-- The extension can open network connections while it runs. Nothing keeps it running for a long-poll, so it cannot own MEGA's change feed.
+- The extension can open network connections while it runs. No Apple source says a long-poll keeps it running, so it can't own MEGA's change feed (inference, see Long-lived network connections).
 - The host app wakes the extension with `signalEnumerator(for: .workingSet)`, with `NSFileProviderManager` requests, or by opening an `NSFileProviderService` XPC connection.
 - Without your own push server, Apple's sample says the app should detect remote changes itself, for example by polling, and then call `signalEnumerator`.
 
@@ -54,7 +54,7 @@ The idle allowance was therefore about 20 seconds after the last request. This m
 ## Domains, instances and processes
 
 - The system creates one extension instance per domain (`NSFileProviderDomain.h:88-91`). Apple's sample article says "macOS and iOS create one extension instance for each domain, so all the domains work independently" (https://developer.apple.com/documentation/fileprovider/synchronizing-files-using-file-provider-extensions).
-- One process can host several instances, "either because the user has several active domains, or because an instance got discarded and a new one is created by the system" (`NSFileProviderReplicatedExtension.h:259-263`). The `invalidate()` page repeats that the extension "must handle multiple active copies of the File Provider extension in the same process" (https://developer.apple.com/documentation/fileprovider/nsfileproviderreplicatedextension/invalidate()).
+- One process can host several instances (the several-domains case applies before macOS 14.4, see below), "either because the user has several active domains, or because an instance got discarded and a new one is created by the system" (`NSFileProviderReplicatedExtension.h:259-263`). The `invalidate()` page repeats that the extension "must handle multiple active copies of the File Provider extension in the same process" (https://developer.apple.com/documentation/fileprovider/nsfileproviderreplicatedextension/invalidate()).
 - An Apple engineer wrote in May 2024: "As of macOS 14.4, the system will create one extension process per domain. Prior to macOS 14.4, the system would create a single extension process for all domains in a given provider." (https://developer.apple.com/forums/thread/756084)
 - Apple DTS (Ziqiao Chen, June 2025, about iOS) would not assume each extension object gets its own process, "because that is an implementation details of the system, and hence is subject to change" (https://developer.apple.com/forums/thread/786956).
 - Air Live Drive has a single domain on this Mac, so the per-domain process split could not be observed. Its launchd job carries `_MultipleInstances = true`.

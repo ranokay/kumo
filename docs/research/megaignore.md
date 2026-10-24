@@ -2,7 +2,7 @@
 
 Checked on 2026-10-15 against three primary sources:
 
-- `meganz/sdk` at commit `7e4519cc1d8c42312444482766b761c899894e6f` (2026-10-12), cited as `sdk:<path>:<lines>`.
+- `meganz/sdk` at commit `7e4519cc1d8c42312444482766b761c899894e6f` (2026-10-12, 182 commits after the v10.21.0 tag Kumo pins), cited as `sdk:<path>:<lines>`.
 - `meganz/MEGAsync` at commit `22e72f5ac548d5024b13eef773fb31dceab99332` (2026-09-21), cited as `megasync:<path>:<lines>`. Paths are relative to `src/MEGASync/`.
 - MEGA's help centre pages [What is .megaignore and how do I use it?](https://help.mega.io/desktop-app/desktop-setup/megaignore) and [How do I set up exclusion rules for my syncs and backups?](https://help.mega.io/desktop-app/desktop-setup/exclusion-rules), both "Updated on 19 December 2025". They are cited as "help, megaignore" and "help, exclusion rules".
 

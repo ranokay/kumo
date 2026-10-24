@@ -13,7 +13,7 @@ reviews:
         Apply the Docs rules in CODING_STANDARDS.md. Flag each claim about MEGA, macOS, File Provider or Finder behaviour that cites no source and isn't marked untested.
     - path: "docs/research/**"
       instructions: |
-        Apply the Docs rules in CODING_STANDARDS.md. Check that the note says when, on which macOS and SDK version, and how each result was obtained.
+        Apply the Docs rules in CODING_STANDARDS.md. Check that the note says when and how its results were obtained (source reading, a prototype or a live account), and which macOS or SDK version a result depends on. A note that only reads source code needs no macOS version.
 
 knowledge_base:
   code_guidelines:

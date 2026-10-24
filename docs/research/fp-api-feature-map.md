@@ -1,6 +1,6 @@
 # File Provider APIs behind each v1 feature
 
-Checked on 2026-10-15 against the macOS 27.0 SDK in Xcode 27.0 (build 27A266a) on Darwin 27.2. The SDK headers carry availability annotations, so macOS 26 and macOS 27 additions can be told apart. Kumo's minimum is macOS 26.
+Checked on 2026-10-15 against the macOS 27.0 SDK in Xcode 27.0 (build 27A266a) on Darwin 27.2. The SDK headers carry availability annotations, so macOS 26 and macOS 27 additions can be told apart. Kumo's minimum is macOS 26, decided in [What does Kumo v1 include?](https://github.com/ranokay/kumo/issues/5).
 
 Citations of the form `NSFileProviderItem.h:253` point into `MacOSX27.0.sdk/System/Library/Frameworks/FileProvider.framework/Headers/`. URLs point to Apple's documentation, which was read through its JSON endpoint (`developer.apple.com/tutorials/data/documentation/<path>.json`). Anything marked "inference" is a conclusion the cited sources do not state outright.
 
@@ -19,7 +19,7 @@ Citations of the form `NSFileProviderItem.h:253` point into `MacOSX27.0.sdk/Syst
 | Shared with me access levels | `NSFileProviderItemCapabilities`, `fileSystemFlags` | 11.0 | none |
 | Ignore rules | `NSFileProviderErrorExcludedFromSync` | 13.0 | none |
 
-The extension's principal class adopts each protocol in the table alongside `NSFileProviderReplicatedExtension`. The exception is `NSFileProviderItemDecorating`, which the item class adopts.
+The extension's principal class adopts each protocol in the table alongside `NSFileProviderReplicatedExtension`. The exception is `NSFileProviderItemDecorating`, which the item class adopts (inference from the headers cited below).
 
 ## Finder thumbnails for Placeholders
 
@@ -27,7 +27,7 @@ The extension's principal class adopts each protocol in the table alongside `NSF
 
 **Info.plist.** Neither the header nor the documentation names a key. Implementing the protocol is enough (inference).
 
-**How the system calls it.** The system passes a batch of item identifiers and one requested size. The extension calls the per-thumbnail handler once per identifier, then the final handler (`NSFileProviderReplicatedExtension.h:1069-1082`). Apple's documentation says the system produces thumbnails for local files itself and calls this method only for remote items. It caches the results and asks again only for new items (https://developer.apple.com/documentation/fileprovider/nsfileproviderthumbnailing/fetchthumbnails(for:requestedsize:perthumbnailcompletionhandler:completionhandler:)).
+**How the system calls it.** The system passes a batch of item identifiers and one requested size. The extension calls the per-thumbnail handler once per identifier, then the final handler (`NSFileProviderReplicatedExtension.h:1069-1082`). Apple's documentation says the system produces thumbnails for local files itself and calls this method only for remote items. It caches the results and asks again only for new items (https://developer.apple.com/documentation/fileprovider/nsfileproviderthumbnailing/fetchthumbnails(for:requestedsize:perthumbnailcompletionhandler:completionhandler:)). The thumbnail prototype later saw Finder ask once per item and content version (`fp-thumbnails.md`).
 
 **Limits and gotchas.**
 
@@ -63,7 +63,7 @@ The extension's principal class adopts each protocol in the table alongside `NSF
 
 - `Identifier` is the string the item returns, for example `$(PRODUCT_BUNDLE_IDENTIFIER).hasComments`.
 - `BadgeImageType` is a UTI that must conform to `com.apple.icon-decoration.badge` (`NSFileProviderItemDecoration.h:48-49`). Apple's documentation says to declare that UTI and set its icon (https://developer.apple.com/documentation/fileprovider/nsfileprovideritemdecorating). The WWDC21 session says the artwork comes from "a UTType declared in your app" (https://developer.apple.com/videos/play/wwdc2021/10182/). Whether the host app's or the extension's Info.plist must export it is not stated.
-- `Category` is `Badge` (over the icon), `Sharing` (next to the icon) or `FolderBadge` (embossed on folders only). Each category shows only its first decoration (`NSFileProviderItemDecoration.h:55-59`).
+- `Category` is `Badge` (over the icon), `Sharing` (next to the icon) or `FolderBadge` (embossed on folders only). Each category shows only its first decoration (`NSFileProviderItemDecoration.h:55-59`). The badges prototype later saw Finder draw the second of two `Badge` decorations (`finder-decorations.md`), so return at most one per category.
 
 **How the system calls it.** Finder reads `decorations` from the items the extension returns, so a badge changes when the extension publishes an updated item (inference). `fileproviderctl evaluate <path>` prints a `Decorations:` line per item (`docs/research/air-live-drive.md`).
 
@@ -215,7 +215,7 @@ Related properties are `isShared`, `isSharedByCurrentUser`, `ownerNameComponents
 - **A new local file that matches a rule.** `createItem` returns `excludedFromSync`. The item stays on disk and is not synced. The system calls `createItem` again whenever the item's metadata changes on disk, so a rename out of the pattern starts a sync (`NSFileProviderReplicatedExtension.h:488-492`, `NSFileProviderError.h:145-147`).
 - **A synced item that a new rule now matches.** Kumo calls `requestModificationOfFields(_:forItemWithIdentifier:options:)`, which schedules a `modifyItem`, and returns `excludedFromSync` from it. The system then makes sure the item and its descendants are downloaded, and calls `deleteItem` for it (`NSFileProviderError.h:141-143`, `155-158`; `NSFileProviderManager.h:446-458`).
 - **A rule removed.** `signalErrorResolved(_:)` with `excludedFromSync` makes the system send `createItem` again for excluded items (`NSFileProviderError.h:149-153`, `NSFileProviderManager.h:251-262`).
-- **A matching cloud item.** No API hides it, because none is needed. The system knows only the items the extension enumerates (`NSFileProviderReplicatedExtension.h:213-219`, `317-318`). Kumo leaves matching cloud items out of folder and working-set enumerations. Items reported earlier are removed with `didDeleteItems(withIdentifiers:)` on the working set (`NSFileProviderEnumerating.h:81-84`). If the local copy has edits, the system calls `createItem` with `NSFileProviderCreateItemDeletionConflicted` instead of deleting it (`NSFileProviderReplicatedExtension.h:462-470`). Kumo then returns `excludedFromSync` again (inference).
+- **A matching cloud item.** No API hides it, because none is needed. The system knows only the items the extension enumerates (`NSFileProviderReplicatedExtension.h:213-219`, `317-318`). Kumo leaves matching cloud items out of folder and working-set enumerations. Items reported earlier are removed with `didDeleteItems(withIdentifiers:)` on the working set (`NSFileProviderEnumerating.h:81-84`). If the local copy has edits, the system calls `createItem` with `NSFileProviderCreateItemDeletionConflicted` instead of deleting it (`NSFileProviderReplicatedExtension.h:462-470`). Kumo then returns `excludedFromSync` again (inference). The excluded-items prototype later found that refusing that `createItem` leaves the file stuck (`fp-excluded-items.md`). ADR-0008 removes only Placeholders this way and excludes downloaded items through `modifyItem`.
 
 **Limits and gotchas.**
 
