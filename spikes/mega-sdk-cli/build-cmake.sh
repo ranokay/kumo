@@ -24,7 +24,7 @@ if [[ ! -d $VCPKG ]]; then
 fi
 
 # The feature set of the SDK's Swift package and of MEGA's iOS app: chat, libuv and MediaInfo on,
-# sync off, no FreeImage, FFmpeg, PDFium or readline. Thumbnails use CoreGraphics, as in the package.
+# sync off, no FreeImage, FFmpeg, PDFium or readline. CMake compiles the CoreGraphics image code only for iOS, so this build makes no thumbnails.
 # Unlike the package, which compiles with bindings/ios/mega/config.h, this leaves USE_IOS off.
 time cmake -G Ninja -S $SDK -B $BUILD \
   -DVCPKG_ROOT=$VCPKG -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
