@@ -334,6 +334,8 @@ final class Ext: NSObject, NSFileProviderReplicatedExtension, NSFileProviderPart
         default: break
         }
         hi = min(hi, size)
+        // A read past the end still arrives here; answer with the file's last aligned block instead of nothing.
+        if lo >= hi { lo = max(0, (size - 1) / align * align); hi = size }
         return NSRange(location: lo, length: max(0, hi - lo))
     }
 

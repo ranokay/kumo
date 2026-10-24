@@ -27,7 +27,7 @@ The prototype reuses the bundle ID of the switched-off prototype (`dev.ranokay.k
 
 The policies:
 
-- `exact` returns the minimal range rounded out to the alignment.
+- `exact` returns the minimal range rounded out to the alignment. Every policy answers a range past the end of the file with the file's last aligned block.
 - `ahead:<MiB>` adds that much after the minimal range, and `chunk:<MiB>` rounds the range out to chunks of that size.
 - `whole` returns the whole file.
 - `stream:<MiB>` simulates the read-ahead Kumo's app could run with the SDK. Each file keeps up to 4 regions, one per reader. Each region grows at the Drive's rate toward a target that many MiB past the last range asked for in it. A call waits only until its own range is in, then returns everything from its start to the end of its region. A range outside every region starts a new one after the Drive's latency.
@@ -94,7 +94,7 @@ The fake cloud holds `Videos/` and a second copy in `Videos again/`, each with `
 - When the reader quit, the system cancelled its fetch in the same millisecond: a 16 MiB `pread` killed after 3 s, and IINA's whole-file fallback when IINA quit.
 - mpv opening `camera.mov` while its index read was refused failed with "moov atom not found… Failed to recognize file format". mpv playing into a refused range played what was on disk, waited, then stopped with "partial file … error reading packet: Operation not permitted" and "End of file".
 - QuickTime opening a refused file showed "The document "unreachable.mov" could not be opened. Your device couldn't connect to the server. There may be a problem with the server or network." ([screenshot](evidence/03-quicktime-server-unreachable.png)). Through AppleScript, with its Open panel showing, it showed nothing.
-- A read past the end of a Placeholder still called the extension, with a range starting past the end. Returning a zero-length range failed the read with `ETIMEDOUT` and left fileproviderd retrying a failing `update-item` job (`EINVAL`, "cannotMaterialize") for that file. Every later read of the file failed in about 620 ms without a call, through a working-set signal and `evictItem`, until a new version cleared it.
+- A read past the end of a Placeholder still called the extension, with a range starting past the end. Returning a zero-length range failed the read with `ETIMEDOUT` and left fileproviderd retrying a failing `update-item` job (`EINVAL`, "cannotMaterialize") for that file. Every later read of the file failed in about 620 ms without a call, through a working-set signal and `evictItem`, until a new version cleared it. Returning the file's last 16 KiB block instead, which doesn't cover the request, made the read return 0 bytes, as it does for any file, and later reads worked.
 
 ## Not observed
 
