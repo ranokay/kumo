@@ -8,3 +8,5 @@ xcuserdata/
 *.xcuserstate
 # spike build output
 spikes/*/out-*/
+# Claude Code agent worktrees
+.claude/worktrees/

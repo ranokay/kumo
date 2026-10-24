@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+  request_changes_workflow: false
+  poem: false
+  path_instructions:
+    - path: "docs/adr/**"
+      instructions: |
+        Apply the Docs rules in CODING_STANDARDS.md. Flag each claim about MEGA, macOS, File Provider or Finder behaviour that cites no source and isn't marked untested.
+    - path: "docs/research/**"
+      instructions: |
+        Apply the Docs rules in CODING_STANDARDS.md. Check that the note says when, on which macOS and SDK version, and how each result was obtained.
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - "CODING_STANDARDS.md"
