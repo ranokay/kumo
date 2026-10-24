@@ -7,8 +7,8 @@ import "package://github.com/jdx/hk/releases/download/v2.8.0/hk@2.8.0#/Builtins.
 local linters = new Mapping<String, Step> {
   ["typos"] = Builtins.typos
   ["shellcheck"] = (Builtins.shellcheck) {
-    // The spike scripts are zsh, which shellcheck can't read.
-    exclude = List("spikes/**")
+    // The spike and prototype scripts are zsh, which shellcheck can't read.
+    exclude = List("spikes/**", "prototypes/**")
   }
   ["jactionlint"] = Builtins.jactionlint
   ["pkl"] = Builtins.pkl
