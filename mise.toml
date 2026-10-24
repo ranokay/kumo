@@ -1,0 +1,14 @@
+# Pinned tools for the gates in hk.pkl. `mise install`, then `hk install`
+# once per clone to add the pre-commit hook.
+
+[tools]
+gitleaks = "8.30.1"
+hk = "2.8.0"
+jactionlint = "2.3.0"
+pkl = "0.32.2"
+shellcheck = "0.11.0"
+typos = "1.51.1"
+
+[tasks.check]
+description = "Run every platform-independent check over the whole tree, as CI does"
+run = "hk check --all"

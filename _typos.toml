@@ -1,0 +1,10 @@
+# Text typos flags that is right as written.
+[default]
+extend-ignore-re = [
+  # Verbatim quotes: a RunningBoard log line and a comment in MEGA's megaapi.h.
+  "prevented from droping Memory Limits",
+  "changes are commited to the local cache",
+]
+
+[default.extend-identifiers]
+PNGs = "PNGs"

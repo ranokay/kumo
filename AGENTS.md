@@ -2,7 +2,11 @@
 
 Kumo is a macOS app that puts a MEGA account in Finder through Apple's File Provider framework. Cloud files appear as dataless placeholders, download when opened, and can be kept downloaded for offline use. It is built for one user on their own Mac.
 
-The project is in planning; there is no app code yet. Work is charted on the wayfinder map [Kumo v1 spec](https://github.com/ranokay/kumo/issues/1). Run `/wayfinder https://github.com/ranokay/kumo/issues/1` to pick up the next ticket.
+Work is charted on the wayfinder map [Kumo v1 spec](https://github.com/ranokay/kumo/issues/1). Run `/wayfinder https://github.com/ranokay/kumo/issues/1` to pick up the next ticket.
+
+Branches, commits, PRs, reviews and worktrees follow `docs/agents/workflow.md`; read it before a Git change.
+
+Spawn every subagent with effort `xhigh`. `.claude/settings.json` makes Claude Haiku 5.5 their default model. A T3 `delegate_task` child takes `claude-haiku-5-5` with `{"effort": "xhigh"}`.
 
 ## Assets
 
@@ -24,11 +28,19 @@ Read the matching note before re-investigating:
 - `docs/research/fp-switched-off.md` covers turning a File Provider's domains off and on in System Settings and Finder: what Finder shows, what happens to downloaded files, waiting changes and running calls, and how the app learns of it (prototype on the branch `prototype/fp-switched-off`).
 - `docs/research/fp-search.md` covers how Finder search and Spotlight find a Drive's items: only items on disk are indexed, the ways to list a Drive's folders, what `NSFileProviderSearching` gets called for, and what turning a Drive off does to search (prototype on the branch `prototype/fp-search`).
 - `docs/research/fp-thumbnails.md` covers which thumbnails Finder asks a Drive for and when: one 2048 px image per content version, what it caches, how it treats `nil`, errors and slow answers, and that the preview pane, gallery view and Quick Look download the whole file (prototype on the branch `prototype/fp-thumbnails`).
+- `docs/research/fp-api-feature-map.md` covers which File Provider API, Info.plist key and entitlement backs each v1 feature, and since which macOS.
+- `docs/research/fp-extension-lifetime.md` covers when fileproviderd starts and ends an extension, its memory limits, its processes per domain, and how the app wakes it.
+- `docs/research/mega-node-handles.md` covers which operations keep a MEGA node's handle (renames, moves, the Rubbish Bin) and which give it a new one (new versions).
+- `docs/research/mega-sdk-resume-and-accounts.md` covers how the SDK resumes from its cache, what its change markers and `catchup` promise, and running several Accounts in one process.
+- `docs/research/megaignore.md` covers `.megaignore` syntax and evaluation order, and the SDK's `FilterChain` parser.
+- `docs/research/mega-thumbnails.md` covers the thumbnails and previews MEGA keeps, which clients make them, and what fetching and attaching them costs.
+- `docs/research/mega-streaming.md` covers how `startStreaming` fetches a byte range, its speed, memory and Download limit, and the SDK's file service.
+- The MEGA SDK's source at the pin (v10.21.0) is in the main checkout only: `spikes/mega-sdk-cli/vendor/sdk-cmake` unpatched and `vendor/sdk` as the patched Swift package. It's gitignored, so worktrees lack it; `fetch-sdk.sh` and `build-cmake.sh` in `spikes/mega-sdk-cli/` recreate it.
 
 ## Constraints
 
 - Sign every build with the Personal Team identity `Apple Development: apple@ranokay.com` (team `2W2K6387KJ`). Ad-hoc signatures lose the app-group container. App-group IDs take the form `2W2K6387KJ.group.<bundle-id>`, and no provisioning profile is needed.
-- A File Provider app's first domain arrives disabled (`NSFileProviderErrorDomainDisabled`, -2011), and so does one added while all the others are off. No API enables a domain. Ask the user to click Enable in the banner Finder shows in the Drive's window, which turns that domain on. In System Settings > General > Login Items & Extensions, an app's own sheet shows one switch, and each click turns only one domain on or off. The File Providers sheet under By Category shows a switch per domain. Once a domain is on, new domains arrive enabled, even after reinstalling.
+- A File Provider app's first domain arrives disabled, and no API enables it: ask the user to click Enable in the banner in the Drive's Finder window. `docs/research/drive-labels.md` and `docs/research/fp-switched-off.md` cover when later domains arrive enabled and what each switch does.
 - Keep source, build output and test data outside `~/Library/CloudStorage/`. Folders there belong to File Provider domains, which evict files and sync whatever lands in them.
 - Air Live Drive is a behavioural reference: compare against its observable behaviour and bundle metadata, and write Kumo's code from Apple's documentation and the MEGA SDK.
 - Inspect File Provider state with `fileproviderctl evaluate <path>` and `/usr/bin/log show`. In zsh, plain `log` is a shell builtin.

@@ -1,0 +1,40 @@
+amends "package://github.com/jdx/hk/releases/download/v2.8.0/hk@2.8.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.8.0/hk@2.8.0#/Builtins.pkl"
+
+// The platform-independent gates chosen in the resolution of "How do agents test
+// Kumo without File Provider Testing Mode?" (#20). swift-format and SwiftLint join
+// when Kumo's own Swift sources land.
+local linters = new Mapping<String, Step> {
+  ["typos"] = Builtins.typos
+  ["shellcheck"] = (Builtins.shellcheck) {
+    // The spike scripts are zsh, which shellcheck can't read.
+    exclude = List("spikes/**")
+  }
+  ["jactionlint"] = Builtins.jactionlint
+  ["pkl"] = Builtins.pkl
+  ["no-em-dash"] {
+    glob = "**/*.md"
+    check = "! grep -nH '—' {{files}}"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = false
+    // Sessions can share one checkout, and a stash would catch another session's
+    // unstaged edits. The cost: file checks read the working tree, not the index.
+    stash = "none"
+    steps = (linters) {
+      ["gitleaks"] = (Builtins.gitleaks) { scan = "staged" }
+    }
+  }
+  ["check"] {
+    steps = (linters) {
+      // Scan committed history, not the directory: the gitignored SDK and vcpkg
+      // trees under spikes/*/vendor hold thousands of false positives.
+      ["gitleaks"] = (Builtins.gitleaks) {
+        check { command { argv = List("gitleaks", "git", "--redact", "--verbose", "--no-banner", ".") } }
+      }
+    }
+  }
+}
