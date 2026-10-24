@@ -1,0 +1,215 @@
+# MEGA SDK graphics processor on macOS
+
+Checked on 2026-10-24 against MEGA SDK v10.21.0 (`d1c0cb7`), built with the CMake and vcpkg build of ADR-0009 without a patch (`vendor/sdk-cmake` is clean at that commit). The machine ran macOS 27.2 on an Apple M3 Pro. The measurements come from the `gfx` commands of `spikes/mega-sdk-cli/` on the branch `research/mega-gfx-processor`, which isn't on `main`. Statements marked "Inference" are drawn from code, not observed. Upload times vary by a factor of two or three between runs on this link, so each upload figure is the median of three runs and shows only large differences.
+
+## Short answer
+
+- The Objective-C bindings can't hand the SDK a processor. Their `MEGASdk` initializers all construct `MegaApi` without one. Kumo must construct `MegaApi` in Objective-C++, with the public constructor that takes a `MegaGfxProvider`. That needs no change to the SDK, so ADR-0009 holds. The spike built such a `MegaApi` against the unpatched build. The upload, download and fallback tests ran through it. The processor-free attach and the owner removal used the same C++ API without a processor.
+- MEGA's `GfxProcCG.mm` can't serve as the processor. Compiled on macOS, it fails unless `USE_IOS` is set, and `USE_IOS` is for iOS builds and switches on mobile transfer limits. It also implements the SDK's internal interface, not `MegaGfxProcessor`. Kumo writes its own processor on ImageIO and QuickLook.
+- The processor reads each file once and writes two images, a 200 px square thumbnail and a preview that fits in 1000 px. Both are JPEG, except a transparent thumbnail, which is PNG. Its own work took 0.1 to 0.2 s per file on the SDK's thread. Its peak memory was 12 to 33 MiB over a 3.9 MiB baseline.
+- ImageIO decoding a full RAW file peaked at 860 to 867 MiB. QuickLook rendered the same CR3 in 13 MiB, so Kumo renders RAW through QuickLook.
+- With the processor, the upload's bytes start after 0.6 to 1.8 s, as they do without it. The node waits for both images, but the upload's finish time didn't separate from the network's spread.
+- An upload of content MEGA already holds becomes a server-side copy. The copy keeps the existing node's attributes, and the processor never runs. A normal upload can't force a render, so the processor only covers content that's new to MEGA.
+- A new file or a new Version in the Account's own Drive, or in a Shared folder at full access, gets both images. A read-only folder refuses the upload. A same-name upload in a read/write folder makes a second node, not a Version.
+- Downloads of the Account's own files get the images the processor can make. `disableGfxFeatures(true)` stops that and also stops upload images. Refusing download paths in the processor stops only the download fill-in. Left on, the fill-in attached the thumbnail 0.5 to 0.8 s and the preview 0.8 to 1.3 s after the download ended.
+- Without a processor, `setThumbnail` and `setPreview` attach an image file the caller made, at 0.31 s and 0.53 s here. `putThumbnail` and `putPreview`, used with `MEGABackgroundMediaUpload`, take the same kind of file, and no path in the bindings renders one without a processor.
+- Two statements in ADR-0017 don't match what the SDK does. One statement in `mega-thumbnails.md` is wrong for thumbnails. Two more need a decision. The last section lists them.
+
+## How the SDK calls a processor
+
+- The public header says the processor is called from an internal worker thread (`include/megaapi.h:155`). In the code, `GfxProc::loop` runs on one thread and takes one job at a time (`src/gfx.cpp:93`). The thread starts when `MegaApi` initializes (`src/megaapi_impl.cpp:7368`). Every upload that carries images and every download fill-in queues its jobs there, so renders for different files wait for each other. Inference: uploads with images can't render in parallel. The spike didn't run concurrent uploads.
+- `createThumbnail` and `createPreview` run the processor on the caller's thread, under the SDK's mutex (`src/megaapi_impl.cpp:11475` and `11489`). `generateImages` and `generateOneImage` hold the same processor mutex (`src/gfx.cpp:329` and `338`), so those calls and the gfx thread never overlap.
+- For one file the SDK calls `readBitmap(name, path)` once. Then it calls `getBitmapDataSize` and `getBitmapData` for the thumbnail and again for the preview, then `freeBitmap` (`src/gfx.cpp:201` to `240`, `src/gfx/external.cpp:32` to `90`). The SDK computes the scaled size and the crop rectangle for each call (`src/gfx.cpp:246` to `285`). The processor returns encoded bytes, and the SDK stores them unchanged. The byte count must be known before the copy, so the processor encodes in `getBitmapDataSize` and copies in `getBitmapData`.
+- The thumbnail asks for a 200 px square. The crop is centred across the image and sits a third of the way down the spare height (`src/gfx.cpp:246` to `285`). The preview asks for a box of 1000 by 1000 and is never enlarged (`src/gfx.cpp:218` to `224`).
+- The thumbnail is never skipped for being small. The check at `src/gfx.cpp:218` tests the height against a target height of 0, so it never fires. In the spike, a 120 by 90 JPEG got a 200 by 200 thumbnail, scaled up from 266 by 200, and its preview stayed 120 by 90.
+- The thumbnail carries the hint `FORMAT_PNG`, so a processor may return PNG for it. The preview gets the `NONE` hint (`src/gfx.cpp:227` to `230`).
+- The SDK sets no timeout on the processor (`src/gfx.cpp:93` to `120`). Inference: a call that never returns blocks every later image, and the node waits for its images, so the upload never finishes. ADR-0012's 30 second rule ends the call when the bytes stop, and the processor must return inside that window.
+- A processor that returns false, or a size of 0, drops that one image, and the upload goes on without it (`src/gfx.cpp:136` to `200`, `src/megaclient.cpp:5040`).
+- `MegaGfxProcessor::supportedImageFormats` defaults to `"all"` (`src/megaapi.cpp:6805`). Then every upload reaches `readBitmap`. Kumo's processor returns an explicit list instead.
+- The processor object belongs to the caller, and it must outlive the `MegaApi`. The SDK keeps only a raw pointer to it (`include/mega/gfx/external.h:35`). The SDK takes the provider's implementation (`src/megaapi_impl.cpp:7306` to `7310`), and the caller frees the wrapper (`include/megaapi.h:12459`).
+
+## Building the MegaApi (question 1)
+
+- All three `MEGASdk` initializers construct `MegaApi` without a provider (`bindings/ios/MEGASdk.mm:225` to `246`). The `megaApi` property sits in the implementation's class extension (`bindings/ios/MEGASdk.mm:87`), so Swift code can't reach it. The bindings' header doesn't mention it.
+- The public constructor takes a provider: `MegaApi(appKey, provider, basePath, userAgent, workerThreadCount, clientType)` (`include/megaapi.h:12476`, `src/megaapi.cpp:2085` to `2093`). The provider comes from `MegaGfxProvider::createExternalInstance(processor)` (`include/megaapi.h:358`, `src/megaapi.cpp:8927`). Both compile into every build, because `src/gfx/external.cpp` is in the source list without a condition (`cmake/modules/sdklib_target.cmake:130`).
+- In the spike, `Sources/MegaApiShim/KumoGfx.mm` constructs that `MegaApi` against the unpatched build. Its uploads, downloads, renders and attaches all ran through the C++ API, and login used the saved session.
+
+The options:
+
+| Route | SDK change | Consequence |
+|---|---|---|
+| Patch `bindings/ios/MEGASdk.mm` to add an initializer that takes a provider | One patch, checked on every pin bump | Breaks ADR-0009's rule of building unpatched |
+| Construct `MegaApi` in Objective-C++ and call the C++ API for every call Kumo makes | None | This is what the spike does. Kumo's Swift code would call a facade in place of `MEGASdk`. |
+| Construct `MEGASdk` with a throwaway `MegaApi`, then replace its private `megaApi` | None | Writes a private property. Not tested. Inference: the bindings' listeners and `deleteMegaApi` use the same property. |
+
+I recommend the second route. It keeps ADR-0009 as written, and the facade can stay small, covering only the calls the app makes. The choice belongs to the parent. Not tested: the Swift bindings with a provider-backed `MegaApi`.
+
+## Whether GfxProcCG can serve (question 2)
+
+Not as shipped. I checked by compiling the file with `clang++ -fsyntax-only` against the pinned headers and the CMake build's generated config and vcpkg headers. Without `USE_IOS`, the compile fails with 20 errors. The first is "use of undeclared identifier 'GfxProviderCG'" at `src/gfx/GfxProcCG.mm:39`. With `-DUSE_IOS`, it compiles with no errors.
+
+The causes:
+
+- The class is declared only under `USE_IOS` (`include/mega/gfx/GfxProcCG.h:22`), and CMake defines `USE_IOS` for iOS only (`cmake/modules/sdklib_target.cmake:428`). CMake compiles the file for iOS alone (`cmake/modules/sdklib_target.cmake:305` to `307`).
+- `USE_IOS` also switches on MEGA's mobile transfer limits (`mega-sdk-build.md`, citing `src/megaclient.cpp:2128` and `src/transferslot.cpp:93`).
+- Even compiled, `GfxProviderCG` implements `IGfxLocalProvider` (`include/mega/gfx.h:125`). The public API takes a `MegaGfxProcessor`, which is a different interface. The internal factory returns `GfxProviderCG` only under `USE_IOS` (`src/gfx.cpp:44` to `52`).
+
+Defects I read in the file, but didn't run:
+
+- `readbitmap` assigns `sourceURL` without releasing the previous value (`src/gfx/GfxProcCG.mm:78`). The destructor releases only the last one, so each file leaks one URL.
+- `resizebitmap` waits 60 s on a semaphore (`src/gfx/GfxProcCG.mm:239`). Inference: a completion that arrives after the timeout writes `data` after the call has returned, and it signals the same semaphore the next call waits on.
+
+So Kumo writes its own processor on ImageIO and QuickLook. `GfxProcCG.mm` was a reference for the QuickLook calls only.
+
+## Kumo's processor
+
+The processor in `KumoGfx.mm` does the following:
+
+- For images, ImageIO decodes at most 1000 px on the long side, and it applies the EXIF orientation (`kCGImageSourceCreateThumbnailWithTransform`).
+- For PDF, video and RAW, QuickLook renders a representation that fits in 1000 by 1000. The call waits on a semaphore with a 60 s deadline. The spike chose 60 s to mirror `GfxProcCG.mm`, but the 30 s progress rule in ADR-0012 ends an upload before that, so a shipping processor needs a shorter deadline (Inference).
+- Scaling and cropping use the SDK's own sizes and crop rectangle. The bitmap is scaled into an RGBA context with high interpolation.
+- JPEG is written at quality 0.85, the same as the SDK's FreeImage processor (`src/gfx/freeimage.cpp:143`). PNG is written only when the SDK's hint allows it and some pixel isn't fully opaque. The first version chose PNG from the alpha channel alone, which made every HEIC, PDF and video thumbnail a PNG of 16 to 76 KB. Checking pixels fixed it. A transparent PNG gave a PNG thumbnail of 859 B, and the same picture on white gave a JPEG of 2,893 B, both observed.
+- The output carries no metadata. A thumbnail and preview made from a file with EXIF orientation had no EXIF tags at all.
+- The EXIF orientation tag is honoured. A 4032 by 3024 JPEG tagged Rotate 90 CW decoded as 750 by 1000, and its thumbnail was cropped from a 200 by 266 scaled image, as observed.
+
+## Samples
+
+Every sample was copied into the sandboxed tool's group container before use, because the sandbox can't read `/tmp`. `spikes/mega-sdk-cli/gfx-samples.sh` regenerates them.
+
+| File | Content | Size (bytes) | Source |
+|---|---|---|---|
+| `big-photo.jpg` | 6000 by 4000, 24 MP | 14,057,747 | Synthetic: ffmpeg grey noise, one frame |
+| `phone-photo.jpg` | 4032 by 3024 | 7,150,852 | Synthetic, as above |
+| `phone-photo.heic` | 4032 by 3024 | 6,973,957 | `sips -s format heic` of `phone-photo.jpg` |
+| `five-page.pdf` | Five A4 pages, page 1 with a photo | 7,170,814 | `make-pdf.swift` (CoreGraphics), with `phone-photo.jpg` |
+| `clip-4k.mp4` | 3840 by 2160, 10 s, 30 fps, H.264 at 20 Mbit/s | 25,622,892 | Synthetic: ffmpeg test pattern |
+| `sample.CR3` | 6000 by 4000, Canon EOS M200 | 28,778,121 | `_MG_2231.CR3` from raw.pixls.us. Its per-file license wasn't checked. |
+
+Each upload also carried 16 random bytes appended to the end, so MEGA's fingerprint differs from earlier uploads. Decoders ignore the trailing bytes. The renders of the padded copies gave the same output sizes as the originals.
+
+## Processor cost (question 3)
+
+Standalone, with `gfx render` on the calling thread. Medians of three runs. "Thumbnail" and "preview" are `createThumbnail` and `createPreview`, which each include a decode.
+
+| File | Decoder | Thumbnail (ms) | Preview (ms) | Peak footprint (MiB) | Thumbnail out | Preview out |
+|---|---|---|---|---|---|---|
+| `big-photo.jpg` | ImageIO | 90.4 | 53.3 | 32.8 | 200 by 200 JPEG, 3,749 B | 1000 by 667 JPEG, 129,309 B |
+| `phone-photo.jpg` | ImageIO | 46.6 | 47.3 | 15.7 | 200 by 200 JPEG, 4,519 B | 1000 by 750 JPEG, 227,543 B |
+| `phone-photo.heic` | ImageIO | 161.8 | 53.9 | 20.8 | 200 by 200 JPEG, 4,559 B | 1000 by 750 JPEG, 184,910 B |
+| `five-page.pdf` | QuickLook | 86.3 | 84.7 | 13.4 | 200 by 200 JPEG, 3,222 B | 707 by 1000 JPEG, 57,742 B |
+| `clip-4k.mp4` | QuickLook | 62.9 | 36.7 | 12.1 | 200 by 200 JPEG, 7,406 B | 1000 by 562 JPEG, 50,653 B |
+| `sample.CR3` | QuickLook | 56.6 | 54.0 | 13.0 | 200 by 200 JPEG, 19,156 B | 1000 by 667 JPEG, 244,470 B |
+| Text file, no image | None | 0.1 | 0.0 | 3.9 | None | None |
+
+On the SDK's thread, during the uploads with the processor on (medians of three):
+
+| File | Decode (ms) | Thumbnail scale and encode (ms) | Preview scale and encode (ms) |
+|---|---|---|---|
+| `big-photo.jpg` | 147.8 | 4.9 | 1.4 |
+| `phone-photo.heic` | 213.2 | 5.4 | 1.5 |
+| `five-page.pdf` | 123.0 | 4.3 | 1.2 |
+| `clip-4k.mp4` | 122.7 | 6.0 | 2.6 |
+| `sample.CR3` | 87.6 | 7.2 | 1.4 |
+
+The upload logs show the processor on `sdk#` threads, and the standalone renders on `main#`. The thread the SDK uses is the one in `GfxProc::loop`.
+
+RAW decoding depends heavily on the mode (three runs each, `--decoder`):
+
+| Mode | Decode per call (ms) | Peak footprint (MiB) |
+|---|---|---|
+| `always`: ImageIO decodes the whole image | 540 to 1,374 | 860 to 867 |
+| `ifabsent`: ImageIO takes the embedded preview | 32 to 215 | 34.2 |
+| `quicklook`: QuickLook (Kumo's default) | 53 to 98 | 13.0 to 13.2 |
+
+All three give a 1000 by 667 preview, and the thumbnail files differ in size by about 2%. Inference: QuickLook's result matches the embedded-preview result, though the spike didn't compare pixels.
+
+Uploads with and without the processor, three pairs per file. Each run used a different copy of the file, so none was a server-side copy:
+
+| File | Processor | Finish, median (range), ms | First byte, median, ms | Peak footprint, median (MiB) | Images attached |
+|---|---|---|---|---|---|
+| `big-photo.jpg` | No | 3,940 (3,793 to 6,998) | 1,167 | 41.6 | No |
+| `big-photo.jpg` | Yes | 5,365 (4,124 to 6,710) | 878 | 46.0 | Thumbnail and preview |
+| `phone-photo.heic` | No | 3,483 (3,087 to 6,665) | 1,075 | 27.1 | No |
+| `phone-photo.heic` | Yes | 3,100 (3,052 to 3,219) | 606 | 41.2 | Thumbnail and preview |
+| `five-page.pdf` | No | 6,280 (3,550 to 12,718) | 1,234 | 26.1 | No |
+| `five-page.pdf` | Yes | 3,590 (3,588 to 15,197) | 757 | 27.6 | Thumbnail and preview |
+| `clip-4k.mp4` | No | 6,431 (5,507 to 8,476) | 1,252 | 43.6 | No |
+| `clip-4k.mp4` | Yes | 8,030 (4,817 to 10,829) | 1,637 | 47.8 | Thumbnail and preview |
+| `sample.CR3` | No | 9,345 (4,506 to 9,848) | 1,333 | 43.7 | No |
+| `sample.CR3` | Yes | 9,266 (8,997 to 9,525) | 1,620 | 46.2 | Thumbnail and preview |
+
+Every run with the processor attached both images. The thumbnails read back as 200 by 200, and the previews' long sides were 1000 px or less, as the SDK asks. The bytes start moving within 2 s in every run. The finish times overlap, and the spread within one file is wider than the gap between the two modes. Inference: the processor adds 0.1 to 0.2 s of SDK-thread work, plus one `ufa` and one POST per image, before the node is created (`src/megaclient.cpp:5040`). The bytes go out in parallel, so that work shows only when it outlasts the transfer. For these files it didn't.
+
+For question 3, the processor's memory and time are small for JPEG, HEIC, PDF and video, and bounded by the 1000 px bitmap. RAW is only affordable through QuickLook or the embedded preview.
+
+## Attaching images for a new Version and in Shared folders (question 4)
+
+One run each, with the processor on:
+
+| Folder | Access level | First upload | Same-name upload | Result |
+|---|---|---|---|---|
+| Shared Read-only | 0 (read) | Refused, error -11 (access denied), 8 ms, no bytes | Refused, error -11 | Nothing to attach |
+| Shared Read-write | 1 (read/write) | Accepted, 6.1 s, both images | Accepted, 5.9 s, both images, a second node with the same name, one Version each | No Version chain |
+| Shared Full access | 2 (full) | Accepted, 4.1 s, both images | Accepted, 3.6 s, a new Version of the same node, both images | `versions=2` |
+| Own Drive (scratch folder) | Owner | Accepted, 3.7 s, both images | Accepted, 3.4 s, a new Version, both images | `versions=2` |
+
+The access constants are `ACCESS_READ = 0`, `ACCESS_READWRITE`, `ACCESS_FULL` and `ACCESS_OWNER` (`include/megaapi.h:3174` to `3177`). The same-name check is at `src/megaapi_impl.cpp:20766`. The SDK's comment at `src/megaapi_impl.cpp:20760` says that with versioning on, a name conflict makes a new Version, and with it off, the SDK overwrites. That comment covers folders, so applying it to files is Inference. The read/write result fits the glossary's "add items but change none", because the account can't change the existing node, so the SDK adds a sibling.
+
+Attach cost after the fact, for comparison (`gfx fallback`, three runs): rendering took 74 to 282 ms for the thumbnail and 47 to 81 ms for the preview. `setThumbnail` took 303 to 338 ms and `setPreview` 430 to 594 ms, each with one `ufa`, one POST and one `pfa` (`mega-thumbnails.md`). With the processor, those attaches happen inside the upload, so the processor's cost sits before node creation instead of after it. ADR-0017 rejected post-upload attaches for that reason.
+
+Duplicate content. Thirty uploads, half with `--no-gfx` and half with the processor on, reused one copy of each file's bytes. The first upload of each file took 3 to 7 s. Every later one finished in 0.10 to 0.34 s, with no images, and the processor logged nothing for it. The SDK matched the fingerprint to the existing node and copied it (`src/megaapi_impl.cpp:20822` to `20833`). The force flag that would send these uploads through the processor is set only by `startUploadForChat` (`src/megaapi.cpp:3863`), so a normal upload has no way to set it. Inference: the copy also covers identical content in other folders, because the search runs over every node with that fingerprint.
+
+## Images on downloads (question 5)
+
+With `disableGfxFeatures(true)`, the SDK skips the download fill-in (`src/transfer.cpp:1271`). The same flag stops the upload images (`src/transfer.cpp:977`), which the fallback run confirmed: the upload with the flag set got no images, and the fallback attach added them.
+
+The fill-in runs once a download finishes, for a file in the Account's own tree that the processor can read, when the Account holds owner access (`src/transfer.cpp:1271` to `1292`). It renders and attaches each missing image with `gendimensionsputfa`. It doesn't change the download's own completion.
+
+Observed, with nodes uploaded with images off:
+
+| Variant | Downloads | Download time (range) | Thumbnail attached after download | Preview attached after download |
+|---|---|---|---|---|
+| Default (fill-in on) | 2 JPEG, 2 HEIC | 0.64 to 1.66 s | 0.51 to 0.76 s | 0.76 to 1.27 s |
+| `--disable-gfx` | 1 JPEG, 1 HEIC | 0.75 to 1.62 s | None within 120 s | None within 120 s |
+| `--skip-prefix` set to the download folder | 1 JPEG, 1 HEIC | 0.73 to 1.58 s | None within 120 s | None within 120 s |
+
+In the skip-prefix runs the processor refused `readBitmap` for the download path, logging `gfx refuse` on the SDK's thread. A separate upload from outside that folder, with the same prefix set, still got both images. So the path refusal stops only the fill-in. Inference: this depends on Kumo keeping the download folder distinct from the upload sources, and the spike's test didn't try a file that moves between them.
+
+Cost of leaving the fill-in on: one `ufa` and one POST per missing image and one `pfa`, plus the render on the gfx thread. Download times overlap across the variants, so the fill-in doesn't measurably slow the download. The attach arrives roughly 0.5 to 1.3 s after the download.
+
+## Paths that don't need a processor (question 6)
+
+- `setThumbnail` and `setPreview` take an image file and upload it (`src/megaapi_impl.cpp:9678` to `9694`). They don't render. Observed without a processor: the `attach` command set both images on a node uploaded without them, in 315 ms and 533 ms.
+- `putThumbnail` and `putPreview` take the same kind of file for a `MEGABackgroundMediaUpload` (`src/megaapi_impl.cpp:9696` to `9712`, `8812` and `8837`). The bindings' `MEGABackgroundMediaUpload` only wraps them. No function in the bindings calls a processor, and `analyseMediaInfo` on the base class returns false (`src/megaapi.cpp:7468`). Not tested: a background upload end to end.
+- `createThumbnail` and `createPreview` return false without a processor (`src/megaapi_impl.cpp:11477`, `11491`). So the render-after-upload fallback in ADR-0017 needs a processor, or Kumo's own code, to make the images.
+
+## Findings that contradict ADR-0017 and another note
+
+1. ADR-0017's consequences say "Kumo makes no images for files without them, neither from a download nor from a streamed range". The same consequences say that with a processor the SDK attaches missing images on download. It does, as the download runs show. The first sentence holds only if the processor refuses the download folder, as in the skip-prefix runs. Otherwise the ADR should say that the fill-in runs.
+2. ADR-0017 says "files Kumo uploads carry both images". That holds for content MEGA doesn't already hold. Identical content is copied from the existing node, with no processor call and no new images (observed, thirty runs). ADR-0017 should say so, and the consequence is that a copy keeps the earlier node's images, which the download fill-in can fill in later.
+3. `mega-thumbnails.md` says "The SDK never scales a small image up (`src/gfx.cpp:218-223`)". That holds for previews. A thumbnail is scaled up to 200 px, which I observed with a 120 by 90 JPEG (see the thumbnail check above).
+4. The SDK sets no processor timeout, and ADR-0012's 30 second progress rule can end an upload while the node still waits for its images. Inference: a processor that stalls after the bytes finish fails the call at 30 s, before the spike's 60 second deadline fires. Kumo's processor needs a deadline under 30 seconds, and the spike's 60 seconds is too long for that. This needs a decision, not a fix in the note.
+5. Not a contradiction, but relevant to ADR-0005. A same-name upload in a read/write Shared folder makes a sibling node and no Version (observed). Kumo's conflict handling shouldn't rely on the SDK's Version logic in read/write folders.
+
+## Open questions and what wasn't observed
+
+- The Swift bindings with a provider-backed `MegaApi`. Only the C++ route was built and run.
+- `MEGABackgroundMediaUpload` end to end, with `putThumbnail` and `backgroundMediaUploadComplete`. The code was read, not run.
+- A processor that hangs or returns late. The timeout behaviour is from code only.
+- Concurrent uploads. The single gfx thread is from code, and the spike ran one upload at a time.
+- File types beyond the samples: DNG, GIF, WebP, TIFF, transparent HEIC, and multi-page PDFs beyond their first page. The only camera RAW was one Canon CR3.
+- Real video. The 4K sample is a 10 s test pattern, so QuickLook's frame choice on real footage is unobserved.
+- Real photographs. The JPEG and HEIC samples are noise, which decodes at about the same speed as a photo of the same size, but that's inference.
+- Dedupe across folders and names. Observed within one folder and one name. The fingerprint search reaches further, but that's from code.
+- Whether `disableGfxFeatures` affects `hasToForceUpload`. That check reads only the processor pointer (`src/megaapi_impl.cpp:10035`), so Inference: the flag doesn't stop forced uploads.
+- Upload timings have three runs per file, and the link's spread is wider than the processor's cost. A larger sample could separate them, but the spike didn't try.
+
+## Data used
+
+Uploaded to the test account `kumo-test-mega`, then removed:
+
+- 78 nodes in the scratch folder `Kumo research gfx` and in the Shared folders. 74 were in the scratch folder: 30 unique-content uploads, 30 copies, 2 Drive Versions, 8 fill-in test files, 3 fallback files and 1 skip-prefix check. 4 were in the read/write and full-access folders, 2 each, and the second full-access node is a Version of the first. The read-only folder refused its uploads, so it holds none.
+- Removal used `gfx cleanup`, which calls `remove`, a permanent delete with the node's Versions (`include/megaapi.h:15010`). It removed 76 of 78. The other two were the read/write nodes, which the account couldn't delete (error -11). The folder's owner, `kumo-test-mega-2`, removed them with `gfx owner-remove`, in a temporary cache that it removed when the session logged out.
+- The scratch folder `Kumo research gfx` is gone. After cleanup, the three Shared with me folders contain only `Nested` and `budget.csv`, the sample tree that `mega-thumbnails.md` describes. The root holds no folder from these tests.
+
+The samples, the padded copies and the render outputs sat in the sandboxed tool's group container. I removed them after writing the note. The result logs stay there, under `megaspike/results/`. They hold handles and file names and no credentials. The owner's login kept its cache in a temporary folder, which logout removed. Its session was never saved to the container's session file. The bench only reads that file, so the test account's saved session is unchanged.
