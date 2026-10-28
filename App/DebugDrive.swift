@@ -8,10 +8,10 @@
   /// Kumo Dev's test Drives. Compiled only into the dev variant.
   @MainActor
   final class DebugDrive {
-    static let domainIdentifier = NSFileProviderDomainIdentifier("kumo-debug")
-    static let probeIdentifier = NSFileProviderDomainIdentifier("kumo-debug-probe")
-    static let debugDisplayName = "Kumo Dev Debug"
-    static let probeDisplayName = "Kumo Dev Probe"
+    static let domainIdentifier = NSFileProviderDomainIdentifier(KumoDev.driveIdentifier)
+    static let probeIdentifier = NSFileProviderDomainIdentifier(KumoDev.probeDriveIdentifier)
+    static let debugDisplayName = KumoDev.driveDisplayName
+    static let probeDisplayName = KumoDev.probeDriveDisplayName
 
     private static var debugDomain: NSFileProviderDomain {
       NSFileProviderDomain(identifier: domainIdentifier, displayName: debugDisplayName)
@@ -116,6 +116,32 @@
             continuation.resume()
           }
         }
+      }
+    }
+  }
+
+  /// The app-group container check. Only Kumo Dev compiles it, and it
+  /// overwrites the same two files on every exchange.
+  nonisolated struct ContainerCheck: Sendable {
+    let variant: Variant
+    let logger: Logger
+
+    func recordAnswer() {
+      let pid = ProcessInfo.processInfo.processIdentifier
+      let receipts = ContainerReceipts(directoryURL: variant.containerCheckURL)
+
+      if let request = try? receipts.read(name: "request") {
+        logger.info(
+          "app read \(receipts.url(forName: "request").path, privacy: .public) text=\(request, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      } else {
+        logger.error(
+          "app could not read \(receipts.url(forName: "request").path, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      }
+
+      if let url = try? receipts.write("pid \(pid) answered", name: "answer") {
+        logger.info("app wrote \(url.path, privacy: .public) pid=\(pid, privacy: .public)")
       }
     }
   }

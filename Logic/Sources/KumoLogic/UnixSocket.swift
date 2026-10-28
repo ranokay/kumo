@@ -27,12 +27,16 @@ public struct UnixSocketClient: Sendable {
 
   public func exchange(
     _ request: SocketRequest,
+    connected: () -> Void = {},
+    sent: () -> Void = {},
     progress: (SocketProgress) -> Void = { _ in }
   ) throws -> SocketAnswer {
     let descriptor = try openConnection()
     defer { close(descriptor) }
+    connected()
 
     try writeAll(try SocketFrame.encode(.request(request)), to: descriptor)
+    sent()
 
     var buffer = Data()
     while true {
@@ -69,10 +73,12 @@ public struct UnixSocketClient: Sendable {
 /// one request at a time; its replies are written in order.
 public final class UnixSocketServer: @unchecked Sendable {
   public typealias Handler = @Sendable (SocketRequest) -> [SocketMessage]
+  public typealias SentHandler = @Sendable (SocketMessage) -> Void
 
   private let path: String
   private let timeout: TimeInterval
   private let handler: Handler
+  private let sent: SentHandler
   private let queue = DispatchQueue(label: "dev.ranokay.kumo.socket-server")
   private let lock = NSLock()
   private let descriptor: Int32
@@ -82,11 +88,13 @@ public final class UnixSocketServer: @unchecked Sendable {
   public init(
     path: URL,
     timeout: TimeInterval = 2,
-    handler: @escaping Handler
+    handler: @escaping Handler,
+    sent: @escaping SentHandler = { _ in }
   ) throws {
     self.path = path.path
     self.timeout = timeout
     self.handler = handler
+    self.sent = sent
 
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     guard descriptor >= 0 else { throw UnixSocketError.createFailed(errno) }
@@ -105,7 +113,7 @@ public final class UnixSocketServer: @unchecked Sendable {
 
   public func start() {
     lock.lock()
-    guard !started else {
+    guard !started, !stopped else {
       lock.unlock()
       return
     }
@@ -114,6 +122,8 @@ public final class UnixSocketServer: @unchecked Sendable {
     queue.async { [self] in run() }
   }
 
+  /// Ends the accept loop. The loop closes the descriptor and unlinks the
+  /// socket file on its way out.
   public func stop() {
     lock.lock()
     guard !stopped else {
@@ -121,19 +131,42 @@ public final class UnixSocketServer: @unchecked Sendable {
       return
     }
     stopped = true
+    let wasStarted = started
     lock.unlock()
-    shutdown(descriptor, SHUT_RDWR)
+
+    // A server stopped before it starts has no loop to clean up.
+    if !wasStarted {
+      close(descriptor)
+      unlink(path)
+    }
+  }
+
+  private var isStopped: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return stopped
   }
 
   private func run() {
+    // Poll rather than block in accept: shutdown does not wake a listening
+    // socket on macOS, so stop() needs a bounded wait to notice.
+    var pollDescriptor = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
     while true {
+      if isStopped { break }
+      let ready = poll(&pollDescriptor, 1, 100)
+      if ready < 0 {
+        if errno == EINTR { continue }
+        break
+      }
+      if ready == 0 { continue }
+
       let connection = accept(descriptor, nil, nil)
       if connection < 0 {
         if errno == EINTR { continue }
-        lock.lock()
-        let finished = stopped
-        lock.unlock()
-        if finished { break }
+        if errno == EAGAIN || errno == EWOULDBLOCK { continue }
+        if isStopped { break }
+        // A persistent error such as EMFILE must not spin a core.
+        usleep(50_000)
         continue
       }
       handle(connection)
@@ -153,6 +186,7 @@ public final class UnixSocketServer: @unchecked Sendable {
           guard case .request(let request) = message else { return }
           for reply in handler(request) {
             try writeAll(try SocketFrame.encode(reply), to: connection)
+            sent(reply)
           }
           return
         }

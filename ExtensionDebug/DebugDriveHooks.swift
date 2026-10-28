@@ -7,7 +7,7 @@ import os
 /// Kumo Dev's debug Drive. This file is only compiled into the dev extension;
 /// release Kumo links the stub hooks instead.
 enum DebugDriveHooks {
-  static let domainIdentifier = NSFileProviderDomainIdentifier("kumo-debug")
+  static let domainIdentifier = NSFileProviderDomainIdentifier(KumoDev.driveIdentifier)
   static let answerIdentifier = NSFileProviderItemIdentifier("answer")
 
   // Called by the extension class; the analyzer's release pass sees the stub.
@@ -66,10 +66,14 @@ enum DebugDriveHooks {
     return DebugDriveEnumerator(variant: variant, logger: logger)
   }
 
-  private static func answer(variant: Variant, logger: Logger) -> DebugDriveAnswer {
+  static func answer(variant: Variant, logger: Logger) -> DebugDriveAnswer {
     if let cached = DebugDriveCache.shared.answer { return cached }
     let answer = DebugDriveExchange(variant: variant, logger: logger).fetch()
-    DebugDriveCache.shared.answer = answer
+    // Only an answer from the app is cached; a failed exchange is retried on
+    // the next lookup.
+    if case .answered = answer {
+      DebugDriveCache.shared.answer = answer
+    }
     return answer
   }
 }
@@ -140,28 +144,32 @@ struct DebugDriveExchange {
   }
 
   private func writeRequestReceipt(id: UUID, pid: Int32, receipts: ContainerReceipts) {
-    let requestName = "request-\(id.uuidString)"
     if let url = try? receipts.write(
-      "pid \(pid) sent request \(id.uuidString)", name: requestName)
+      "pid \(pid) sent request \(id.uuidString)", name: "request")
     {
       logger.info("extension wrote \(url.path, privacy: .public) pid=\(pid, privacy: .public)")
     }
   }
 
   private func exchange(id: UUID, pid: Int32) throws -> SocketAnswer {
-    logger.info(
-      "extension connect socket=\(variant.socketURL.path, privacy: .public) id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
+    try UnixSocketClient(path: variant.socketURL).exchange(
+      .appDescription(id: id),
+      connected: {
+        logger.info(
+          "extension connected socket=\(variant.socketURL.path, privacy: .public) id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      },
+      sent: {
+        logger.info(
+          "extension sent request id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      },
+      progress: { _ in
+        logger.info(
+          "extension received progress id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      }
     )
-    logger.info(
-      "extension sent request id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
-    )
-    return try UnixSocketClient(path: variant.socketURL).exchange(
-      .appDescription(id: id)
-    ) { _ in
-      logger.info(
-        "extension received progress id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
-      )
-    }
   }
 
   private func handle(
@@ -174,7 +182,7 @@ struct DebugDriveExchange {
       logger.info(
         "extension received answer id=\(answerID.uuidString, privacy: .public) text=\(text, privacy: .public) pid=\(pid, privacy: .public)"
       )
-      readAnswerReceipt(id: answerID, pid: pid, receipts: receipts)
+      readAnswerReceipt(pid: pid, receipts: receipts)
       return .answered(text: text)
     case .failure(let answerID, let reason):
       logger.error(
@@ -184,15 +192,14 @@ struct DebugDriveExchange {
     }
   }
 
-  private func readAnswerReceipt(id: UUID, pid: Int32, receipts: ContainerReceipts) {
-    let answerName = "answer-\(id.uuidString)"
-    if let receipt = try? receipts.read(name: answerName) {
+  private func readAnswerReceipt(pid: Int32, receipts: ContainerReceipts) {
+    if let receipt = try? receipts.read(name: "answer") {
       logger.info(
-        "extension read \(receipts.url(forName: answerName).path, privacy: .public) text=\(receipt, privacy: .public) pid=\(pid, privacy: .public)"
+        "extension read \(receipts.url(forName: "answer").path, privacy: .public) text=\(receipt, privacy: .public) pid=\(pid, privacy: .public)"
       )
     } else {
       logger.error(
-        "extension could not read \(receipts.url(forName: answerName).path, privacy: .public) pid=\(pid, privacy: .public)"
+        "extension could not read \(receipts.url(forName: "answer").path, privacy: .public) pid=\(pid, privacy: .public)"
       )
     }
   }
@@ -233,10 +240,7 @@ final class DebugDriveEnumerator: NSObject, NSFileProviderEnumerator {
     for observer: NSFileProviderEnumerationObserver,
     startingAt page: NSFileProviderPage
   ) {
-    let answer =
-      DebugDriveCache.shared.answer
-      ?? DebugDriveExchange(variant: variant, logger: logger).fetch()
-    DebugDriveCache.shared.answer = answer
+    let answer = DebugDriveHooks.answer(variant: variant, logger: logger)
     observer.didEnumerate([DebugDriveItem.answer(answer)])
     observer.finishEnumerating(upTo: nil)
   }

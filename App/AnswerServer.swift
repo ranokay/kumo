@@ -8,55 +8,59 @@ final class AnswerServer: @unchecked Sendable {
   let socketURL: URL
 
   private let server: UnixSocketServer
-  private let receipts: ContainerReceipts
   private let answerText: String
   private let logger: Logger
 
-  init(variant: Variant, answerText: String, logger: Logger) throws {
+  init(
+    variant: Variant,
+    answerText: String,
+    logger: Logger,
+    onRequest: (@Sendable () -> Void)? = nil
+  ) throws {
     self.socketURL = variant.socketURL
-    self.receipts = ContainerReceipts(directoryURL: variant.containerCheckURL)
     self.answerText = answerText
     self.logger = logger
 
-    let receipts = self.receipts
     let logger = self.logger
     let answer = self.answerText
     let pid = ProcessInfo.processInfo.processIdentifier
 
-    self.server = try UnixSocketServer(path: variant.socketURL) { request in
-      switch request {
-      case .appDescription(let id):
-        logger.info(
-          "app received request id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
-        )
-
-        let requestName = "request-\(id.uuidString)"
-        if let text = try? receipts.read(name: requestName) {
+    self.server = try UnixSocketServer(
+      path: variant.socketURL,
+      handler: { request in
+        switch request {
+        case .appDescription(let id):
           logger.info(
-            "app read \(receipts.url(forName: requestName).path, privacy: .public) text=\(text, privacy: .public) pid=\(pid, privacy: .public)"
+            "app received request id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
           )
-        } else {
-          logger.error(
-            "app could not read \(receipts.url(forName: requestName).path, privacy: .public) pid=\(pid, privacy: .public)"
-          )
+          onRequest?()
+          return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answer))]
         }
-
-        let answerName = "answer-\(id.uuidString)"
-        if let url = try? receipts.write(answer, name: answerName) {
-          logger.info(
-            "app wrote \(url.path, privacy: .public) pid=\(pid, privacy: .public)"
-          )
+      },
+      sent: { message in
+        switch message {
+        case .progress(let progress):
+          if case .started(let id) = progress {
+            logger.info(
+              "app sent progress id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
+            )
+          }
+        case .answer(let answer):
+          switch answer {
+          case .appDescription(let id, let text):
+            logger.info(
+              "app sent answer id=\(id.uuidString, privacy: .public) text=\(text, privacy: .public) pid=\(pid, privacy: .public)"
+            )
+          case .failure(let id, let reason):
+            logger.info(
+              "app sent failure id=\(id.uuidString, privacy: .public) reason=\(reason, privacy: .public) pid=\(pid, privacy: .public)"
+            )
+          }
+        case .request:
+          break
         }
-
-        logger.info(
-          "app sent progress id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
-        )
-        logger.info(
-          "app sent answer id=\(id.uuidString, privacy: .public) text=\(answer, privacy: .public) pid=\(pid, privacy: .public)"
-        )
-        return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answer))]
       }
-    }
+    )
     server.start()
   }
 }

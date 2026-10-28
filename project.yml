@@ -11,13 +11,7 @@ packages:
 
 settings:
   base:
-    MACOSX_DEPLOYMENT_TARGET: "26.0"
     SWIFT_VERSION: "6.0"
-    DEVELOPMENT_TEAM: 2W2K6387KJ
-    CODE_SIGN_STYLE: Manual
-    CODE_SIGN_IDENTITY: Apple Development
-    PROVISIONING_PROFILE_SPECIFIER: ""
-    ENABLE_HARDENED_RUNTIME: YES
 
 targets:
   Kumo:

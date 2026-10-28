@@ -77,7 +77,20 @@ final class AppRuntime {
         "app group=\(variant.containerURL.path, privacy: .public) socket=\(variant.socketURL.path, privacy: .public) pid=\(process.processIdentifier, privacy: .public)"
       )
       let answerText = "\(displayName) answered from pid \(process.processIdentifier)"
-      answerServer = try AnswerServer(variant: variant, answerText: answerText, logger: logger)
+      #if KUMO_DEV
+        let logger = self.logger
+        let containerCheck: (@Sendable () -> Void)? = {
+          ContainerCheck(variant: variant, logger: logger).recordAnswer()
+        }
+      #else
+        let containerCheck: (@Sendable () -> Void)? = nil
+      #endif
+      answerServer = try AnswerServer(
+        variant: variant,
+        answerText: answerText,
+        logger: logger,
+        onRequest: containerCheck
+      )
       status = "Answering on \(variant.socketURL.path)"
       logger.info(
         "app listening socket=\(variant.socketURL.path, privacy: .public) pid=\(process.processIdentifier, privacy: .public)"
