@@ -61,7 +61,7 @@ public struct UnixSocketClient: Sendable {
     guard descriptor >= 0 else { throw UnixSocketError.createFailed(errno) }
     do {
       try setNoSigPipe(descriptor)
-      try setTimeouts(descriptor, seconds: timeout)
+      try setTimeouts(descriptor, read: timeout, write: timeout)
       try connectSocket(descriptor, path: path)
     } catch {
       close(descriptor)
@@ -214,8 +214,14 @@ public final class UnixSocketServer: @unchecked Sendable {
     // A peer that disconnects during the reply must fail the write, not the
     // process.
     guard (try? setNoSigPipe(connection)) != nil else { return }
-    try? setTimeouts(connection, seconds: timeout)
+    guard
+      (try? setTimeouts(connection, read: Self.readPollInterval, write: timeout)) != nil
+    else { return }
 
+    // Bound the whole request, not each read: a client sending one byte at a
+    // time must not hold the accept loop or stop() forever.
+    let deadline =
+      DispatchTime.now().uptimeNanoseconds &+ UInt64(max(timeout, 0) * 1_000_000_000)
     var buffer = Data()
     do {
       while true {
@@ -227,12 +233,19 @@ public final class UnixSocketServer: @unchecked Sendable {
           }
           return
         }
-        buffer.append(try readChunk(connection))
+        if isStopped || DispatchTime.now().uptimeNanoseconds >= deadline { return }
+        do {
+          buffer.append(try readChunk(connection))
+        } catch UnixSocketError.timedOut {
+          continue
+        }
       }
     } catch {
       return
     }
   }
+
+  private static let readPollInterval: TimeInterval = 0.1
 }
 
 private func setNoSigPipe(_ descriptor: Int32) throws {
@@ -246,18 +259,23 @@ private func setNoSigPipe(_ descriptor: Int32) throws {
   }
 }
 
-private func setTimeouts(_ descriptor: Int32, seconds: TimeInterval) throws {
-  var value = timeval(
+private func setTimeouts(_ descriptor: Int32, read: TimeInterval, write: TimeInterval) throws {
+  var readTimeout = makeTimeval(read)
+  var writeTimeout = makeTimeval(write)
+  let size = socklen_t(MemoryLayout<timeval>.size)
+  guard
+    setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &readTimeout, size) == 0,
+    setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &writeTimeout, size) == 0
+  else {
+    throw UnixSocketError.optionFailed(errno)
+  }
+}
+
+private func makeTimeval(_ seconds: TimeInterval) -> timeval {
+  timeval(
     tv_sec: Int(seconds),
     tv_usec: Int32((seconds - Double(Int(seconds))) * 1_000_000)
   )
-  let size = socklen_t(MemoryLayout<timeval>.size)
-  guard
-    setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &value, size) == 0,
-    setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &value, size) == 0
-  else {
-    throw UnixSocketError.createFailed(errno)
-  }
 }
 
 private func makeAddress(_ path: String) throws -> sockaddr_un {
