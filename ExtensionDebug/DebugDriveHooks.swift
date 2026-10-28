@@ -10,8 +10,6 @@ enum DebugDriveHooks {
   static let domainIdentifier = NSFileProviderDomainIdentifier(KumoDev.driveIdentifier)
   static let answerIdentifier = NSFileProviderItemIdentifier("answer")
 
-  // Called by the extension class; the analyzer's release pass sees the stub.
-  // swiftlint:disable:next unused_declaration
   static func item(
     for identifier: NSFileProviderItemIdentifier,
     in domain: NSFileProviderDomain,
@@ -29,7 +27,6 @@ enum DebugDriveHooks {
     return .success(DebugDriveItem.answer(answer(variant: variant, logger: logger)))
   }
 
-  // swiftlint:disable:next unused_declaration
   static func contents(
     for identifier: NSFileProviderItemIdentifier,
     in domain: NSFileProviderDomain,
@@ -62,7 +59,6 @@ enum DebugDriveHooks {
     }
   }
 
-  // swiftlint:disable:next unused_declaration
   static func enumerator(
     in domain: NSFileProviderDomain,
     variant: Variant?,

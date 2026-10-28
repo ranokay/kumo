@@ -106,7 +106,7 @@ in `~/Library/CloudStorage/`.
   through the folder's `enumerateItems`.
 - The answer carries the app's PID, so the debug item is renamed on each app
   launch. That is test tooling, not the final naming rule.
-- The socket path is 90 bytes, below Darwin's 104-byte `sun_path` limit. A longer
+- The socket path is 87 bytes, below Darwin's 104-byte `sun_path` limit. A longer
   home directory would need a shorter socket file name.
 - The app must be running. The extension does not launch it yet (ADR-0002's
   `NSWorkspace` start is later work); with the app down the item is named
