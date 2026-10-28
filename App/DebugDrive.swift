@@ -46,8 +46,36 @@
         }
       }
 
+      if arguments.contains("--signal-drive") {
+        await signalDebugDrive(pid: pid)
+      }
+
       if arguments.contains("--probe-domain") {
         await probe(pid: pid)
+      }
+    }
+
+    private func signalDebugDrive(pid: Int32) async {
+      guard let manager = NSFileProviderManager(for: Self.debugDomain) else {
+        logger.error("debug drive signal failed pid=\(pid, privacy: .public) reason=no manager")
+        return
+      }
+      let logger = self.logger
+      for container in [NSFileProviderItemIdentifier.rootContainer, .workingSet] {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+          manager.signalEnumerator(for: container) { error in
+            if let error {
+              logger.error(
+                "debug drive signal failed container=\(container.rawValue, privacy: .public) pid=\(pid, privacy: .public) error=\(String(describing: error), privacy: .public)"
+              )
+            } else {
+              logger.info(
+                "debug drive signalled container=\(container.rawValue, privacy: .public) pid=\(pid, privacy: .public)"
+              )
+            }
+            continuation.resume()
+          }
+        }
       }
     }
 

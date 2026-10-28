@@ -23,6 +23,9 @@ enum DebugDriveHooks {
     else {
       return nil
     }
+    logger.info(
+      "extension received item lookup identifier=\(identifier.rawValue, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+    )
     return .success(DebugDriveItem.answer(answer(variant: variant, logger: logger)))
   }
 
@@ -39,6 +42,9 @@ enum DebugDriveHooks {
       return nil
     }
 
+    logger.info(
+      "extension received contents request identifier=\(identifier.rawValue, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+    )
     let answer = answer(variant: variant, logger: logger)
     guard case .answered(let text) = answer else {
       return .failure(NSFileProviderError(.serverUnreachable))
@@ -240,6 +246,9 @@ final class DebugDriveEnumerator: NSObject, NSFileProviderEnumerator {
     for observer: NSFileProviderEnumerationObserver,
     startingAt page: NSFileProviderPage
   ) {
+    logger.info(
+      "extension enumerated items pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+    )
     let answer = DebugDriveHooks.answer(variant: variant, logger: logger)
     observer.didEnumerate([DebugDriveItem.answer(answer)])
     observer.finishEnumerating(upTo: nil)
@@ -249,7 +258,15 @@ final class DebugDriveEnumerator: NSObject, NSFileProviderEnumerator {
     for observer: NSFileProviderChangeObserver,
     from anchor: NSFileProviderSyncAnchor
   ) {
-    observer.finishEnumeratingChanges(upTo: anchor, moreComing: false)
+    logger.info(
+      "extension enumerated changes pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+    )
+    let answer = DebugDriveHooks.answer(variant: variant, logger: logger)
+    observer.didUpdate([DebugDriveItem.answer(answer)])
+    observer.finishEnumeratingChanges(
+      upTo: NSFileProviderSyncAnchor(Data("debug".utf8)),
+      moreComing: false
+    )
   }
 
   func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
