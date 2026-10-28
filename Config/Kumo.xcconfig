@@ -1,0 +1,4 @@
+#include "Base.xcconfig"
+
+KUMO_BUNDLE_ID = dev.ranokay.kumo
+KUMO_DISPLAY_NAME = Kumo

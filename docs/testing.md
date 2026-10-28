@@ -56,12 +56,12 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 | Gate | When | Runs |
 |---|---|---|
-| Pre-commit | an hk hook, check-only, on staged files filtered by glob | `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl`, and once Swift sources land, `swift format lint --strict` and SwiftLint |
-| Pre-push | an hk hook, when the pushed commits touch Swift sources, `project.yml`, `mise.toml` or the SDK build script | a Debug build of every target, the logic and extension tests, and `swiftlint analyze` |
+| Pre-commit | an hk hook, check-only, on staged files filtered by glob | `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl`, `swift format lint --strict` and SwiftLint |
+| Pre-push | an hk hook, when the pushed commits touch Swift sources, `project.yml`, `mise.toml` or the SDK build script | `mise run pre-push`: a Debug build of every target, the logic tests, and `swiftlint analyze` |
 | Merge | before a build PR merges and its ticket closes | the pre-push gate, the whole SDK suite, and the live scenarios for the areas the change touches. A change to decorations or Finder actions adds the Finder visual checks. MEGA being down or out of quota fails the gate, and a skip needs a note on the PR. |
 | Release | before a build becomes the user's daily Kumo | everything: the full SDK and live suites with `large`, the Finder visual checks, and the manual checklist |
 
-- `hk.pkl` runs only the platform-independent pre-commit steps today. The Swift steps and the pre-push hook join with Kumo's first Swift sources.
+- `hk.pkl` runs the platform-independent steps and the Swift linters in `pre-commit`. Its `pre-push` hook runs `mise run pre-push` only when a pushed commit touches Swift sources, `project.yml`, `mise.toml` or the SDK build script. `mise run check` and the Check workflow keep running only the platform-independent steps.
 - There is no hosted macOS CI. The Personal Team certificate, the enabled Drives and the test accounts' keychain items exist only on this Mac. The Check workflow on `ubuntu-latest` runs only the platform-independent steps.
 - swift-format owns layout. SwiftLint runs with its layout rules off (`opening_brace`, `trailing_comma`, `vertical_whitespace`, `line_length` and the like). It starts from its defaults and adds `force_unwrapping`, `implicitly_unwrapped_optional`, `unhandled_throwing_task`, `unowned_variable_capture`, `weak_delegate`, `fatal_error_message` and `async_without_await`. `swiftlint analyze` runs `unused_import` and `unused_declaration` from the pre-push build's compiler log.
 - The Finder visual checks take over a Finder window on the user's screen, which is why they run only at the merge and release gates. Finder keeps old badges until a window reopens, so each check closes and reopens the window first.
@@ -224,6 +224,7 @@ Each runs once, in the build ticket for its feature, and its result goes into a 
 | MEASURE-1 | How often the two halves of a new version arrive more than 1 second apart | [#15](https://github.com/ranokay/kumo/issues/15), ADR-0004 |
 | MEASURE-2 | On macOS 27, whether `.downloadEagerlyAndKeepDownloaded` downloads a folder's tree without Kumo's requests | [#17](https://github.com/ranokay/kumo/issues/17) |
 | MEASURE-3 | Whether `requestDownloadForItem` on a file brings in parent folders that haven't been enumerated | [#17](https://github.com/ranokay/kumo/issues/17) |
+| MEASURE-4 | Whether a sandboxed extension reaches the sandboxed app over a Unix-domain socket in the app group under Personal Team signing | [#13](https://github.com/ranokay/kumo/issues/13), ADR-0002 |
 
 ## Manual checklist
 
@@ -238,5 +239,6 @@ The user runs it at the release gate.
 
 - Whether `waitForStabilization` works for a Personal Team signed app. Its header names no entitlement. If it doesn't, live tests poll with a timeout.
 - Whether the extension class runs in a test process outside fileproviderd, which decides whether the Extension layer exists.
-- `.swiftlint.yml`, its metrics thresholds, and Kumo Dev's bundle ID.
-- Today `mise run check` runs only the platform-independent steps, and the Check workflow calls it on Linux. The first ticket with Swift sources gives the pre-push gate its own task, so the Linux workflow keeps running only what Linux can.
+- Kumo Dev's bundle ID is `dev.ranokay.kumo.dev`. Its app group is `2W2K6387KJ.group.dev.ranokay.kumo.dev`; the socket and item store live in that group, and its keychain service is `dev.ranokay.kumo.dev.session`.
+- `.swiftlint.yml` turns off the layout rules swift-format owns (`closing_brace`, `closure_parameter_position`, `colon`, `comma`, `control_statement`, `empty_enum_arguments`, `empty_parameters`, `empty_parentheses_with_trailing_closure`, `leading_whitespace`, `line_length`, `opening_brace`, `return_arrow_whitespace`, `statement_position`, `trailing_comma`, `trailing_semicolon`, `trailing_whitespace`, `vertical_parameter_alignment`, `vertical_whitespace`), adds the seven opt-in rules above, and runs `unused_import` and `unused_declaration` from the pre-push compiler log. It keeps SwiftLint's default metrics: `file_length` 400/1000, `function_body_length` 50/100, `type_body_length` 250/350, `cyclomatic_complexity` 10/20, `function_parameter_count` 5/8, `nesting` 1/2 and `large_tuple` 2/3.
+- `mise run check` runs only the platform-independent steps, and the Check workflow calls it on Linux. `mise.toml` marks the macOS-only tools with `os = ["macos"]`, so the Linux install skips them; the macOS gate is `mise run pre-push`.

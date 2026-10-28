@@ -1,9 +1,9 @@
 amends "package://github.com/jdx/hk/releases/download/v2.8.0/hk@2.8.0#/Config.pkl"
 import "package://github.com/jdx/hk/releases/download/v2.8.0/hk@2.8.0#/Builtins.pkl"
 
-// The platform-independent gates chosen in the resolution of "How do agents test
-// Kumo without File Provider Testing Mode?" (#20). swift-format and SwiftLint join
-// when Kumo's own Swift sources land.
+// The gates chosen in "How do agents test Kumo without File Provider Testing
+// Mode?" (#20) and docs/testing.md. swift-format and SwiftLint run on staged
+// Swift files; the pre-push hook runs the macOS gate in mise.toml.
 local linters = new Mapping<String, Step> {
   ["typos"] = Builtins.typos
   ["shellcheck"] = (Builtins.shellcheck) {
@@ -25,7 +25,34 @@ hooks {
     // unstaged edits. The cost: file checks read the working tree, not the index.
     stash = "none"
     steps = (linters) {
+      ["swift-format"] {
+        glob = "**/*.swift"
+        exclude = List("spikes/**")
+        check = "xcrun swift-format lint --strict {{files}}"
+      }
+      ["swiftlint"] {
+        glob = "**/*.swift"
+        exclude = List("spikes/**")
+        check = "swiftlint lint --strict --quiet {{files}}"
+      }
       ["gitleaks"] = (Builtins.gitleaks) { scan = "staged" }
+    }
+  }
+  ["pre-push"] {
+    fix = false
+    stash = "none"
+    steps {
+      ["swift-gate"] {
+        // Runs only when a pushed commit touches Swift sources, the project
+        // file, mise.toml or the SDK build script.
+        glob = List(
+          "**/*.swift",
+          "project.yml",
+          "mise.toml",
+          "spikes/mega-sdk-cli/build-cmake.sh"
+        )
+        check = "mise run pre-push"
+      }
     }
   }
   ["check"] {
