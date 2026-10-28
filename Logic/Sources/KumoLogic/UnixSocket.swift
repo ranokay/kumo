@@ -9,6 +9,7 @@ public enum UnixSocketError: Error, Equatable {
   case listenFailed(Int32)
   case writeFailed(Int32)
   case readFailed(Int32)
+  case optionFailed(Int32)
   case timedOut
   case closed
   case unexpectedMessage
@@ -59,6 +60,7 @@ public struct UnixSocketClient: Sendable {
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     guard descriptor >= 0 else { throw UnixSocketError.createFailed(errno) }
     do {
+      try setNoSigPipe(descriptor)
       try setTimeouts(descriptor, seconds: timeout)
       try connectSocket(descriptor, path: path)
     } catch {
@@ -209,6 +211,9 @@ public final class UnixSocketServer: @unchecked Sendable {
 
   private func handle(_ connection: Int32) {
     defer { close(connection) }
+    // A peer that disconnects during the reply must fail the write, not the
+    // process.
+    guard (try? setNoSigPipe(connection)) != nil else { return }
     try? setTimeouts(connection, seconds: timeout)
 
     var buffer = Data()
@@ -227,6 +232,17 @@ public final class UnixSocketServer: @unchecked Sendable {
     } catch {
       return
     }
+  }
+}
+
+private func setNoSigPipe(_ descriptor: Int32) throws {
+  var one: Int32 = 1
+  guard
+    setsockopt(
+      descriptor, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)
+    ) == 0
+  else {
+    throw UnixSocketError.optionFailed(errno)
   }
 }
 

@@ -261,6 +261,8 @@ final class DebugDriveEnumerator: NSObject, NSFileProviderEnumerator {
     logger.info(
       "extension enumerated changes pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
     )
+    // A signal means the app's answer may have changed; ask it again.
+    DebugDriveCache.shared.answer = nil
     let answer = DebugDriveHooks.answer(variant: variant, logger: logger)
     observer.didUpdate([DebugDriveItem.answer(answer)])
     observer.finishEnumeratingChanges(
