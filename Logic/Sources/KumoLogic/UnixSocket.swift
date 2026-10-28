@@ -118,10 +118,11 @@ public final class UnixSocketServer: @unchecked Sendable {
       try bindSocket(descriptor, path: path.path)
       guard listen(descriptor, 8) == 0 else { throw UnixSocketError.listenFailed(errno) }
     } catch {
-      close(descriptor)
-      close(wakeRead)
-      close(wakeWrite)
-      unlink(path.path)
+      // The instance is fully initialized, so deinit runs on this throw.
+      // Mark the descriptors closed here so it does not close them again.
+      lock.lock()
+      closeAllLocked()
+      lock.unlock()
       throw error
     }
   }
