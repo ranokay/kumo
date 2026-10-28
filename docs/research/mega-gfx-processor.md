@@ -183,7 +183,7 @@ Cost of leaving the fill-in on: one `ufa` and one POST per missing image and one
 - `putThumbnail` and `putPreview` take the same kind of file for a `MEGABackgroundMediaUpload` (`src/megaapi_impl.cpp:9696` to `9712`, `8812` and `8837`). The bindings' `MEGABackgroundMediaUpload` only wraps them. No function in the bindings calls a processor, and `analyseMediaInfo` on the base class returns false (`src/megaapi.cpp:7468`). Not tested: a background upload end to end.
 - `createThumbnail` and `createPreview` return false without a processor (`src/megaapi_impl.cpp:11477`, `11491`). So the render-after-upload fallback in ADR-0017 needs a processor, or Kumo's own code, to make the images.
 
-## QuickLook for every format
+## QuickLook against ImageIO on seven images
 
 Added on 2026-10-28, on macOS 27.2 and an Apple M3 Pro, for [How does Kumo wire the graphics processor into uploads and downloads?](https://github.com/ranokay/kumo/issues/47). A standalone Swift tool, not kept, rendered each file once at 1000 px in a fresh process. The ImageIO run called `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` 1000, `kCGImageSourceCreateThumbnailWithTransform` and `kCGImageSourceShouldCacheImmediately`. The QuickLook run asked `QLThumbnailGenerator` for the `.thumbnail` representation at 1000 by 1000 and scale 1. The peak is the process's `ledger_phys_footprint_peak` from `TASK_VM_INFO`, over a baseline of 1.7 to 1.8 MiB. CoreGraphics and `sips` made the samples, which are gradients, not photographs. One run per file, and a second QuickLook run where shown in brackets.
 
