@@ -1,0 +1,239 @@
+# Testing Kumo
+
+How agents test Kumo, and the scenarios build tickets cite by ID. The layers, gates and first scenarios come from [How do agents test Kumo without File Provider Testing Mode?](https://github.com/ranokay/kumo/issues/20), recorded in ADR-0007. Later ADRs named more scenarios, and each row cites its source. The seams were agreed in the [Kumo v1 build spec](https://github.com/ranokay/kumo/issues/50).
+
+A build ticket adds the scenarios it needs to its area's table, with the next free ID, and cites the IDs it covers. An ID is never reused, and a dropped scenario keeps its row marked as dropped.
+
+## Layers
+
+File Provider Testing Mode needs a paid Apple Developer membership, so the system schedules every call and a test can only wait for it (ADR-0007). Kumo therefore tests most of its behaviour below File Provider. A scenario goes in the lowest layer that can show it.
+
+| Layer | Runs | Against | Covers |
+|---|---|---|---|
+| Logic | `swift test` on Kumo's logic package, with no SDK and no File Provider | the in-memory fake MEGA | the item store, the change journal, identifier re-keying, conflict, access-level and ignore rules, each item's decorations and `userInfo`, and what the panel and Transfers window show |
+| SDK | Kumo's SDK adapter, with no File Provider | the two test accounts | that MEGA does what the fake does. The same scenario suite runs against both. |
+| Extension | the extension class in a test process, with a fake app on the socket and no fileproviderd | temporary item stores | what the extension reads from the item store and sends over the socket |
+| Live | Kumo Dev installed, with the real fileproviderd | the test accounts' Drives | what only fileproviderd decides |
+| Finder visual | cua-driver reading Finder's accessibility tree | Kumo Dev's Drives | badge labels and the alerts before an item leaves a Shared folder |
+| Manual | the user | | what an agent can't do |
+
+Tests use Swift Testing.
+
+## Seams
+
+Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test needs a hook of its own.
+
+1. **Kumo's MEGA protocol.** A Swift protocol for everything the app asks of MEGA: node reads, change batches, transfers, streamed reads, moves and copies, version chains, access levels, links, images, account state and the Session. It speaks in plain values. The SDK adapter implements it over Kumo's Objective-C++ layer (ADR-0019), and the fake MEGA implements it in memory. One contract suite runs against both, so the fake can't drift from MEGA.
+2. **The Account engine.** The app's per-Account core, the highest seam. Logic tests send it the same request messages the extension sends over the socket, without the transport, plus the app's own events: sign-in and Sign Out, wake, network changes, Pause and Resume, settings changes and Drive changes. They read the results through the item store reader the extension uses and through the app's status snapshot: banners, the menu bar image, Account chips, Transfers rows and Notifications entries. Under the engine sit the fake MEGA, a File Provider manager that records every signal, download request and domain change, a clock, and a fake Mac that reports the network, wake and free disk space.
+3. **The extension class.** Extension tests create it in a test process against temporary item stores and a fake app on the socket. They cover what it lists and looks up from the store, what it refuses on its own from app-group state, and what it forwards.
+4. **Kumo Dev's debug socket.** Live tests drive Kumo Dev through its test commands and assert on state.
+
+## The fake MEGA
+
+- It gives a new handle for each version and each move across a share boundary (ADR-0003), can turn versioning off, and can act as a second writer (ADR-0007).
+- It holds Shared folders at each Access level, links, MEGA's images, storage states, the Download limit, and Locked, Suspended and business states, so every refusal in ADR-0014 has a logic test.
+- A fake MEGA server under the SDK was rejected because MEGA's protocol is encrypted and undocumented. Stubbing the SDK's classes was rejected because they come only from a running SDK client (ADR-0007).
+
+## Kumo Dev
+
+- Kumo Dev is the build under test. It has its own bundle ID, app group, socket, item stores, keychain service name and Drives, and signs in only to the two test accounts in the login keychain (`kumo-test-mega`, `kumo-test-mega-2`). A test build never replaces the user's Kumo or sees their Account (ADR-0007, ADR-0010).
+- The user turns Kumo Dev on once, with the Enable button in its first Drive's Finder window. From then on every Drive it adds arrives enabled, even after a reinstall, so live tests add and remove Kumo Dev Drives, and sign-in and Remove Account run live. A test deletes any folder a removal preserves in `~/Library/CloudStorage/` (ADR-0007, `docs/research/drive-labels.md`).
+- Debug builds answer test commands on a second socket in the app group: wait until the Drive is stable, read an item's row, go offline, force an SDK reload or a catch-up, stop at a named point such as just before an upload commits, sign an Account in again, and save a Diagnostics export with names included. Release builds leave them out. Waiting uses `waitForStabilization`, then Kumo's own queue (ADR-0007, ADR-0011). For signing in again, the unsandboxed test runner reads the password from the login keychain.
+- Two-writer scenarios use a test CLI built on Kumo's SDK adapter, signed in as its own session to either test account. MEGAcmd stays for seeding and inspecting by hand. The MEGA web app is for manual checks only.
+- Each `if #available(macOS 27, *)` branch gets a debug switch that forces the macOS 26 path, so tests cover both paths on this Mac, which runs macOS 27. System behaviour that differs on macOS 26 stays unobserved.
+
+## Running tests
+
+- Each SDK or live run works only inside `/Kumo tests/<run id>/` in the test account's Cloud Drive, and deletes that folder for good when done. Each run first deletes run folders older than a day.
+- The sample tree and the three sample Shared folders from [Create a test MEGA account for agents](https://github.com/ranokay/kumo/issues/10) are read-only fixtures. A scenario that changes or revokes access makes a fresh Shared folder from the second account, named with the run ID, so its rescue lands in its own `Recovered/<name>`.
+- One live run at a time. A live run takes a lock file outside `~/Library/CloudStorage/`, then installs Kumo Dev from its own worktree. A second session waits up to 30 minutes, printing the holder's worktree and PID, then fails.
+- A live run first checks every Kumo Dev Drive, and stops and asks the user to click Enable if one is turned off, because `waitForStabilization` never answers for a turned-off Drive (ADR-0015).
+- Tests assert on state: the item store through the debug socket, `fileproviderctl evaluate`, the files on disk, and MEGA through the test CLI. They never assert on log lines. Each live run saves `/usr/bin/log show --info` for its window beside its results, outside `~/Library/CloudStorage/`.
+- The runner never retries a failed live test. A test that passes on a second try is waiting on the wrong thing, or Kumo has a race. A failed live test saves Kumo Dev's Diagnostics export, with names included, beside its results (ADR-0011).
+- Scenarios that move the 602 MB video or another large file carry a `large` tag and run only at the release gate. Conflicts during a long upload use the debug stop point instead.
+
+## Gates
+
+| Gate | When | Runs |
+|---|---|---|
+| Pre-commit | an hk hook, check-only, on staged files filtered by glob | `swift format lint --strict`, SwiftLint, `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl` |
+| Pre-push | an hk hook, when the pushed commits touch Swift sources, `project.yml`, `mise.toml` or the SDK build script | a Debug build of every target, the logic and extension tests, and `swiftlint analyze` |
+| Merge | before a build PR merges and its ticket closes | the pre-push gate, the whole SDK suite, and the live scenarios for the areas the change touches. A change to decorations or Finder actions adds the Finder visual checks. MEGA being down or out of quota fails the gate, and a skip needs a note on the PR. |
+| Release | before a build becomes the user's daily Kumo | everything: the full SDK and live suites with `large`, the Finder visual checks, and the manual checklist |
+
+- There is no hosted macOS CI. The Personal Team certificate, the enabled Drives and the test accounts' keychain items exist only on this Mac. The Check workflow on `ubuntu-latest` runs only the platform-independent steps.
+- swift-format owns layout. SwiftLint runs with its layout rules off (`opening_brace`, `trailing_comma`, `vertical_whitespace`, `line_length` and the like). It starts from its defaults and adds `force_unwrapping`, `implicitly_unwrapped_optional`, `unhandled_throwing_task`, `unowned_variable_capture`, `weak_delegate`, `fatal_error_message` and `async_without_await`. `swiftlint analyze` runs `unused_import` and `unused_declaration` from the pre-push build's compiler log.
+- The Finder visual checks take over a Finder window on the user's screen, which is why they run only at the merge and release gates. Finder keeps old badges until a window reopens, so each check closes and reopens the window first.
+- An SDK bump runs the whole SDK suite and every live scenario (ADR-0009).
+
+## Scenarios
+
+### FEED: MEGA changes reaching Finder
+
+From [How do MEGA changes reach Finder?](https://github.com/ranokay/kumo/issues/15) and ADR-0004.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| FEED-1 | A child arrives before a parent folder that changed after it, and the system accepts it | Live |
+| FEED-2 | After wake or a network change, catch-up brings in changes made meanwhile | Logic, SDK, Live |
+| FEED-3 | A forced SDK reload reaches Finder without an expired anchor | Logic, Live |
+
+### CONF: conflicts
+
+From [How does Kumo detect conflicts and create Conflicted copies?](https://github.com/ranokay/kumo/issues/16) and ADR-0005.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| CONF-1 | Content edited on both sides | Logic, Live |
+| CONF-2 | Content edited on MEGA during a long upload, with the debug stop point | Logic, SDK, Live |
+| CONF-3 | Matching fingerprints | Logic |
+| CONF-4 | A rename on one side and an edit on the other | Logic |
+| CONF-5 | Renames and moves on both sides, and a move cycle | Logic |
+| CONF-6 | An edit against a move to the Rubbish Bin | Logic |
+| CONF-7 | An edit against a permanent deletion, both ways | Logic, Live |
+| CONF-8 | `rm` of a folder holding files the Mac never saw | Logic, Live |
+| CONF-9 | A conflict inside a package | Logic, Live |
+| CONF-10 | A new file whose name MEGA already has | Logic, Live |
+| CONF-11 | Two MEGA items whose names differ only in case | Logic, Live |
+| CONF-12 | Re-import of a stale file and of an edited one | Logic, Live |
+
+### SHARE: Shared folders and Access levels
+
+From [How do Shared with me access levels map to what Finder allows?](https://github.com/ranokay/kumo/issues/18) and ADR-0006.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| SHARE-1 | Read/write is add-only | Logic, SDK, Live |
+| SHARE-2 | The Access level changes while an edit is pending | Logic, SDK, Live |
+| SHARE-3 | A revoked Shared folder holds an unsynced edit, which goes to the Recovered folder | Logic, Live |
+| SHARE-4 | Moves across a share boundary | Logic, SDK, Live |
+| SHARE-5 | Two items in a Shared folder whose names differ only in case | Logic, Live |
+
+### DECO: badges and Finder actions
+
+From [Which badges and Finder actions does Kumo show?](https://github.com/ranokay/kumo/issues/19).
+
+| ID | Scenario | Layers |
+|---|---|---|
+| DECO-1 | Each item's decorations and Finder action rules | Logic, Live (`fileproviderctl evaluate`) |
+| DECO-2 | Badge labels in Finder's accessibility tree, and the alerts before an item leaves a Shared folder | Finder visual |
+
+Badge tooltips on hover are MAN-1.
+
+### IGNORE: ignore rules
+
+From ADR-0008 and ADR-0009.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| IGNORE-1 | Kumo's matcher passes the filter cases in the SDK's `Sync_test.cpp` | Logic |
+| IGNORE-2 | A MEGA item arrives at the path of a Mac file a size rule ignores, and Finder's collision rename moves the Mac file aside | Live |
+
+### UPLOAD: when changes from the Mac complete
+
+From ADR-0012, which leaves these to Kumo Dev because the header leaves them open.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| UPLOAD-1 | A completion returning another name or parent moves the file on disk | Live |
+| UPLOAD-2 | The same, when the parent is a folder the system hasn't enumerated yet | Live |
+| UPLOAD-3 | What the system does when a file is saved again during its upload | Live |
+| UPLOAD-4 | Whether, and when, the system interrupts a slow upload that still reports progress | Live |
+| UPLOAD-5 | The default number of upload slots | Live |
+| UPLOAD-6 | Whether Finder shows Kumo's own text for each error code, a paused upload's included | Live |
+| UPLOAD-7 | A cloud version written right after a renaming completion doesn't collide with the file before Finder renames it | Live |
+
+### TRANSFER: Pause and Cancel
+
+From ADR-0013.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| TRANSFER-1 | Ending a system-requested fetch with `NSUserCancelledError` leaves no error badge on the item | Live |
+
+### ACCOUNT: signing in and out
+
+From [How do agents test Kumo without File Provider Testing Mode?](https://github.com/ranokay/kumo/issues/20), whose manual checklist ADR-0007 moved to live runs once Kumo Dev's Drives arrive enabled, and ADR-0010.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| ACCOUNT-1 | Remove the second test account with an upload unfinished: the warning, a preserved folder, MEGA untouched. Then add the account back. | Live |
+| ACCOUNT-2 | Sign Out and sign back in | Live |
+
+### SEARCH: Finder search
+
+From ADR-0016.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| SEARCH-1 | `mdfind` finds a file in a folder nobody opened within 60 seconds of a test Account's first full fetch | Live |
+| SEARCH-2 | `mdfind` finds that file again after its folder's download is removed and repaired | Live |
+
+### THUMB: thumbnails
+
+From ADR-0017.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| THUMB-1 | Which image Kumo returns: MEGA's preview, its thumbnail when there is no preview, or none | Logic |
+| THUMB-2 | A request waits in each state that blocks it and is answered once the state clears | Logic |
+| THUMB-3 | A request the system cancels ends with `NSUserCancelledError` and drops its fetch | Logic |
+
+### STREAM: streaming part of a large file
+
+From ADR-0018.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| STREAM-1 | The range each partial call returns | Logic |
+| STREAM-2 | A read-ahead per reader, up to 4 per file | Logic |
+| STREAM-3 | A call for a range past the end of the file | Logic |
+| STREAM-4 | Landing the fetched bytes once a reader stops | Logic |
+| STREAM-5 | A partial call at the Download limit | Logic |
+| STREAM-6 | One file read by two readers at once | Live |
+| STREAM-7 | A POSIX reader streams a large file from MEGA through `fetchPartialContents`, untested until Kumo Dev runs it | Live |
+
+### GFX: the graphics processor
+
+From ADR-0019.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| GFX-1 | The processor renders a sample of each kind it lists | Logic |
+| GFX-2 | The processor refuses a path outside the upload staging folder | Logic |
+| GFX-3 | A render that passes the 10-second deadline is cancelled, and the file uploads without images | Logic |
+| GFX-4 | A new file and a new Version upload with both images | SDK |
+
+### DIAG: diagnostics
+
+From ADR-0011.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| DIAG-1 | Upload and download a file with a canary name, export with names hidden, and find the name nowhere in the zip | SDK |
+
+## Measured once
+
+Each runs once, in the build ticket for its feature, and its result goes into a research note. None is a test.
+
+| ID | Measurement | Source |
+|---|---|---|
+| MEASURE-1 | How often the two halves of a new version arrive more than 1 second apart | [#15](https://github.com/ranokay/kumo/issues/15), ADR-0004 |
+| MEASURE-2 | On macOS 27, whether `.downloadEagerlyAndKeepDownloaded` downloads a folder's tree without Kumo's requests | [#17](https://github.com/ranokay/kumo/issues/17) |
+| MEASURE-3 | Whether `requestDownloadForItem` on a file brings in parent folders that haven't been enumerated | [#17](https://github.com/ranokay/kumo/issues/17) |
+
+## Manual checklist
+
+The user runs it at the release gate.
+
+| ID | Check |
+|---|---|
+| MAN-1 | Hover over a badge with the pointer. Its tooltip lists every state the item has. |
+| MAN-2 | Install the release build, then open and save one file in your own Drive. Kumo Dev has a different bundle ID and app group, so this is the only check of the release build's signing and container. |
+
+## Left to the build
+
+- Whether `waitForStabilization` works for a Personal Team signed app. Its header names no entitlement. If it doesn't, live tests poll with a timeout.
+- Whether the extension class runs in a test process outside fileproviderd.
+- `.swiftlint.yml`, its metrics thresholds, and Kumo Dev's bundle ID.
+- Today `mise run check` runs only the platform-independent steps, and the Check workflow calls it on Linux. The first ticket with Swift sources gives the pre-push gate its own task, so the Linux workflow keeps running only what Linux can.
