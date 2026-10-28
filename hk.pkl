@@ -49,7 +49,7 @@ hooks {
           "**/*.swift",
           "project.yml",
           "mise.toml",
-          "spikes/mega-sdk-cli/build-cmake.sh"
+          "scripts/build-mega-sdk.sh"
         )
         check = "mise run pre-push"
       }

@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+# Builds the pinned MEGA SDK once per pin into ~/Library/Caches/dev.ranokay.kumo/megasdk/<key>/,
+# unpatched, with MEGA's CMake and vcpkg build, and links it at vendor/megasdk.
+# ADR-0009; docs/research/mega-sdk-build.md.
+set -euo pipefail
+
+SDK_TAG=v10.21.0
+SDK_COMMIT=d1c0cb76cb98598d93b9fb0bb89612daeb0fb39c
+VCPKG_COMMIT=788afd74ebab48bcb0993e68ee7c98d86cd59cae
+TRIPLET=arm64-osx-mega
+
+SCRIPT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+CACHE_ROOT=$HOME/Library/Caches/dev.ranokay.kumo/megasdk
+LINK=$REPO_ROOT/vendor/megasdk
+LOCK_FILE=$CACHE_ROOT/lock
+BINARY_CACHE=$CACHE_ROOT/vcpkg-cache
+SDK_DIR=$CACHE_ROOT/src/sdk-$SDK_COMMIT
+VCPKG_DIR=$CACHE_ROOT/src/vcpkg-$VCPKG_COMMIT
+KEY="${SDK_COMMIT:0:7}-${VCPKG_COMMIT:0:7}-$(shasum -a 256 "$SCRIPT" | cut -c1-16)"
+KEY_DIR=$CACHE_ROOT/$KEY
+
+SECONDS=0
+STAGE=
+LOCKED=0
+
+die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ -n $STAGE && -d $STAGE ]]; then
+    rm -rf "$STAGE"
+  fi
+  if [[ $LOCKED == 1 ]]; then
+    rm -f "$LOCK_FILE"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+# Homebrew installs autoconf-archive with no binary, and GNU libtool as glibtool, so test the
+# tools themselves: brew --prefix also prints a path for a formula that is not installed.
+check_homebrew_tools() {
+  local -a missing
+  missing=()
+  local aclocal_dir
+
+  command -v autoconf >/dev/null 2>&1 || missing+=("autoconf")
+  command -v automake >/dev/null 2>&1 || missing+=("automake")
+  if ! command -v glibtool >/dev/null 2>&1 || ! command -v glibtoolize >/dev/null 2>&1; then
+    missing+=("libtool")
+  fi
+  command -v nasm >/dev/null 2>&1 || missing+=("nasm")
+  command -v pkg-config >/dev/null 2>&1 || missing+=("pkg-config")
+  aclocal_dir="$(brew --prefix 2>/dev/null || true)/share/aclocal"
+  if ! compgen -G "$aclocal_dir/ax_*.m4" >/dev/null; then
+    missing+=("autoconf-archive")
+  fi
+
+  if (( ${#missing[@]} )); then
+    die "missing Homebrew tools: ${missing[*]}. Install them with: brew install ${missing[*]}"
+  fi
+}
+
+link_sdk() {
+  if [[ -e $LINK && ! -L $LINK ]]; then
+    die "$LINK exists and is not a symlink; remove it and rerun"
+  fi
+  mkdir -p "$REPO_ROOT/vendor"
+  ln -sfn "$KEY_DIR" "$LINK"
+}
+
+# shlock is the lock on macOS that treats a dead holder's lock as stale; a mkdir lock would
+# wait forever after a kill. Every shared clone and vcpkg's binary cache is written under it.
+acquire_lock() {
+  local waited
+  waited=0
+  if ! /usr/bin/shlock -f "$LOCK_FILE" -p $$; then
+    printf 'waiting for another build to release %s\n' "$LOCK_FILE"
+    until /usr/bin/shlock -f "$LOCK_FILE" -p $$; do
+      sleep 2
+      waited=$((waited + 2))
+    done
+    printf 'waited %ss for the cache lock\n' "$waited"
+  fi
+  LOCKED=1
+}
+
+clone_sdk() {
+  mkdir -p "$CACHE_ROOT/src"
+  if [[ ! -d $SDK_DIR/.git ]]; then
+    printf 'cloning MEGA SDK %s\n' "$SDK_TAG"
+    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$SDK_TAG" \
+      https://github.com/meganz/sdk.git "$SDK_DIR"
+  fi
+  local head
+  head=$(git -C "$SDK_DIR" rev-parse HEAD)
+  if [[ $head != "$SDK_COMMIT" ]]; then
+    die "MEGA SDK $SDK_TAG is at $head, not $SDK_COMMIT; the tag moved"
+  fi
+  if [[ -n "$(git -C "$SDK_DIR" status --porcelain --untracked-files=no)" ]]; then
+    die "the MEGA SDK clone at $SDK_DIR is modified; delete it and rerun"
+  fi
+}
+
+clone_vcpkg() {
+  mkdir -p "$CACHE_ROOT/src"
+  if [[ ! -d $VCPKG_DIR/.git ]]; then
+    printf 'cloning vcpkg\n'
+    # A full clone: vcpkg reads port versions at the manifest's baseline from git history.
+    git clone --quiet https://github.com/microsoft/vcpkg.git "$VCPKG_DIR"
+    git -C "$VCPKG_DIR" -c advice.detachedHead=false checkout --quiet "$VCPKG_COMMIT"
+  fi
+  local head
+  head=$(git -C "$VCPKG_DIR" rev-parse HEAD)
+  if [[ $head != "$VCPKG_COMMIT" ]]; then
+    die "vcpkg is at $head, not $VCPKG_COMMIT"
+  fi
+  if [[ -n "$(git -C "$VCPKG_DIR" status --porcelain --untracked-files=no)" ]]; then
+    die "the vcpkg clone at $VCPKG_DIR is modified; delete it and rerun"
+  fi
+}
+
+# The SDK's public definitions decide the listener vtables, so the build fails rather than
+# publish a library whose consumers would compile with a different layout.
+assert_compile_flags() {
+  local commands=$BUILD/compile_commands.json
+  if [[ ! -f $commands ]]; then
+    die "CMake wrote no compile_commands.json"
+  fi
+  grep -q -- '-DENABLE_CHAT' "$commands" || die "SDKlib was built without ENABLE_CHAT"
+  grep -q -- '-DHAVE_LIBUV' "$commands" || die "SDKlib was built without HAVE_LIBUV"
+  if grep -q -- '-DENABLE_SYNC' "$commands"; then
+    die "SDKlib was built with ENABLE_SYNC"
+  fi
+  if grep -q -- '-DUSE_IOS' "$commands"; then
+    die "SDKlib was built with USE_IOS"
+  fi
+}
+
+package_frameworks() {
+  local -a sdk_libs
+  local -a vcpkg_libs
+  sdk_libs=()
+  vcpkg_libs=()
+
+  while IFS= read -r lib; do
+    sdk_libs+=("$lib")
+  done < <(find "$BUILD" -name '*.a' -not -path "$BUILD/vcpkg_installed/*" | sort)
+  (( ${#sdk_libs[@]} )) || die "the build produced no SDK static libraries"
+  /usr/bin/libtool -static -no_warning_for_no_symbols -o "$OUT/libmegasdk.a" "${sdk_libs[@]}"
+
+  while IFS= read -r lib; do
+    vcpkg_libs+=("$lib")
+  done < <(find "$BUILD/vcpkg_installed/$TRIPLET/lib" -maxdepth 1 -name '*.a' | sort)
+  (( ${#vcpkg_libs[@]} )) || die "vcpkg installed no static libraries"
+  /usr/bin/libtool -static -no_warning_for_no_symbols -o "$OUT/libmegathirdparty.a" "${vcpkg_libs[@]}"
+
+  # megaapi.h declares MegaApi, MegaGfxProvider and MegaGfxProcessor, and includes only the
+  # C++ standard library, so it is all the next ticket's Objective-C++ layer needs.
+  cp "$SDK_DIR/include/megaapi.h" "$OUT/headers/"
+  xcodebuild -create-xcframework -library "$OUT/libmegasdk.a" -headers "$OUT/headers" \
+    -output "$OUT/libmegasdk.xcframework" >/dev/null
+  xcodebuild -create-xcframework -library "$OUT/libmegathirdparty.a" \
+    -output "$OUT/libmegathirdparty.xcframework" >/dev/null
+  # The xcframeworks hold their own copies; publish neither loose archives nor the header source.
+  rm -rf "$OUT/headers" "$OUT/libmegasdk.a" "$OUT/libmegathirdparty.a"
+}
+
+# No paths: the key does not exist until the build is published, and the temporary directory goes
+# away. Consumers find the xcframeworks through vendor/megasdk.
+write_xcconfig() {
+  cat > "$OUT/kumo-megasdk.xcconfig" <<'EOF'
+// Generated by scripts/build-mega-sdk.sh for the key directory that holds this file. Do not edit.
+//
+// These definitions match SDKlib's PUBLIC compile definitions. A mismatch changes the vtables of
+// the SDK's listener classes.
+KUMO_MEGASDK_DEFINES = -DENABLE_CHAT -DHAVE_LIBUV
+KUMO_MEGASDK_FRAMEWORKS = -framework Security -framework CoreServices -framework Cocoa -framework SystemConfiguration -framework DiskArbitration -framework CoreFoundation -framework CoreGraphics -framework ImageIO -framework QuickLookThumbnailing -framework AVFoundation -framework UniformTypeIdentifiers
+OTHER_CPLUSPLUSFLAGS = $(inherited) $(KUMO_MEGASDK_DEFINES)
+OTHER_LDFLAGS = $(inherited) $(KUMO_MEGASDK_FRAMEWORKS)
+EOF
+}
+
+run_smoke() {
+  local -a defines
+  local -a frameworks
+  defines=()
+  frameworks=()
+  read -r -a defines <<< "$(sed -n 's/^KUMO_MEGASDK_DEFINES *= *//p' "$OUT/kumo-megasdk.xcconfig")"
+  read -r -a frameworks <<< "$(sed -n 's/^KUMO_MEGASDK_FRAMEWORKS *= *//p' "$OUT/kumo-megasdk.xcconfig")"
+  (( ${#defines[@]} )) || die "kumo-megasdk.xcconfig has no defines"
+  (( ${#frameworks[@]} )) || die "kumo-megasdk.xcconfig has no frameworks"
+
+  xcrun clang++ -std=c++17 -arch arm64 -mmacosx-version-min=26.0 \
+    -I "$OUT/libmegasdk.xcframework/macos-arm64/Headers" \
+    "${defines[@]}" "$REPO_ROOT/scripts/mega-sdk-smoke.cpp" \
+    "$OUT/libmegasdk.xcframework/macos-arm64/libmegasdk.a" \
+    "$OUT/libmegathirdparty.xcframework/macos-arm64/libmegathirdparty.a" \
+    "${frameworks[@]}" -o "$STAGE/smoke"
+  ( cd "$STAGE" && ./smoke )
+}
+
+assert_package() {
+  local sdk=$OUT/libmegasdk.xcframework/macos-arm64/libmegasdk.a
+  local thirdparty=$OUT/libmegathirdparty.xcframework/macos-arm64/libmegathirdparty.a
+  local arch
+  arch=$(lipo -archs "$sdk")
+  [[ $arch == arm64 ]] || die "libmegasdk is $arch, not arm64"
+  arch=$(lipo -archs "$thirdparty")
+  [[ $arch == arm64 ]] || die "libmegathirdparty is $arch, not arm64"
+
+  nm -g "$sdk" > "$STAGE/symbols.txt"
+  # shellcheck disable=SC2016 # the $ is part of the Objective-C class symbol name
+  if grep -q 'OBJC_CLASS_\$_MEGA' "$STAGE/symbols.txt"; then
+    die "libmegasdk carries MEGA's Objective-C bindings"
+  fi
+}
+
+write_build_info() {
+  {
+    printf 'key %s\n' "$KEY"
+    printf 'sdk %s %s\n' "$SDK_TAG" "$SDK_COMMIT"
+    printf 'vcpkg %s\n' "$VCPKG_COMMIT"
+    printf 'triplet %s\n' "$TRIPLET"
+    printf 'cmake %s\n' "$(cmake --version | head -n 1)"
+    printf 'ninja %s\n' "$(ninja --version)"
+    printf 'build RelWithDebInfo arm64 macOS 26.0\n'
+    printf 'defines %s\n' "$(grep -o -- '-D[A-Za-z0-9_]*' "$BUILD/compile_commands.json" | sort -u | tr '\n' ' ')"
+  } > "$OUT/build-info.txt"
+}
+
+build_sdk() {
+  STAGE=$(mktemp -d "$CACHE_ROOT/.build-$KEY.XXXXXX")
+  BUILD=$STAGE/build
+  OUT=$STAGE/out
+  mkdir -p "$OUT/headers" "$BINARY_CACHE"
+  export VCPKG_DEFAULT_BINARY_CACHE=$BINARY_CACHE
+
+  # The arm64-osx-mega overlay triplet builds the dependencies as static libraries for macOS
+  # 11.1. It is MEGA's, stays as MEGA ships it, and links into a 26.0 SDK.
+  printf 'configuring MEGA SDK %s\n' "$SDK_TAG"
+  cmake -G Ninja -S "$SDK_DIR" -B "$BUILD" \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DVCPKG_ROOT="$VCPKG_DIR" \
+    -DENABLE_SDKLIB_EXAMPLES=OFF \
+    -DENABLE_SDKLIB_TESTS=OFF \
+    -DENABLE_SYNC=OFF \
+    -DENABLE_CHAT=ON \
+    -DUSE_LIBUV=ON \
+    -DENABLE_MEDIA_FILE_METADATA=ON \
+    -DUSE_FREEIMAGE=OFF \
+    -DENABLE_ISOLATED_GFX=OFF \
+    -DUSE_FFMPEG=OFF \
+    -DUSE_PDFIUM=OFF \
+    -DUSE_READLINE=OFF
+
+  printf 'building SDKlib\n'
+  cmake --build "$BUILD" --target SDKlib
+
+  assert_compile_flags
+  package_frameworks
+  assert_package
+  write_xcconfig
+  run_smoke
+  write_build_info
+
+  if [[ -e $KEY_DIR ]]; then
+    die "cache key $KEY_DIR appeared while building"
+  fi
+  mv "$OUT" "$KEY_DIR"
+}
+
+main() {
+  check_homebrew_tools
+
+  if [[ -f $KEY_DIR/build-info.txt ]]; then
+    link_sdk
+    printf 'MEGA SDK %s is cached; linked %s in %ss\n' "$KEY" "$LINK" "$SECONDS"
+    return 0
+  fi
+
+  mkdir -p "$CACHE_ROOT"
+  acquire_lock
+  if [[ -f $KEY_DIR/build-info.txt ]]; then
+    link_sdk
+    printf 'MEGA SDK %s is cached; linked %s after waiting for the lock\n' "$KEY" "$LINK"
+    return 0
+  fi
+
+  clone_sdk
+  clone_vcpkg
+  build_sdk
+  link_sdk
+  printf 'MEGA SDK %s built in %ss; linked %s\n' "$KEY" "$SECONDS" "$LINK"
+}
+
+main "$@"

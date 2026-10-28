@@ -5,6 +5,8 @@
 # ubuntu never installs them.
 
 [tools]
+cmake = { version = "4.4.4", os = ["macos"] }
+ninja = { version = "1.13.2", os = ["macos"] }
 gitleaks = "8.30.1"
 hk = "2.8.0"
 jactionlint = "2.3.0"
@@ -36,6 +38,10 @@ xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Debug \
 xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
   -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
 """
+
+[tasks.mega-sdk]
+description = "Build MEGA SDK v10.21.0 into the shared cache and link vendor/megasdk"
+run = "scripts/build-mega-sdk.sh"
 
 [tasks.test]
 description = "Run the logic package tests, with no MEGA SDK and no File Provider"
