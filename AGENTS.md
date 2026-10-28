@@ -6,6 +6,8 @@ Work is charted on the wayfinder map [Kumo v1 spec](https://github.com/ranokay/k
 
 Branches, commits, PRs, reviews and worktrees follow `docs/agents/workflow.md`; read it before a Git change.
 
+Tests follow `docs/testing.md`: its layers, seams, gates and the scenario IDs build tickets cite. Read it before writing or running a test.
+
 Spawn every subagent with effort `xhigh`. `.claude/settings.json` makes Claude Haiku 5.5 their default model. A T3 `delegate_task` child takes `claude-haiku-5-5` with `{"effort": "xhigh"}`.
 
 ## Assets
