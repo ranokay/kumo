@@ -82,8 +82,11 @@ public final class UnixSocketServer: @unchecked Sendable {
   private let queue = DispatchQueue(label: "dev.ranokay.kumo.socket-server")
   private let lock = NSLock()
   private let descriptor: Int32
+  private let wakeRead: Int32
+  private let wakeWrite: Int32
   private var started = false
   private var stopped = false
+  private var closed = false
 
   public init(
     path: URL,
@@ -100,15 +103,31 @@ public final class UnixSocketServer: @unchecked Sendable {
     guard descriptor >= 0 else { throw UnixSocketError.createFailed(errno) }
     self.descriptor = descriptor
 
+    var wakeDescriptors: [Int32] = [0, 0]
+    guard pipe(&wakeDescriptors) == 0 else {
+      close(descriptor)
+      throw UnixSocketError.createFailed(errno)
+    }
+    self.wakeRead = wakeDescriptors[0]
+    self.wakeWrite = wakeDescriptors[1]
+
     do {
       unlink(path.path)
       try bindSocket(descriptor, path: path.path)
       guard listen(descriptor, 8) == 0 else { throw UnixSocketError.listenFailed(errno) }
     } catch {
       close(descriptor)
+      close(wakeRead)
+      close(wakeWrite)
       unlink(path.path)
       throw error
     }
+  }
+
+  deinit {
+    lock.lock()
+    closeAllLocked()
+    lock.unlock()
   }
 
   public func start() {
@@ -122,22 +141,20 @@ public final class UnixSocketServer: @unchecked Sendable {
     queue.async { [self] in run() }
   }
 
-  /// Ends the accept loop. The loop closes the descriptor and unlinks the
+  /// Ends the accept loop. The loop closes the descriptors and unlinks the
   /// socket file on its way out.
   public func stop() {
     lock.lock()
-    guard !stopped else {
-      lock.unlock()
-      return
-    }
+    defer { lock.unlock() }
+    guard !stopped else { return }
     stopped = true
-    let wasStarted = started
-    lock.unlock()
 
-    // A server stopped before it starts has no loop to clean up.
-    if !wasStarted {
-      close(descriptor)
-      unlink(path)
+    if started {
+      // Wake the blocked poll.
+      var byte: UInt8 = 1
+      _ = write(wakeWrite, &byte, 1)
+    } else {
+      closeAllLocked()
     }
   }
 
@@ -147,18 +164,31 @@ public final class UnixSocketServer: @unchecked Sendable {
     return stopped
   }
 
+  private func closeAllLocked() {
+    guard !closed else { return }
+    closed = true
+    close(descriptor)
+    unlink(path)
+    close(wakeRead)
+    close(wakeWrite)
+  }
+
   private func run() {
-    // Poll rather than block in accept: shutdown does not wake a listening
-    // socket on macOS, so stop() needs a bounded wait to notice.
-    var pollDescriptor = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+    // Block in poll until a client connects or stop() writes the wake pipe,
+    // so an idle server costs no wakeups.
+    var descriptors = [
+      pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0),
+      pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0),
+    ]
     while true {
       if isStopped { break }
-      let ready = poll(&pollDescriptor, 1, 100)
+      let ready = poll(&descriptors, nfds_t(descriptors.count), -1)
       if ready < 0 {
         if errno == EINTR { continue }
         break
       }
-      if ready == 0 { continue }
+      if descriptors[1].revents & Int16(POLLIN) != 0 { break }
+      if descriptors[0].revents & Int16(POLLIN) == 0 { continue }
 
       let connection = accept(descriptor, nil, nil)
       if connection < 0 {
@@ -171,8 +201,10 @@ public final class UnixSocketServer: @unchecked Sendable {
       }
       handle(connection)
     }
-    close(descriptor)
-    unlink(path)
+
+    lock.lock()
+    closeAllLocked()
+    lock.unlock()
   }
 
   private func handle(_ connection: Int32) {
