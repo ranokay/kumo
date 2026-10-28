@@ -56,11 +56,12 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 | Gate | When | Runs |
 |---|---|---|
-| Pre-commit | an hk hook, check-only, on staged files filtered by glob | `swift format lint --strict`, SwiftLint, `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl` |
+| Pre-commit | an hk hook, check-only, on staged files filtered by glob | `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl`, and once Swift sources land, `swift format lint --strict` and SwiftLint |
 | Pre-push | an hk hook, when the pushed commits touch Swift sources, `project.yml`, `mise.toml` or the SDK build script | a Debug build of every target, the logic and extension tests, and `swiftlint analyze` |
 | Merge | before a build PR merges and its ticket closes | the pre-push gate, the whole SDK suite, and the live scenarios for the areas the change touches. A change to decorations or Finder actions adds the Finder visual checks. MEGA being down or out of quota fails the gate, and a skip needs a note on the PR. |
 | Release | before a build becomes the user's daily Kumo | everything: the full SDK and live suites with `large`, the Finder visual checks, and the manual checklist |
 
+- `hk.pkl` runs only the platform-independent pre-commit steps today. The Swift steps and the pre-push hook join with Kumo's first Swift sources.
 - There is no hosted macOS CI. The Personal Team certificate, the enabled Drives and the test accounts' keychain items exist only on this Mac. The Check workflow on `ubuntu-latest` runs only the platform-independent steps.
 - swift-format owns layout. SwiftLint runs with its layout rules off (`opening_brace`, `trailing_comma`, `vertical_whitespace`, `line_length` and the like). It starts from its defaults and adds `force_unwrapping`, `implicitly_unwrapped_optional`, `unhandled_throwing_task`, `unowned_variable_capture`, `weak_delegate`, `fatal_error_message` and `async_without_await`. `swiftlint analyze` runs `unused_import` and `unused_declaration` from the pre-push build's compiler log.
 - The Finder visual checks take over a Finder window on the user's screen, which is why they run only at the merge and release gates. Finder keeps old badges until a window reopens, so each check closes and reopens the window first.
@@ -228,10 +229,10 @@ Each runs once, in the build ticket for its feature, and its result goes into a 
 
 The user runs it at the release gate.
 
-| ID | Check |
-|---|---|
-| MAN-1 | Hover over a badge with the pointer. Its tooltip lists every state the item has. |
-| MAN-2 | Install the release build, then open and save one file in your own Drive. Kumo Dev has a different bundle ID and app group, so this is the only check of the release build's signing and container. |
+| ID | Check | Source |
+|---|---|---|
+| MAN-1 | Hover over a badge with the pointer. Its tooltip lists every state the item has. | [#19](https://github.com/ranokay/kumo/issues/19), [#20](https://github.com/ranokay/kumo/issues/20) |
+| MAN-2 | Install the release build, then open and save one file in your own Drive. Kumo Dev has a different bundle ID and app group, so this is the only check of the release build's signing and container. | ADR-0007 |
 
 ## Left to the build
 
