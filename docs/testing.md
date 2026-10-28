@@ -25,13 +25,13 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 1. **Kumo's MEGA protocol.** A Swift protocol for everything the app asks of MEGA: node reads, change batches, transfers, streamed reads, moves and copies, version chains, access levels, links, images, account state and the Session. It speaks in plain values. The SDK adapter implements it over Kumo's Objective-C++ layer (ADR-0019), and the fake MEGA implements it in memory. One contract suite runs against both, so the fake can't drift from MEGA.
 2. **The Account engine.** The app's per-Account core, the highest seam. Logic tests send it the same request messages the extension sends over the socket, without the transport, plus the app's own events: sign-in and Sign Out, wake, network changes, Pause and Resume, settings changes and Drive changes. They read the results through the item store reader the extension uses and through the app's status snapshot: banners, the menu bar image, Account chips, Transfers rows and Notifications entries. Under the engine sit the fake MEGA, a File Provider manager that records every signal, download request and domain change, a clock, and a fake Mac that reports the network, wake and free disk space.
-3. **The extension class.** Extension tests create it in a test process against temporary item stores and a fake app on the socket. They cover what it lists and looks up from the store, what it refuses on its own from app-group state, and what it forwards.
+3. **The extension class.** Extension tests create it in a test process against temporary item stores and a fake app on the socket. They cover what it lists and looks up from the store, what it refuses on its own from app-group state, and what it forwards. Whether the class runs in a test process outside fileproviderd is untested. The first extension ticket finds out, and if it can't, this layer's scenarios move up to Live.
 4. **Kumo Dev's debug socket.** Live tests drive Kumo Dev through its test commands and assert on state.
 
 ## The fake MEGA
 
 - It gives a new handle for each version and each move across a share boundary (ADR-0003), can turn versioning off, and can act as a second writer (ADR-0007).
-- It holds Shared folders at each Access level, links, MEGA's images, storage states, the Download limit, and Locked, Suspended and business states, so every refusal in ADR-0014 has a logic test.
+- It holds Shared folders at each Access level, links, MEGA's images, storage states, the Download limit, and Locked, Suspended and business states, so each refusal in ADR-0014 can be tested in the logic layer.
 - A fake MEGA server under the SDK was rejected because MEGA's protocol is encrypted and undocumented. Stubbing the SDK's classes was rejected because they come only from a running SDK client (ADR-0007).
 
 ## Kumo Dev
@@ -68,6 +68,8 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 ## Scenarios
 
+ADR-0010, ADR-0014 and ADR-0015 name no scenarios of their own beyond ACCOUNT-1, ACCOUNT-2 and the turned-off check under Running tests. The build tickets for Account states and turned-off Drives start the STATE and DRIVE tables.
+
 ### FEED: MEGA changes reaching Finder
 
 From [How do MEGA changes reach Finder?](https://github.com/ranokay/kumo/issues/15) and ADR-0004.
@@ -94,7 +96,7 @@ From [How does Kumo detect conflicts and create Conflicted copies?](https://gith
 | CONF-8 | `rm` of a folder holding files the Mac never saw | Logic, Live |
 | CONF-9 | A conflict inside a package | Logic, Live |
 | CONF-10 | A new file whose name MEGA already has | Logic, Live |
-| CONF-11 | Two MEGA items whose names differ only in case | Logic, Live |
+| CONF-11 | Two MEGA items whose names differ only in case or Unicode normalization | Logic, Live |
 | CONF-12 | Re-import of a stale file and of an edited one | Logic, Live |
 
 ### SHARE: Shared folders and Access levels
@@ -107,7 +109,7 @@ From [How do Shared with me access levels map to what Finder allows?](https://gi
 | SHARE-2 | The Access level changes while an edit is pending | Logic, SDK, Live |
 | SHARE-3 | A revoked Shared folder holds an unsynced edit, which goes to the Recovered folder | Logic, Live |
 | SHARE-4 | Moves across a share boundary | Logic, SDK, Live |
-| SHARE-5 | Two items in a Shared folder whose names differ only in case | Logic, Live |
+| SHARE-5 | Two items in a Shared folder whose names differ only in case or Unicode normalization | Logic, Live |
 
 ### DECO: badges and Finder actions
 
@@ -234,6 +236,6 @@ The user runs it at the release gate.
 ## Left to the build
 
 - Whether `waitForStabilization` works for a Personal Team signed app. Its header names no entitlement. If it doesn't, live tests poll with a timeout.
-- Whether the extension class runs in a test process outside fileproviderd.
+- Whether the extension class runs in a test process outside fileproviderd, which decides whether the Extension layer exists.
 - `.swiftlint.yml`, its metrics thresholds, and Kumo Dev's bundle ID.
 - Today `mise run check` runs only the platform-independent steps, and the Check workflow calls it on Linux. The first ticket with Swift sources gives the pre-push gate its own task, so the Linux workflow keeps running only what Linux can.
