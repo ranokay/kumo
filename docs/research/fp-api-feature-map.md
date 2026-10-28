@@ -48,7 +48,7 @@ The extension's principal class adopts each protocol in the table alongside `NSF
 
 **Limits and gotchas.**
 
-- Apple's documentation says only POSIX reads trigger a partial download. A file clone or a coordinated read downloads the whole file (https://developer.apple.com/documentation/fileprovider/nsfileproviderpartialcontentfetching). Whether a given video player reads with POSIX calls is untested.
+- Apple's documentation says only POSIX reads trigger a partial download. A file clone or a coordinated read downloads the whole file (https://developer.apple.com/documentation/fileprovider/nsfileproviderpartialcontentfetching). The partial content prototype found that mpv, IINA, VLC, `dd` and `cat` read with POSIX calls and QuickTime Player downloads the whole file (`fp-partial-content.md`).
 - The returned file must hold the bytes at their real offsets, on the same volume as the Drive. Use `temporaryDirectoryURL()` for that location (`NSFileProviderReplicatedExtension.h:1239-1249`). Content outside the range may be sparse.
 - The alignment value can change across reboots (`NSFileProviderReplicatedExtension.h:1234-1235`).
 - The system always names a version. With `NSFileProviderFetchContentsOptionsStrictVersioning` set, a provider that cannot serve that version must fail with `NSFileProviderErrorVersionNoLongerAvailable`. The reading app then gets `ESTALE`, and a retry asks for the new version (`NSFileProviderReplicatedExtension.h:1225-1227`, `1298-1305`, `NSFileProviderError.h:129-136`). If MEGA gives a new file version a new node handle (open question in `docs/research/mega-sdk.md`), Kumo's identifiers and versions must still tie the old Placeholder to the new content.

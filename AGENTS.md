@@ -34,6 +34,8 @@ Read the matching note before re-investigating:
 - `docs/research/mega-sdk-resume-and-accounts.md` covers how the SDK resumes from its cache, what its change markers and `catchup` promise, and running several Accounts in one process.
 - `docs/research/megaignore.md` covers `.megaignore` syntax and evaluation order, and the SDK's `FilterChain` parser.
 - `docs/research/mega-thumbnails.md` covers the thumbnails and previews MEGA keeps, which clients make them, and what fetching and attaching them costs.
+- `docs/research/fp-partial-content.md` covers which reads of a Placeholder call `fetchPartialContents`, what the system asks for and keeps on disk, what a larger range and a read-ahead do for video playback, the failure when two readers share a file, and what errors, new versions, Remove Download and Keep Downloaded do to a partly downloaded file (prototype on the branch `prototype/fp-partial-content`).
+- `docs/research/mega-gfx-processor.md` covers handing the MEGA SDK a graphics processor on macOS: why the bindings can't, what an ImageIO and QuickLook processor costs per file, which uploads get images, and the images the SDK adds on download (spike on the branch `research/mega-gfx-processor`).
 - `docs/research/mega-streaming.md` covers how `startStreaming` fetches a byte range, its speed, memory and Download limit, and the SDK's file service.
 - The MEGA SDK's source at the pin (v10.21.0) is in the main checkout only: `spikes/mega-sdk-cli/vendor/sdk-cmake` unpatched and `vendor/sdk` as the patched Swift package. It's gitignored, so worktrees lack it; `fetch-sdk.sh` and `build-cmake.sh` in `spikes/mega-sdk-cli/` recreate it.
 
