@@ -1,0 +1,132 @@
+name: Kumo
+
+options:
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "26.0"
+
+packages:
+  KumoLogic:
+    path: Logic
+
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: 2W2K6387KJ
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: Apple Development
+    PROVISIONING_PROFILE_SPECIFIER: ""
+    ENABLE_HARDENED_RUNTIME: YES
+
+targets:
+  Kumo:
+    type: application
+    platform: macOS
+    sources:
+      - App
+      - assets/brand/Kumo.xcassets
+      - assets/brand/Kumo.icon
+    dependencies:
+      - target: KumoExtension
+        embed: true
+      - package: KumoLogic
+    configFiles:
+      Debug: Config/Kumo.xcconfig
+      Release: Config/Kumo.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: Kumo
+        PRODUCT_MODULE_NAME: KumoApp
+        PRODUCT_BUNDLE_IDENTIFIER: $(KUMO_BUNDLE_ID)
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Config/Kumo.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: Kumo
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+
+  Kumo Dev:
+    type: application
+    platform: macOS
+    sources:
+      - App
+      - assets/brand/Kumo.xcassets
+      - assets/brand/Kumo.icon
+    dependencies:
+      - target: Kumo Dev Extension
+        embed: true
+      - package: KumoLogic
+    configFiles:
+      Debug: Config/Kumo Dev.xcconfig
+      Release: Config/Kumo Dev.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: Kumo
+        PRODUCT_MODULE_NAME: KumoAppDev
+        PRODUCT_BUNDLE_IDENTIFIER: $(KUMO_BUNDLE_ID)
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Config/Kumo.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: Kumo
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+
+  KumoExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Extension
+    dependencies:
+      - package: KumoLogic
+    configFiles:
+      Debug: Config/Kumo.xcconfig
+      Release: Config/Kumo.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: Kumo
+        PRODUCT_MODULE_NAME: KumoExtension
+        PRODUCT_BUNDLE_IDENTIFIER: $(KUMO_EXTENSION_BUNDLE_ID)
+        INFOPLIST_FILE: Extension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Config/Kumo.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  Kumo Dev Extension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension
+        excludes:
+          - DebugDriveHooks.swift
+      - ExtensionDebug
+    dependencies:
+      - package: KumoLogic
+    configFiles:
+      Debug: Config/Kumo Dev.xcconfig
+      Release: Config/Kumo Dev.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: Kumo
+        PRODUCT_MODULE_NAME: KumoExtensionDev
+        PRODUCT_BUNDLE_IDENTIFIER: $(KUMO_EXTENSION_BUNDLE_ID)
+        INFOPLIST_FILE: Extension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Config/Kumo.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+schemes:
+  Kumo:
+    build:
+      targets:
+        Kumo: all
+    run:
+      config: Debug
+  Kumo Dev:
+    build:
+      targets:
+        Kumo Dev: all
+    run:
+      config: Debug

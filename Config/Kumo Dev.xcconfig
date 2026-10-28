@@ -1,0 +1,7 @@
+#include "Base.xcconfig"
+
+KUMO_BUNDLE_ID = dev.ranokay.kumo.dev
+KUMO_DISPLAY_NAME = Kumo Dev
+
+// The debug Drive, the probe and the test commands never compile into Kumo.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) KUMO_DEV

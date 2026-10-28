@@ -1,5 +1,8 @@
 # Pinned tools for the gates in hk.pkl. `mise install`, then `hk install`
-# once per clone to add the pre-commit hook.
+# once per clone to add the hooks.
+#
+# Tools with `os = ["macos"]` build and test the app; the Check workflow on
+# ubuntu never installs them.
 
 [tools]
 gitleaks = "8.30.1"
@@ -8,7 +11,51 @@ jactionlint = "2.3.0"
 pkl = "0.32.2"
 shellcheck = "0.11.0"
 typos = "1.51.1"
+xcodegen = { version = "2.46.0", os = ["macos"] }
+swiftlint = { version = "0.65.1", os = ["macos"] }
 
 [tasks.check]
 description = "Run every platform-independent check over the whole tree, as CI does"
 run = "hk check --all"
+
+[tasks.generate]
+description = "Generate Kumo.xcodeproj from project.yml"
+run = "xcodegen generate"
+
+[tasks.build]
+description = "Generate the project and build every target in Debug"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p build/logs
+xcodegen generate
+: > build/logs/xcodebuild.log
+xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Debug \
+  -derivedDataPath build/DerivedData/Kumo build 2>&1 | tee -a build/logs/xcodebuild.log
+xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
+  -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild.log
+"""
+
+[tasks.test]
+description = "Run the logic package tests, with no MEGA SDK and no File Provider"
+run = "xcrun swift test --package-path Logic"
+
+[tasks.pre-push]
+description = "Debug build of every target, logic tests and swiftlint analyze"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p build/logs
+xcodegen generate
+# Clean builds write every source into the compiler log the analyzer reads.
+: > build/logs/xcodebuild.log
+xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Debug \
+  -derivedDataPath build/DerivedData/Kumo clean build 2>&1 | tee -a build/logs/xcodebuild.log
+xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
+  -derivedDataPath build/DerivedData/KumoDev clean build 2>&1 | tee -a build/logs/xcodebuild.log
+xcrun swift package --package-path Logic clean
+xcrun swift build --package-path Logic --build-tests -v 2>&1 | tee build/logs/swiftpm.log
+xcrun swift test --package-path Logic
+swiftlint analyze --compiler-log-path build/logs/xcodebuild.log --strict
+swiftlint analyze --compiler-log-path build/logs/swiftpm.log --strict
+"""
