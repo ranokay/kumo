@@ -2,9 +2,7 @@
 
 Kumo is a macOS app that puts a MEGA account in Finder through Apple's File Provider framework. Cloud files appear as dataless placeholders, download when opened, and can be kept downloaded for offline use. It is built for one user on their own Mac.
 
-Work is charted on the wayfinder map [Kumo v1 spec](https://github.com/ranokay/kumo/issues/1). Run `/wayfinder https://github.com/ranokay/kumo/issues/1` to pick up the next ticket.
-
-Branches, commits, PRs, reviews and worktrees follow `docs/agents/workflow.md`; read it before a Git change.
+Build tickets are the sub-issues of the [Kumo v1 build spec](https://github.com/ranokay/kumo/issues/50). The next ticket is the first open one, in order, with no open blocker and no assignee.
 
 Tests follow `docs/testing.md`: its layers, seams, gates and the scenario IDs build tickets cite. Read it before writing or running a test.
 
