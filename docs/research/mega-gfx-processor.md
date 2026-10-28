@@ -42,7 +42,7 @@ The options:
 | Construct `MegaApi` in Objective-C++ and call the C++ API for every call Kumo makes | None | This is what the spike does. Kumo's Swift code would call a facade in place of `MEGASdk`. |
 | Construct `MEGASdk` with a throwaway `MegaApi`, then replace its private `megaApi` | None | Writes a private property. Not tested. Inference: the bindings' listeners and `deleteMegaApi` use the same property. |
 
-I recommend the second route. It keeps ADR-0009 as written, and the facade can stay small, covering only the calls the app makes. The choice is left to [How does Kumo wire the graphics processor into uploads and downloads?](https://github.com/ranokay/kumo/issues/47). Not tested: the Swift bindings with a provider-backed `MegaApi`.
+I recommend the second route. It keeps ADR-0009 as written, and the facade can stay small, covering only the calls the app makes. [How does Kumo wire the graphics processor into uploads and downloads?](https://github.com/ranokay/kumo/issues/47) chose it, in ADR-0019. Not tested: the Swift bindings with a provider-backed `MegaApi`.
 
 ## Whether GfxProcCG can serve (question 2)
 
@@ -183,6 +183,26 @@ Cost of leaving the fill-in on: one `ufa` and one POST per missing image and one
 - `putThumbnail` and `putPreview` take the same kind of file for a `MEGABackgroundMediaUpload` (`src/megaapi_impl.cpp:9696` to `9712`, `8812` and `8837`). The bindings' `MEGABackgroundMediaUpload` only wraps them. No function in the bindings calls a processor, and `analyseMediaInfo` on the base class returns false (`src/megaapi.cpp:7468`). Not tested: a background upload end to end.
 - `createThumbnail` and `createPreview` return false without a processor (`src/megaapi_impl.cpp:11477`, `11491`). So the render-after-upload fallback in ADR-0017 needs a processor, or Kumo's own code, to make the images.
 
+## QuickLook against ImageIO on seven images
+
+Added on 2026-10-28, on macOS 27.2 and an Apple M3 Pro, for [How does Kumo wire the graphics processor into uploads and downloads?](https://github.com/ranokay/kumo/issues/47). A standalone Swift tool, not kept, rendered each file once at 1000 px in a fresh process. The ImageIO run called `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` 1000, `kCGImageSourceCreateThumbnailWithTransform` and `kCGImageSourceShouldCacheImmediately`. The QuickLook run asked `QLThumbnailGenerator` for the `.thumbnail` representation at 1000 by 1000 and scale 1. The peak is the process's `ledger_phys_footprint_peak` from `TASK_VM_INFO`, over a baseline of 1.7 to 1.8 MiB. CoreGraphics and `sips` made the samples, which are gradients, not photographs. One run per file, and a second QuickLook run where shown in brackets.
+
+| File | Pixels | Size (bytes) | ImageIO (ms) | ImageIO peak (MiB) | QuickLook (ms) | QuickLook peak (MiB) |
+|---|---|---|---|---|---|---|
+| `phone.jpg` | 4032 by 3024 | 259,414 | 26 | 11.7 | 45 (23) | 3.2 |
+| `phone.heic` | 4032 by 3024 | 92,892 | 165 | 13.1 | 157 | 3.2 |
+| `phone.png` | 4032 by 3024 | 10,735,661 | 85 | 17.2 | 98 | 3.2 |
+| `huge.png` | 16000 by 12000 | 157,051,342 | 1,213 | 38.6 | 1,250 (1,241) | 3.2 |
+| `huge.tiff` | 16000 by 12000 | 768,051,366 | 268 | 23.5 | 340 (315) | 3.3 |
+| `alpha.png`, transparent | 1200 by 800 | 33,120 | 20 | 12.3 | 25 | 3.3 |
+| `rotated.jpg`, EXIF orientation 6 | 4032 by 3024 | 192,801 | 15 | 14.1 | 26 | 3.3 |
+
+- QuickLook renders in the system's QuickLook process, so the caller's footprint stayed flat for every file. Its times matched ImageIO's.
+- ImageIO's thumbnail call didn't decode the whole PNG or TIFF. The 192-megapixel PNG peaked at 38.6 MiB, not the 732 MiB its pixels take. The 860 MiB in the RAW table comes from RAW's `always` mode alone.
+- Both applied the EXIF orientation. The rotated JPEG came back 750 by 1000.
+- QuickLook's image always has an alpha channel, opaque or not, so a processor that writes PNG only for transparent thumbnails has to check pixels, as `KumoGfx.mm` does. The transparent PNG's corner pixel came back fully transparent.
+- Not measured: QuickLook on more PDF, video and RAW files than the tables above, concurrent requests, and cancelling a request at a deadline.
+
 ## Findings that contradict ADR-0017 and another note
 
 1. ADR-0017's consequences say "Kumo makes no images for files without them, neither from a download nor from a streamed range". The same consequences say that with a processor the SDK attaches missing images on download. It does, as the download runs show. The first sentence holds only if the processor refuses the download folder, as in the skip-prefix runs. Otherwise the ADR should say that the fill-in runs.
@@ -190,6 +210,8 @@ Cost of leaving the fill-in on: one `ufa` and one POST per missing image and one
 3. `mega-thumbnails.md` says "The SDK never scales a small image up (`src/gfx.cpp:218-223`)". That holds for previews. A thumbnail is scaled up to 200 px, which I observed with a 120 by 90 JPEG (see the thumbnail check above).
 4. The SDK sets no processor timeout, and ADR-0012's 30 second progress rule can end an upload while the node still waits for its images. Inference: a processor that stalls after the bytes finish fails the call at 30 s, before the spike's 60 second deadline fires. Kumo's processor needs a deadline under 30 seconds, and the spike's 60 seconds is too long for that. This needs a decision, not a fix in the note.
 5. Not a contradiction, but relevant to ADR-0005. A same-name upload in a read/write Shared folder makes a sibling node and no Version (observed). Kumo's conflict handling shouldn't rely on the SDK's Version logic in read/write folders.
+
+ADR-0019 settles findings 1, 2 and 4. ADR-0005 and ADR-0006 record finding 5, and `mega-thumbnails.md` now states finding 3.
 
 ## Open questions and what wasn't observed
 

@@ -1,6 +1,6 @@
 # Swift on MEGA's official SDK
 
-Kumo is written in Swift 6: a File Provider extension plus a SwiftUI menu-bar app. It talks to MEGA through MEGA's official C++ SDK (`meganz/sdk`, BSD 2-Clause) via its Objective-C bindings. The File Provider framework is native to Swift and Objective-C. The SDK already implements MEGA's encryption, change feed, transfers, ranged reads and thumbnails, and MEGA maintains it.
+Kumo is written in Swift 6: a File Provider extension plus a SwiftUI menu-bar app. It talks to MEGA through MEGA's official C++ SDK (`meganz/sdk`, BSD 2-Clause), through a small Objective-C++ layer of Kumo's own over the SDK's C++ API (ADR-0019). The File Provider framework is native to Swift and Objective-C (`docs/research/fp-api-feature-map.md`). The SDK already implements MEGA's encryption, change feed, transfers, ranged reads and thumbnail fetches, and MEGA maintains it (`docs/research/mega-sdk.md`).
 
 ## Considered options
 
