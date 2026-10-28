@@ -56,7 +56,7 @@ What the package build attached at upload:
 | PDF, one A4 page | 142x142, 3.6 KB | 707x1000, 34.0 KB |
 | Text | none | none |
 
-The A4 thumbnail is 142 px because QuickLook fitted the page into 200x200 and the crop took its shorter side. The SDK never scales a small image up (`src/gfx.cpp:218-223`).
+The A4 thumbnail is 142 px because QuickLook fitted the page into 200x200 and the crop took its shorter side. The SDK never asks for a preview larger than the image (`src/gfx.cpp:218-223`), but it always asks for a 200 px thumbnail. `GfxProviderCG` gave the 120x90 JPEG a 90x90 thumbnail, as the table shows, while Kumo's spike processor scaled the same size up to 200x200 (`mega-gfx-processor.md`).
 
 ### FreeImage, in MEGAcmd and MEGAsync
 
