@@ -1,7 +1,7 @@
 # The extension reaches the app over an app-group socket
 
 Tested on 2026-10-28 on macOS 27.2 with Xcode 27.0, with Kumo Dev at commit
-`c7813a2`, signed with the Personal Team identity `Apple Development:
+`2c4dc25`, signed with the Personal Team identity `Apple Development:
 apple@ranokay.com` (team `2W2K6387KJ`), the app sandbox on both bundles and no
 provisioning profile.
 
@@ -41,28 +41,28 @@ container at `~/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev`.
 
 The log lines below come from
 `/usr/bin/log show --last 2m --info --predicate 'subsystem == "dev.ranokay.kumo.dev"'`
-at 2026-10-28 15:19:55, with the app at pid 88164 and the extension at pid
-88168. Each line about connecting, sending or receiving was written after that
+at 2026-10-28 15:25:11, with the app at pid 13755 and the extension at pid
+13759. Each line about connecting, sending or receiving was written after that
 step succeeded.
 
 ```
-15:19:55.795 I  Kumo[88164:6749f16] app pid=88164 home=/Users/ranokay/Library/Containers/dev.ranokay.kumo.dev/Data bundle=dev.ranokay.kumo.dev
-15:19:55.796 I  Kumo[88164:6749f16] app group=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=88164
-15:19:55.796 I  Kumo[88164:6749f16] app listening socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=88164
-15:19:55.961 I  Kumo[88168:6749f54] extension pid=88168 home=/Users/ranokay/Library/Containers/dev.ranokay.kumo.dev.fileprovider/Data bundle=dev.ranokay.kumo.dev.fileprovider domain=kumo-debug
-15:19:55.961 I  Kumo[88168:6749f54] extension group=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=88168
-15:19:55.965 I  Kumo[88168:6749f53] extension enumerated changes pid=88168
-15:19:55.965 I  Kumo[88168:6749f53] extension wrote /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/request.txt pid=88168
-15:19:55.965 I  Kumo[88168:6749f53] extension connected socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock id=702DBD62-05D3-4F2F-BE7C-B0294805E09E pid=88168
-15:19:55.965 I  Kumo[88168:6749f53] extension sent request id=702DBD62-05D3-4F2F-BE7C-B0294805E09E pid=88168
-15:19:55.966 I  Kumo[88164:6749f30] app received request id=702DBD62-05D3-4F2F-BE7C-B0294805E09E pid=88164
-15:19:55.966 I  Kumo[88164:6749f30] app read /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/request.txt text=pid 88168 sent request 702DBD62-05D3-4F2F-BE7C-B0294805E09E pid=88164
-15:19:55.966 I  Kumo[88164:6749f30] app wrote /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/answer.txt pid=88164
-15:19:55.966 I  Kumo[88164:6749f30] app sent progress id=702DBD62-05D3-4F2F-BE7C-B0294805E09E pid=88164
-15:19:55.966 I  Kumo[88164:6749f30] app sent answer id=702DBD62-05D3-4F2F-BE7C-B0294805E09E text=Kumo Dev answered from pid 88164 pid=88164
-15:19:55.966 I  Kumo[88168:6749f53] extension received progress id=702DBD62-05D3-4F2F-BE7C-B0294805E09E pid=88168
-15:19:55.966 I  Kumo[88168:6749f53] extension received answer id=702DBD62-05D3-4F2F-BE7C-B0294805E09E text=Kumo Dev answered from pid 88164 pid=88168
-15:19:55.966 I  Kumo[88168:6749f53] extension read /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/answer.txt text=pid 88164 answered pid=88168
+15:25:11.051 I  Kumo[13755:67576cf] app pid=13755 home=/Users/ranokay/Library/Containers/dev.ranokay.kumo.dev/Data bundle=dev.ranokay.kumo.dev
+15:25:11.052 I  Kumo[13755:67576cf] app group=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=13755
+15:25:11.052 I  Kumo[13755:67576cf] app listening socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=13755
+15:25:11.180 I  Kumo[13759:6757722] extension pid=13759 home=/Users/ranokay/Library/Containers/dev.ranokay.kumo.dev.fileprovider/Data bundle=dev.ranokay.kumo.dev.fileprovider domain=kumo-debug
+15:25:11.180 I  Kumo[13759:6757722] extension group=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=13759
+15:25:11.185 I  Kumo[13759:6757720] extension enumerated changes pid=13759
+15:25:11.185 I  Kumo[13759:6757720] extension wrote /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/request.txt pid=13759
+15:25:11.186 I  Kumo[13759:6757720] extension connected socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock id=473B7B1E-4CE3-4492-8474-474049A13C29 pid=13759
+15:25:11.186 I  Kumo[13759:6757720] extension sent request id=473B7B1E-4CE3-4492-8474-474049A13C29 pid=13759
+15:25:11.186 I  Kumo[13755:67576e7] app received request id=473B7B1E-4CE3-4492-8474-474049A13C29 pid=13755
+15:25:11.186 I  Kumo[13755:67576e7] app read /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/request.txt text=pid 13759 sent request 473B7B1E-4CE3-4492-8474-474049A13C29 pid=13755
+15:25:11.186 I  Kumo[13755:67576e7] app wrote /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/answer.txt pid=13755
+15:25:11.187 I  Kumo[13755:67576e7] app sent progress id=473B7B1E-4CE3-4492-8474-474049A13C29 pid=13755
+15:25:11.187 I  Kumo[13755:67576e7] app sent answer id=473B7B1E-4CE3-4492-8474-474049A13C29 text=Kumo Dev answered from pid 13755 pid=13755
+15:25:11.187 I  Kumo[13759:6757720] extension received progress id=473B7B1E-4CE3-4492-8474-474049A13C29 pid=13759
+15:25:11.187 I  Kumo[13759:6757720] extension received answer id=473B7B1E-4CE3-4492-8474-474049A13C29 text=Kumo Dev answered from pid 13755 pid=13759
+15:25:11.187 I  Kumo[13759:6757720] extension read /Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/ContainerCheck/answer.txt text=pid 13755 answered pid=13759
 ```
 
 The container check is separate from the socket answer. The extension wrote
@@ -70,28 +70,28 @@ The container check is separate from the socket answer. The extension wrote
 and the extension read that. The directory held exactly those two files:
 
 ```
--rw-r--r--  answer.txt    18 bytes
--rw-r--r--  request.txt   59 bytes
+59 bytes  request.txt
+18 bytes  answer.txt
 ```
 
 The item's name is the answer the extension decoded off the socket, not a file
 name. `fileproviderctl evaluate` on it:
 
 ```
-displayName = "Kumo Dev answered from pid 88164";
-filename = "Kumo Dev answered from pid 88164.txt";
+displayName = "Kumo Dev answered from pid 13755";
+filename = "Kumo Dev answered from pid 13755.txt";
 itemIdentifier = answer;
 documentSize = 32;
 typeIdentifier = "public.plain-text";
 ```
 
-The second Drive arrived enabled. `--probe-domain` at 15:20:26, app pid 91015:
+The second Drive arrived enabled. `--probe-domain` at 15:25:29, app pid 17702:
 
 ```
-15:20:26.860 I  Kumo[91015:674b45f] probe requested pid=91015
-15:20:26.886 I  Kumo[91015:674b45f] probe domain added id=kumo-debug-probe pid=91015
-15:20:26.892 I  Kumo[91015:674b45f] probe domain present id=kumo-debug-probe userEnabled=true pid=91015
-15:20:26.978 I  Kumo[91015:674b45f] probe domain removed pid=91015
+15:25:29.347 I  Kumo[17702:67589ec] probe requested pid=17702
+15:25:29.381 I  Kumo[17702:67589ec] probe domain added id=kumo-debug-probe pid=17702
+15:25:29.387 I  Kumo[17702:67589ec] probe domain present id=kumo-debug-probe userEnabled=true pid=17702
+15:25:29.452 I  Kumo[17702:67589ec] probe domain removed pid=17702
 ```
 
 Afterwards `fileproviderctl dump` lists only
@@ -112,7 +112,9 @@ in `~/Library/CloudStorage/`.
   `NSWorkspace` start is later work); with the app down the item is named
   "Kumo app unreachable.txt", and the extension retries on the next lookup
   because only an answer is cached.
-- The write side of the socket and both container receipts work from the
-  extension's own sandbox home at
-  `~/Library/Containers/dev.ranokay.kumo.dev.fileprovider/Data`, not from the
-  app's home.
+- Each process runs in its own sandbox home: the app at
+  `~/Library/Containers/dev.ranokay.kumo.dev/Data` and the extension at
+  `~/Library/Containers/dev.ranokay.kumo.dev.fileprovider/Data`. Both reach the
+  same group container at
+  `~/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev`, where the
+  socket and both receipts live.
