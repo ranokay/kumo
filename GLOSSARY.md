@@ -69,7 +69,7 @@ Bringing a Placeholder's content onto disk, either when it is opened or on reque
 _Avoid_: hydrate, materialize, fetch
 
 **Streaming**:
-Reading part of a Placeholder from MEGA as an app reads it, so only the parts read land on disk. Finder still shows the file as a Placeholder.
+Reading part of a Placeholder from MEGA as an app reads it, without downloading the whole file. Finder still shows the file as a Placeholder.
 _Avoid_: partial download, range fetch, progressive download
 
 **Upload**:

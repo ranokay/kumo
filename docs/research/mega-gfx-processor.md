@@ -121,7 +121,7 @@ RAW decoding depends heavily on the mode (three runs each, `--decoder`):
 | `ifabsent`: ImageIO takes the embedded preview | 32 to 215 | 34.2 |
 | `quicklook`: QuickLook (Kumo's default) | 53 to 98 | 13.0 to 13.2 |
 
-All three give a 1000 by 667 preview, and the thumbnail files differ in size by about 2%. Inference: QuickLook's result matches the embedded-preview result, though the spike didn't compare pixels.
+All three give a 1000 by 667 preview, and the thumbnail files differ in size by about 2%. The spike didn't compare pixels, so whether QuickLook's result equals the embedded preview is open.
 
 Uploads with and without the processor, three pairs per file. Each run used a different copy of the file, so none was a server-side copy:
 
@@ -140,7 +140,7 @@ Uploads with and without the processor, three pairs per file. Each run used a di
 
 Every run with the processor attached both images. The thumbnails read back as 200 by 200, and the previews' long sides were 1000 px or less, as the SDK asks. The bytes start moving within 2 s in every run. The finish times overlap, and the spread within one file is wider than the gap between the two modes. Inference: the processor adds 0.1 to 0.2 s of SDK-thread work, plus one `ufa` and one POST per image, before the node is created (`src/megaclient.cpp:5040`). The bytes go out in parallel, so that work shows only when it outlasts the transfer. For these files it didn't.
 
-For question 3, the processor's memory and time are small for JPEG, HEIC, PDF and video, and bounded by the 1000 px bitmap. RAW is only affordable through QuickLook or the embedded preview.
+For question 3, the processor's memory and time are small for JPEG, HEIC, PDF and video, and bounded by the 1000 px bitmap. For the one CR3 measured on this Mac, a full ImageIO decode peaked at 860 to 867 MiB, against 13 MiB through QuickLook and 34 MiB from the embedded preview, so Kumo renders RAW through QuickLook.
 
 ## Attaching images for a new Version and in Shared folders (question 4)
 
