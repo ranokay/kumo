@@ -17,7 +17,7 @@ CACHE_ROOT=$HOME/Library/Caches/dev.ranokay.kumo/megasdk
 LINK=$REPO_ROOT/vendor/megasdk
 BUILD_LOCK=$CACHE_ROOT/lock
 LINK_LOCK=$CACHE_ROOT/link.lock
-CHECKOUTS=$CACHE_ROOT/checkouts
+CLONES=$CACHE_ROOT/clones
 BINARY_CACHE=$CACHE_ROOT/vcpkg-cache
 SDK_DIR=$CACHE_ROOT/src/sdk-$SDK_COMMIT
 VCPKG_DIR=$CACHE_ROOT/src/vcpkg-$VCPKG_COMMIT
@@ -81,10 +81,17 @@ link_sdk() {
   fi
   mkdir -p "$REPO_ROOT/vendor"
   ln -sfn "$KEY_DIR" "$LINK"
-  # git lists only this clone's worktrees, so each checkout also records itself here. Pruning
-  # then keeps the keys that other clones of Kumo link.
-  mkdir -p "$CHECKOUTS"
-  printf '%s\n' "$REPO_ROOT" > "$CHECKOUTS/$(printf '%s' "$REPO_ROOT" | shasum -a 256 | cut -c1-16)"
+  # git lists the worktrees of one clone, so each clone records its git directory here, and
+  # pruning lists the worktrees of every recorded clone.
+  local git_dir
+  if git_dir=$(git_common_dir); then
+    mkdir -p "$CLONES"
+    printf '%s\n' "$git_dir" > "$CLONES/$(printf '%s' "$git_dir" | shasum -a 256 | cut -c1-16)"
+  fi
+}
+
+git_common_dir() {
+  git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null
 }
 
 # shlock is the lock on macOS that treats a dead holder's lock as stale; a mkdir lock would
@@ -134,30 +141,25 @@ remove_leftovers() {
   rm -rf "$CACHE_ROOT"/.build-* "$CACHE_ROOT"/.trash-*
 }
 
-# Deletes every key that no checkout links to, keeping the one just built. The checkouts are this
-# clone's worktrees and every checkout that recorded itself in $CHECKOUTS. A branch that needs a
-# deleted key again rebuilds it, in about 45 s when vcpkg's binary cache holds MEGA's ports. A key
-# moves aside before it goes, so a killed run never leaves one that looks complete.
-prune_keys() {
-  local worktrees line path entry linked key_dir trash
-  if ! worktrees=$(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null); then
-    printf 'kept every cache key: git cannot list the worktrees of %s\n' "$REPO_ROOT"
-    return 0
+# Prints the key each worktree of the clone whose git directory is $1 links to. Fails when a
+# worktree's link can't be read: git keeps a locked worktree whose folder is missing, such as one
+# on an unmounted volume. A missing unlocked worktree is one git prunes, so it has no link to keep.
+clone_links() {
+  local worktrees line path=
+  if ! worktrees=$(git --git-dir="$1" worktree list --porcelain 2>/dev/null); then
+    printf 'kept every cache key: git cannot list the worktrees of %s\n' "$1" >&2
+    return 1
   fi
-  linked=$KEY_DIR
-  path=
   while IFS= read -r line; do
     case $line in
       'worktree '*)
         path=${line#worktree }
-        linked+=$'\n'"$(readlink "$path/vendor/megasdk" 2>/dev/null || true)"
+        readlink "$path/vendor/megasdk" 2>/dev/null || true
         ;;
       locked*)
-        # git keeps a locked worktree whose folder is missing, such as one on an unmounted
-        # volume, and its link can't be read. A missing unlocked worktree is one git prunes.
         if [[ ! -d $path ]]; then
-          printf 'kept every cache key: the locked worktree %s is unreachable\n' "$path"
-          return 0
+          printf 'kept every cache key: the locked worktree %s is unreachable\n' "$path" >&2
+          return 1
         fi
         ;;
       *)
@@ -165,15 +167,29 @@ prune_keys() {
         ;;
     esac
   done <<< "$worktrees"
+}
 
-  for entry in "$CHECKOUTS"/*; do
+# Deletes every key that no worktree of a recorded clone links to, keeping the one just built. A
+# branch that needs a deleted key again rebuilds it, in about 45 s when vcpkg's binary cache holds
+# MEGA's ports. A key moves aside before it goes, so a killed run never leaves one that looks
+# complete.
+prune_keys() {
+  local entry git_dir links linked key_dir trash
+  # link_sdk recorded this clone only if git knows it.
+  if ! git_common_dir >/dev/null; then
+    printf 'kept every cache key: %s is not in a git clone\n' "$REPO_ROOT"
+    return 0
+  fi
+  linked=$KEY_DIR
+  for entry in "$CLONES"/*; do
     [[ -f $entry ]] || continue
-    path=$(<"$entry")
-    if [[ -d $path ]]; then
-      linked+=$'\n'"$(readlink "$path/vendor/megasdk" 2>/dev/null || true)"
-    else
+    git_dir=$(<"$entry")
+    if [[ ! -d $git_dir ]]; then
       rm -f "$entry"
+      continue
     fi
+    links=$(clone_links "$git_dir") || return 0
+    linked+=$'\n'"$links"
   done
 
   for key_dir in "$CACHE_ROOT"/???????-???????-????????????????; do
