@@ -6,12 +6,15 @@ import Foundation
 public struct AccountEngine: Sendable {
   public enum Failure: Error, Equatable, CustomStringConvertible {
     case sessionMissing(MegaHandle)
+    case userMismatch(expected: MegaHandle, found: MegaHandle)
     case rootMismatch(expected: MegaHandle, found: MegaHandle)
 
     public var description: String {
       switch self {
       case .sessionMissing(let handle):
         return "no Session for Account \(handle.hex)"
+      case .userMismatch(let expected, let found):
+        return "the Session belongs to \(found.hex), not \(expected.hex)"
       case .rootMismatch(let expected, let found):
         return "the store holds root \(expected.hex), but MEGA reports \(found.hex)"
       }
@@ -116,7 +119,10 @@ public struct AccountEngine: Sendable {
     guard let storedRoot = try reader.rootHandle() else {
       throw ItemStoreError.notInitialized(reader.url.path)
     }
-    guard storedRoot == root.handle, handle == record.userHandle else {
+    guard handle == record.userHandle else {
+      throw Failure.userMismatch(expected: record.userHandle, found: handle)
+    }
+    guard storedRoot == root.handle else {
       throw Failure.rootMismatch(expected: storedRoot, found: root.handle)
     }
 
