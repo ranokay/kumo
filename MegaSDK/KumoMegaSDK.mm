@@ -272,10 +272,16 @@ NSString *KumoUserAgent() {
 }
 
 - (void)dealloc {
-  // ~MegaApiImpl finishes every pending request's listener with API_EACCESS
-  // before it joins its thread (src/megaapi_impl.cpp:7399-7406, 21692-21701,
-  // 9958-9989), so it is safe to destroy the MegaApi with requests in flight.
-  _state.reset();
+  // ~MegaApiImpl joins the SDK thread (src/megaapi_impl.cpp:7399-7406). A
+  // request completion can release this client on that thread, where joining it
+  // would deadlock, so the MegaApi is destroyed on a global queue instead.
+  KumoMegaClientState *state = _state.release();
+  if (!state) {
+    return;
+  }
+  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    delete state;
+  });
 }
 
 - (void)signInWithEmail:(NSString *)email
