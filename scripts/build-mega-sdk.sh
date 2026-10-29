@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Builds the pinned MEGA SDK once per pin into ~/Library/Caches/dev.ranokay.kumo/megasdk/<key>/,
-# unpatched, with MEGA's CMake and vcpkg build, and links it at vendor/megasdk.
-# ADR-0009; docs/research/mega-sdk-build.md.
+# unpatched, with MEGA's CMake and vcpkg build, and links it at vendor/megasdk. After a build it
+# deletes the keys no checkout links to. ADR-0009; docs/research/mega-sdk-build.md.
 set -euo pipefail
+
+# A git hook exports GIT_DIR and the like for its own repository. Every git command here names its
+# repository, so drop them, or pruning could read another repository's worktrees.
+while IFS= read -r var; do
+  unset "$var"
+done < <(git rev-parse --local-env-vars)
 
 SDK_TAG=v10.21.0
 SDK_COMMIT=d1c0cb76cb98598d93b9fb0bb89612daeb0fb39c
@@ -15,7 +21,9 @@ SCRIPT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CACHE_ROOT=$HOME/Library/Caches/dev.ranokay.kumo/megasdk
 LINK=$REPO_ROOT/vendor/megasdk
-LOCK_FILE=$CACHE_ROOT/lock
+BUILD_LOCK=$CACHE_ROOT/lock
+LINK_LOCK=$CACHE_ROOT/link.lock
+CLONES=$CACHE_ROOT/clones
 BINARY_CACHE=$CACHE_ROOT/vcpkg-cache
 SDK_DIR=$CACHE_ROOT/src/sdk-$SDK_COMMIT
 VCPKG_DIR=$CACHE_ROOT/src/vcpkg-$VCPKG_COMMIT
@@ -24,7 +32,9 @@ KEY_DIR=$CACHE_ROOT/$KEY
 
 SECONDS=0
 STAGE=
-LOCKED=0
+BUILD_LOCKED=0
+LINK_LOCKED=0
+LINKED=0
 
 die() {
   printf 'error: %s\n' "$*" >&2
@@ -37,8 +47,11 @@ cleanup() {
   if [[ -n $STAGE && -d $STAGE ]]; then
     rm -rf "$STAGE"
   fi
-  if [[ $LOCKED == 1 ]]; then
-    rm -f "$LOCK_FILE"
+  if [[ $LINK_LOCKED == 1 ]]; then
+    rm -f "$LINK_LOCK"
+  fi
+  if [[ $BUILD_LOCKED == 1 ]]; then
+    rm -f "$BUILD_LOCK"
   fi
   exit "$status"
 }
@@ -74,22 +87,127 @@ link_sdk() {
   fi
   mkdir -p "$REPO_ROOT/vendor"
   ln -sfn "$KEY_DIR" "$LINK"
+  # git lists the worktrees of one clone, so each clone records its git directory here, and
+  # pruning lists the worktrees of every recorded clone.
+  local git_dir
+  if git_dir=$(git_common_dir); then
+    mkdir -p "$CLONES"
+    printf '%s\n' "$git_dir" > "$CLONES/$(printf '%s' "$git_dir" | shasum -a 256 | cut -c1-16)"
+  fi
+}
+
+git_common_dir() {
+  git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null
 }
 
 # shlock is the lock on macOS that treats a dead holder's lock as stale; a mkdir lock would
-# wait forever after a kill. Every shared clone and vcpkg's binary cache is written under it.
-acquire_lock() {
-  local waited
-  waited=0
-  if ! /usr/bin/shlock -f "$LOCK_FILE" -p $$; then
-    printf 'waiting for another build to release %s\n' "$LOCK_FILE"
-    until /usr/bin/shlock -f "$LOCK_FILE" -p $$; do
-      sleep 2
-      waited=$((waited + 2))
-    done
-    printf 'waited %ss for the cache lock\n' "$waited"
+# wait forever after a kill. Two locks:
+# - the build lock covers the shared clones, vcpkg's binary cache, staging folders and deleting
+#   keys, for as long as a build takes;
+# - the link lock covers linking a key and deleting keys, for a moment, so no run links a key
+#   while another deletes it.
+# A run takes the link lock while holding the build lock, never the other way round.
+wait_for_lock() {
+  local file=$1 waited=0
+  until /usr/bin/shlock -f "$file" -p $$; do
+    if (( waited == 0 )); then
+      printf 'waiting for another run to release %s\n' "$file"
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if (( waited )); then
+    printf 'waited %ss for %s\n' "$waited" "$file"
   fi
-  LOCKED=1
+}
+
+lock_links() {
+  wait_for_lock "$LINK_LOCK"
+  LINK_LOCKED=1
+}
+
+unlock_links() {
+  rm -f "$LINK_LOCK"
+  LINK_LOCKED=0
+}
+
+link_if_cached() {
+  LINKED=0
+  lock_links
+  if [[ -f $KEY_DIR/build-info.txt ]]; then
+    link_sdk
+    LINKED=1
+  fi
+  unlock_links
+}
+
+# A killed run leaves its staging folder, or a key it was deleting. Only the build lock's holder
+# writes either, so whatever is left when it starts belongs to no one.
+remove_leftovers() {
+  rm -rf "$CACHE_ROOT"/.build-* "$CACHE_ROOT"/.trash-*
+}
+
+# Prints the key each worktree of the clone whose git directory is $1 links to. Fails when a
+# worktree's link can't be read: git keeps a locked worktree whose folder is missing, such as one
+# on an unmounted volume. A missing unlocked worktree is one git prunes, so it has no link to keep.
+clone_links() {
+  local worktrees line path=
+  if ! worktrees=$(git --git-dir="$1" worktree list --porcelain 2>/dev/null); then
+    printf 'kept every cache key: git cannot list the worktrees of %s\n' "$1" >&2
+    return 1
+  fi
+  while IFS= read -r line; do
+    case $line in
+      'worktree '*)
+        path=${line#worktree }
+        readlink "$path/vendor/megasdk" 2>/dev/null || true
+        ;;
+      locked*)
+        if [[ ! -d $path ]]; then
+          printf 'kept every cache key: the locked worktree %s is unreachable\n' "$path" >&2
+          return 1
+        fi
+        ;;
+      *)
+        # HEAD, branch, bare, detached and prunable lines don't affect which keys stay.
+        ;;
+    esac
+  done <<< "$worktrees"
+}
+
+# Deletes every key that no worktree of a recorded clone links to, keeping the one just built. A
+# branch that needs a deleted key again rebuilds it, in about 45 s when vcpkg's binary cache holds
+# MEGA's ports. A key moves aside before it goes, so a killed run never leaves one that looks
+# complete.
+prune_keys() {
+  local entry git_dir links linked key_dir trash
+  # link_sdk recorded this clone only if git knows it.
+  if ! git_common_dir >/dev/null; then
+    printf 'kept every cache key: %s is not in a git clone\n' "$REPO_ROOT"
+    return 0
+  fi
+  linked=$KEY_DIR
+  for entry in "$CLONES"/*; do
+    [[ -f $entry ]] || continue
+    git_dir=$(<"$entry")
+    if [[ ! -d $git_dir ]]; then
+      rm -f "$entry"
+      continue
+    fi
+    links=$(clone_links "$git_dir") || return 0
+    linked+=$'\n'"$links"
+  done
+
+  for key_dir in "$CACHE_ROOT"/???????-???????-????????????????; do
+    [[ -d $key_dir ]] || continue
+    if grep -Fxq -- "$key_dir" <<< "$linked"; then
+      continue
+    fi
+    trash=$(mktemp -d "$CACHE_ROOT/.trash-XXXXXX")
+    mv "$key_dir" "$trash/"
+    rm -rf "$trash"
+    printf 'deleted cache key %s, which no checkout links to\n' "${key_dir##*/}"
+  done
 }
 
 clone_sdk() {
@@ -304,25 +422,30 @@ build_sdk() {
 }
 
 main() {
-  if [[ -f $KEY_DIR/build-info.txt ]]; then
-    link_sdk
+  mkdir -p "$CACHE_ROOT"
+  link_if_cached
+  if (( LINKED )); then
     printf 'MEGA SDK %s is cached; linked %s in %ss\n' "$KEY" "$LINK" "$SECONDS"
     return 0
   fi
 
-  mkdir -p "$CACHE_ROOT"
-  acquire_lock
-  if [[ -f $KEY_DIR/build-info.txt ]]; then
-    link_sdk
-    printf 'MEGA SDK %s is cached; linked %s after waiting for the lock\n' "$KEY" "$LINK"
+  wait_for_lock "$BUILD_LOCK"
+  BUILD_LOCKED=1
+  link_if_cached
+  if (( LINKED )); then
+    printf 'MEGA SDK %s is cached; linked %s after waiting for the build lock\n' "$KEY" "$LINK"
     return 0
   fi
 
   check_homebrew_tools
+  remove_leftovers
   clone_sdk
   clone_vcpkg
   build_sdk
+  lock_links
   link_sdk
+  prune_keys
+  unlock_links
   printf 'MEGA SDK %s built in %ss; linked %s\n' "$KEY" "$SECONDS" "$LINK"
 }
 
