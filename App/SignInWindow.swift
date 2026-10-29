@@ -18,7 +18,7 @@ final class SignInWindowController: NSWindowController {
     NSApp.activate(ignoringOtherApps: true)
   }
 
-  required init?(coder: NSCoder) {
+  required init?(coder _: NSCoder) {
     nil
   }
 }

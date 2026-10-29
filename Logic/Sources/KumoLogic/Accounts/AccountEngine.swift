@@ -74,7 +74,9 @@ public actor AccountEngine {
   public func signIn(
     email: String,
     password: String,
-    progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in }
+    progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in
+      // The caller does not need progress.
+    }
   ) async throws -> AccountRecord {
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
@@ -125,7 +127,9 @@ public actor AccountEngine {
   /// belongs to the change tickets (ADR-0003).
   public func resume(
     _ record: AccountRecord,
-    progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in }
+    progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in
+      // The caller does not need progress.
+    }
   ) async throws {
     guard record.domainIdentifier == domainIdentifier else {
       throw Failure.domainMismatch(

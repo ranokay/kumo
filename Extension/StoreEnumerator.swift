@@ -56,7 +56,9 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
     self.logger = logger
   }
 
-  func invalidate() {}
+  func invalidate() {
+    // The enumerator holds no resources to release.
+  }
 
   func enumerateItems(
     for observer: any NSFileProviderEnumerationObserver,

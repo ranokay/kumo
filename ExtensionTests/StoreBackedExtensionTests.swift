@@ -341,9 +341,13 @@ private final class ChangeRecorder: NSObject, NSFileProviderChangeObserver {
   var moreComing = false
   var error: (any Error)?
 
-  func didUpdate(_ updatedItems: [any NSFileProviderItem]) {}
+  func didUpdate(_ updatedItems: [any NSFileProviderItem]) {
+    // This change test only checks the anchor and errors.
+  }
 
-  func didDeleteItems(withIdentifiers deletedItemIdentifiers: [NSFileProviderItemIdentifier]) {}
+  func didDeleteItems(withIdentifiers deletedItemIdentifiers: [NSFileProviderItemIdentifier]) {
+    // This change test expects no deleted items.
+  }
 
   func finishEnumeratingChanges(
     upTo anchor: NSFileProviderSyncAnchor,

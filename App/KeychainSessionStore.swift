@@ -15,6 +15,10 @@ nonisolated struct KeychainSessionStore: SessionStore {
       kSecAttrService: service,
       kSecAttrAccount: userHandle.hex,
       kSecValueData: Data(token.utf8),
+      // The file-based login keychain ignores this, but it records the intent
+      // and keeps the item off other devices if macOS ever honours it.
+      kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+      kSecAttrSynchronizable: false,
     ]
     let status = SecItemAdd(query as CFDictionary, nil)
     guard status == errSecSuccess else {

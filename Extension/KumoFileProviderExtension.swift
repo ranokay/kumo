@@ -48,7 +48,9 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     }
   }
 
-  func invalidate() {}
+  func invalidate() {
+    // The extension keeps no enumerator state to release.
+  }
 
   func item(
     for identifier: NSFileProviderItemIdentifier,
@@ -191,7 +193,9 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
 }
 
 final class EmptyEnumerator: NSObject, NSFileProviderEnumerator {
-  func invalidate() {}
+  func invalidate() {
+    // The extension keeps no enumerator state to release.
+  }
 
   func enumerateItems(
     for observer: NSFileProviderEnumerationObserver,
