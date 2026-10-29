@@ -114,6 +114,16 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
   case nodeNotFound(MegaHandle)
   /// API_EEXIST when MEGA refuses a second folder of the same name.
   case alreadyExists(String)
+  /// MEGA's login completed but returned no Session string.
+  case missingSessionKey
+  /// A resumed Session left no user handle.
+  case missingUserHandle
+  /// MEGA's session list has no row for the client that asked.
+  case sessionRowMissing
+  /// MEGA has no email for the Account after `fetchNodes`.
+  case missingAccountEmail
+  /// A session-list row carried no user agent.
+  case missingUserAgent
   /// Every other code, kept with MEGA's text so the app can name the cause.
   case mega(code: Int, message: String)
 
@@ -125,6 +135,11 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
     case .nodesNotFetched: return "nodes not fetched"
     case .nodeNotFound(let handle): return "node \(handle) not found"
     case .alreadyExists(let name): return "already exists: \(name)"
+    case .missingSessionKey: return "MEGA returned no Session string"
+    case .missingUserHandle: return "MEGA returned no user handle"
+    case .sessionRowMissing: return "MEGA's session list has no current row"
+    case .missingAccountEmail: return "MEGA has no email for the Account"
+    case .missingUserAgent: return "the session row has no user agent"
     case .mega(let code, let message): return "MEGA error \(code): \(message)"
     }
   }

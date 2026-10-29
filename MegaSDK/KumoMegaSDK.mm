@@ -255,6 +255,11 @@ NSString *KumoUserAgent() {
   return KumoUserAgent();
 }
 
+- (NSString *)clientUserAgent {
+  const char *userAgent = _state->api->getUserAgent();
+  return userAgent ? @(userAgent) : @"";
+}
+
 - (instancetype)initWithBasePath:(NSString *)basePath {
   self = [super init];
   if (self) {
@@ -295,9 +300,19 @@ NSString *KumoUserAgent() {
       account = [[KumoMegaAccount alloc] initWithUserHandle:api->getMyUserHandleBinary()
                                                       email:email];
     }
-    if (!session || !account || account.userHandle == mega::INVALID_HANDLE || account.email.length == 0) {
-      completion(nil, nil, KumoFailure(KumoMegaClientCodeSessionNotFound,
-                                       @"MEGA did not return a Session"));
+    if (!session) {
+      completion(nil, nil, KumoFailure(KumoMegaClientCodeMissingSessionKey,
+                                       @"MEGA returned no Session string"));
+      return;
+    }
+    if (!account || account.userHandle == mega::INVALID_HANDLE || account.userHandle == 0) {
+      completion(nil, nil, KumoFailure(KumoMegaClientCodeMissingUserHandle,
+                                       @"MEGA returned no user handle for the Session"));
+      return;
+    }
+    if (account.email.length == 0) {
+      completion(nil, nil, KumoFailure(KumoMegaClientCodeMissingAccountEmail,
+                                       @"MEGA returned no email for the Account"));
       return;
     }
     completion(session, account, nil);
@@ -316,7 +331,7 @@ NSString *KumoUserAgent() {
     }
     mega::MegaHandle handle = api->getMyUserHandleBinary();
     if (handle == mega::INVALID_HANDLE || handle == 0) {
-      completion(0, KumoFailure(KumoMegaClientCodeSessionNotFound,
+      completion(0, KumoFailure(KumoMegaClientCodeMissingUserHandle,
                                 @"MEGA returned no user handle for the Session"));
       return;
     }
@@ -433,8 +448,8 @@ NSString *KumoUserAgent() {
   }
   KumoMegaAccount *account = KumoAccount(api);
   if (!account) {
-    completion(nil, KumoFailure(KumoMegaClientCodeSessionNotFound,
-                                @"The Account has no email after fetchNodes"));
+    completion(nil, KumoFailure(KumoMegaClientCodeMissingAccountEmail,
+                                @"MEGA has no email for the Account after fetchNodes"));
     return;
   }
   completion(account, nil);
@@ -499,13 +514,21 @@ NSString *KumoUserAgent() {
       return;
     }
     for (KumoMegaSession *session in sessions) {
-      if (session.current) {
-        completion(session.userAgent, nil);
+      if (!session.current) {
+        continue;
+      }
+      if (session.userAgent.length == 0) {
+        completion(nil, KumoFailure(KumoMegaClientCodeMissingUserAgent,
+                                    @"The current session row has no user agent"));
         return;
       }
+      completion(session.userAgent, nil);
+      return;
     }
-    completion(nil, KumoFailure(KumoMegaClientCodeSessionNotFound,
-                                @"The session list has no current session"));
+    completion(nil, KumoFailure(KumoMegaClientCodeSessionRowMissing,
+                                [NSString stringWithFormat:
+                                              @"The session list has %lu rows and none is current",
+                                              (unsigned long)sessions.count]));
   }];
 }
 

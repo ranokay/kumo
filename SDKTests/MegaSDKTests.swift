@@ -13,6 +13,11 @@ struct MegaSDKTests {
     let adapter = MegaSDKAdapter(cacheDirectory: try directory.makeCacheDirectory())
     do {
       _ = try await adapter.signIn(email: credentials.email, password: credentials.password)
+      // Read the session list only after the fetch that follows sign-in, as the
+      // app does. MEGA's integration test does the same (tests/integration/
+      // SdkTest_test.cpp:3435-3463); an immediate `usl` can run before the
+      // server lists the new Session.
+      try await adapter.fetchNodes { _ in }
       let userAgent = try await adapter.currentSessionUserAgent()
       let bundle = Bundle(for: KumoMegaClient.self)
       let version = try #require(

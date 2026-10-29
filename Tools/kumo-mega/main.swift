@@ -54,6 +54,8 @@ enum KumoMegaCLI {
 
   static func sessions(service: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      print("CLIENT userAgent=\(mega.clientUserAgent())")
       let sessions = try await mega.sessions()
       for session in sessions.sorted(by: { $0.creationDate < $1.creationDate }) {
         print(

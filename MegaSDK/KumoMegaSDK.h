@@ -7,12 +7,23 @@ typedef NS_ENUM(NSInteger, KumoMegaNodeKind) {
   KumoMegaNodeKindFolder = 1,
 };
 
-/// Kumo's own failure codes, in the range MEGA's API does not use.
+/// Kumo's own failure codes, in the range MEGA's API does not use. Each names
+/// one state so a caller can tell them apart; only MEGA's API_ESID means an
+/// ended Session.
 typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
   KumoMegaClientCodeNotSignedIn = -1000,
   KumoMegaClientCodeNodesNotFetched = -1001,
   KumoMegaClientCodeNodeNotFound = -1002,
-  KumoMegaClientCodeSessionNotFound = -1003,
+  /// `login` completed but `dumpSession` produced no Session string.
+  KumoMegaClientCodeMissingSessionKey = -1003,
+  /// `fastLogin` completed but the client has no user handle.
+  KumoMegaClientCodeMissingUserHandle = -1004,
+  /// The session list has no row for this client.
+  KumoMegaClientCodeSessionRowMissing = -1005,
+  /// `fetchNodes` completed but MEGA has no email for the Account.
+  KumoMegaClientCodeMissingAccountEmail = -1006,
+  /// A session-list row carried no user agent.
+  KumoMegaClientCodeMissingUserAgent = -1007,
 };
 
 /// A copied snapshot of one MEGA node. The SDK's node is released before this
@@ -61,6 +72,9 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 /// The user agent every MegaApi Kumo constructs sends: `Kumo/<version>
 /// (macOS <version>)`. MEGA appends its own platform and MegaClient suffix.
 + (NSString *)userAgent;
+
+/// The exact user agent this client sends, including MEGA's own suffix.
+- (NSString *)clientUserAgent;
 
 - (instancetype)initWithBasePath:(NSString *)basePath NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
