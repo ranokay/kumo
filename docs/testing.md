@@ -46,7 +46,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 - `mise run test` runs the logic suite against the fake MEGA, with no SDK and no File Provider.
 - `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
-- `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- sessions kumo-test-mega --close-kumo-others` lists the account's sessions and closes Kumo sessions a failed run left behind.
+- `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- sessions kumo-test-mega` lists the account's sessions, including the CLI's own.
 - Each SDK or live run works only inside `/Kumo tests/<run id>/` in the test account's Cloud Drive, and deletes that folder for good when done. Each run first deletes run folders older than a day.
 - The sample tree and the three sample Shared folders from [Create a test MEGA account for agents](https://github.com/ranokay/kumo/issues/10) are read-only fixtures. A scenario that changes or revokes access makes a fresh Shared folder from the second account, named with the run ID, so its rescue lands in its own `Recovered/<name>`.
 - One live run at a time. A live run takes a lock file outside `~/Library/CloudStorage/`, then installs Kumo Dev from its own worktree. A second session waits up to 30 minutes, printing the holder's worktree and PID, then fails.
@@ -228,7 +228,7 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-2 | A Session resumes on another client, and is refused after logout | Logic, SDK |
 | MEGA-3 | A full `fetchNodes` reports monotonic progress ending complete, then the root, a folder's children and a node by handle with name, kind, size, creation date, modification date and fingerprint | Logic, SDK |
 | MEGA-4 | The Account's user handle and email | Logic, SDK |
-| MEGA-5 | Root, children and node reads are refused before `fetchNodes` and work after it | Logic, SDK |
+| MEGA-5 | Account, root, children and node reads are refused before `fetchNodes` and work after it | Logic, SDK |
 | MEGA-6 | `createFolder` puts a folder under its parent, and permanent `remove` deletes it from the parent; the fake keeps it out of the Rubbish Bin | Logic (remove and the bin), SDK (parent) |
 | MEGA-7 | A test run deletes run folders older than a day, creates `/Kumo tests/<run id>/`, keeps a fresh run folder, and deletes its own run folder for good | Logic, SDK |
 | MEGA-8 | The current session reads `Kumo/<version> (macOS <version>)` in MEGA's session list | SDK |

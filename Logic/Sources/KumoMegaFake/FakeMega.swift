@@ -93,15 +93,6 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  func account(email: String) throws -> MegaAccount {
-    try state.withLock { state in
-      guard let account = state.accounts[email] else {
-        throw MegaError.sessionExpired
-      }
-      return Self.account(email: email, account: account)
-    }
-  }
-
   func nodes(email: String) throws -> [MegaNode] {
     try state.withLock { state in
       guard let account = state.accounts[email] else {
@@ -176,9 +167,9 @@ public final class FakeMegaServer: Sendable {
         parent: parent,
         name: name,
         kind: .folder,
-        size: Int64.max,
+        size: nil,
         creationDate: Date(),
-        modificationDate: Date(),
+        modificationDate: nil,
         fingerprint: nil
       )
       account.nodes[node.handle] = node
@@ -279,7 +270,15 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   public func account() async throws -> MegaAccount {
-    try server.account(email: try signedInEmail())
+    try state.withLock { state in
+      guard let session = state.session else {
+        throw MegaError.notSignedIn
+      }
+      guard state.fetchedNodes else {
+        throw MegaError.nodesNotFetched
+      }
+      return session.account
+    }
   }
 
   public func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {

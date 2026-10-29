@@ -10,7 +10,7 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
     case .usage:
       return """
         usage: kumo-mega list <keychain-service> <path> [--recursive]
-               kumo-mega sessions <keychain-service> [--close-kumo-others]
+               kumo-mega sessions <keychain-service>
         """
     case .missing(let component, let path):
       return "\(path) has no item named \(component)"
@@ -34,10 +34,7 @@ enum KumoMegaCLI {
         recursive: arguments.contains("--recursive")
       )
     case "sessions":
-      try await sessions(
-        service: arguments[1],
-        closeKumoOthers: arguments.contains("--close-kumo-others")
-      )
+      try await sessions(service: arguments[1])
     default:
       throw KumoMegaCLIError.usage
     }
@@ -55,21 +52,13 @@ enum KumoMegaCLI {
     }
   }
 
-  static func sessions(service: String, closeKumoOthers: Bool) async throws {
+  static func sessions(service: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
       let sessions = try await mega.sessions()
       for session in sessions.sorted(by: { $0.creationDate < $1.creationDate }) {
         print(
           "SESSION current=\(session.isCurrent) alive=\(session.isAlive) created=\(epoch(session.creationDate)) userAgent=\(session.userAgent)"
         )
-      }
-      if closeKumoOthers {
-        for session in sessions
-        where session.isAlive && !session.isCurrent && session.userAgent.hasPrefix("Kumo/") {
-          try await mega.killSession(session.handle)
-          print(
-            "CLOSED session created=\(epoch(session.creationDate)) userAgent=\(session.userAgent)")
-        }
       }
     }
   }
@@ -104,9 +93,11 @@ enum KumoMegaCLI {
     let parent = node.parent.map(hex) ?? "-"
     let kind = node.kind == .folder ? "folder" : "file"
     let fingerprint = node.fingerprint ?? "-"
+    let size = node.size.map { String($0) } ?? "-"
+    let modified = node.modificationDate.map { String(epoch($0)) } ?? "-"
     return """
-      NODE handle=\(hex(node.handle)) parent=\(parent) kind=\(kind) size=\(node.size) \
-      created=\(epoch(node.creationDate)) modified=\(epoch(node.modificationDate)) \
+      NODE handle=\(hex(node.handle)) parent=\(parent) kind=\(kind) size=\(size) \
+      created=\(epoch(node.creationDate)) modified=\(modified) \
       fingerprint=\(fingerprint) name=\(node.name)
       """
   }

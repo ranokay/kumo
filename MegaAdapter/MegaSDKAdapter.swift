@@ -17,17 +17,15 @@ private enum MegaAPIError {
 
 /// One row of MEGA's session list, for the SDK suite and the test CLI. It is
 /// not part of `MegaProtocol`: the app has no use for other Sessions yet.
-public struct MegaSDKSession: Sendable, Equatable {
-  public let handle: MegaHandle
+public nonisolated struct MegaSDKSession: Sendable, Equatable {
   public let userAgent: String
   public let creationDate: Date
   public let isCurrent: Bool
   public let isAlive: Bool
 
   public init(
-    handle: MegaHandle, userAgent: String, creationDate: Date, isCurrent: Bool, isAlive: Bool
+    userAgent: String, creationDate: Date, isCurrent: Bool, isAlive: Bool
   ) {
-    self.handle = handle
     self.userAgent = userAgent
     self.creationDate = creationDate
     self.isCurrent = isCurrent
@@ -37,7 +35,10 @@ public struct MegaSDKSession: Sendable, Equatable {
 
 /// Kumo's implementation of `MegaProtocol` over the Objective-C++ layer. One
 /// adapter is one Account's `MegaApi`, which the layer constructs itself.
-public final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
+public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
+  /// `mega::INVALID_HANDLE`, which the layer reports for a root without a parent.
+  private static let megaInvalidHandle = UInt64.max
+
   private let client: KumoMegaClient
 
   public init(cacheDirectory: URL) {
@@ -71,7 +72,7 @@ public final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
           continuation.resume(throwing: Self.resumeError(failure))
           return
         }
-        guard userHandle != 0, userHandle != UInt64.max else {
+        guard userHandle != 0, userHandle != Self.megaInvalidHandle else {
           continuation.resume(throwing: MegaError.sessionExpired)
           return
         }
@@ -242,7 +243,6 @@ public final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
         }
         let values = (sessions ?? []).map {
           MegaSDKSession(
-            handle: MegaHandle($0.handle),
             userAgent: $0.userAgent,
             creationDate: $0.creationDate,
             isCurrent: $0.current,
@@ -254,19 +254,6 @@ public final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
     }
   }
 
-  /// Closes one Session from `sessions()`. Test tooling uses it to clean up
-  /// Sessions failed runs left behind.
-  public func killSession(_ handle: MegaHandle) async throws {
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      client.killSession(withHandle: handle.rawValue) { failure in
-        if let failure {
-          continuation.resume(throwing: Self.generalError(failure))
-        } else {
-          continuation.resume()
-        }
-      }
-    }
-  }
 }
 
 extension MegaSDKAdapter {
@@ -275,14 +262,15 @@ extension MegaSDKAdapter {
   }
 
   private static func node(_ node: KumoMegaNode) -> MegaNode {
-    MegaNode(
+    let kind: MegaNodeKind = node.kind == .folder ? .folder : .file
+    return MegaNode(
       handle: MegaHandle(node.handle),
-      parent: node.parentHandle == UInt64.max ? nil : MegaHandle(node.parentHandle),
+      parent: node.parentHandle == Self.megaInvalidHandle ? nil : MegaHandle(node.parentHandle),
       name: node.name,
-      kind: node.kind == .folder ? .folder : .file,
-      size: node.size,
+      kind: kind,
+      size: kind == .folder ? nil : node.size,
       creationDate: node.creationDate,
-      modificationDate: node.modificationDate,
+      modificationDate: kind == .folder ? nil : node.modificationDate,
       fingerprint: node.fingerprint
     )
   }

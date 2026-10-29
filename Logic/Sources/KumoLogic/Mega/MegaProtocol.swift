@@ -34,9 +34,11 @@ public struct MegaNode: Sendable, Equatable {
   public let parent: MegaHandle?
   public let name: String
   public let kind: MegaNodeKind
-  public let size: Int64
+  /// nil for a folder: MEGA reports no meaningful size for one.
+  public let size: Int64?
   public let creationDate: Date
-  public let modificationDate: Date
+  /// nil for a folder: MEGA reports no meaningful modification date for one.
+  public let modificationDate: Date?
   /// MEGA's Base64 fingerprint. Folders and fresh files can have none.
   public let fingerprint: String?
 
@@ -45,9 +47,9 @@ public struct MegaNode: Sendable, Equatable {
     parent: MegaHandle?,
     name: String,
     kind: MegaNodeKind,
-    size: Int64,
+    size: Int64?,
     creationDate: Date,
-    modificationDate: Date,
+    modificationDate: Date?,
     fingerprint: String?
   ) {
     self.handle = handle
@@ -139,6 +141,9 @@ public protocol MegaProtocol: Sendable {
   func rootNode() async throws -> MegaNode
   func children(of folder: MegaHandle) async throws -> [MegaNode]
   func node(_ handle: MegaHandle) async throws -> MegaNode
+  /// The Account's user handle and email. MEGA loads the email with
+  /// `fetchNodes` (`src/megaapi_impl.cpp:7447-7457`), so before a fetch this
+  /// throws `.nodesNotFetched`; a signed-in client never reports `.notSignedIn`.
   func account() async throws -> MegaAccount
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode
   /// Deletes a node and its descendants for good. It never moves them to the Rubbish Bin.

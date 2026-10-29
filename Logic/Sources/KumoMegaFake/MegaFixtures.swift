@@ -65,28 +65,28 @@ public enum MegaFixtures {
     fileHandle: MegaHandle(0x53b2_c176_ee42),
     nodes: [
       folder(
-        handle: 0x9114_9535_2093, parent: nil, name: "Cloud Drive", size: Int64.max,
+        handle: 0x9114_9535_2093, parent: nil, name: "Cloud Drive",
         created: 1_792_074_050),
       folder(
-        handle: 0x99b4_8940_3c57, parent: 0x9114_9535_2093, name: "Documents", size: Int64.max,
+        handle: 0x99b4_8940_3c57, parent: 0x9114_9535_2093, name: "Documents",
         created: 1_792_118_607),
       folder(
-        handle: 0xd130_c030_3eb2, parent: 0x9114_9535_2093, name: "Empty Folder", size: Int64.max,
+        handle: 0xd130_c030_3eb2, parent: 0x9114_9535_2093, name: "Empty Folder",
         created: 1_792_118_607),
       folder(
         handle: 0x9898_d164_a802, parent: 0x9114_9535_2093, name: "Names With Spaces & Ünicode",
-        size: Int64.max, created: 1_792_118_607),
-      folder(
-        handle: 0x4036_0970_acb3, parent: 0x9114_9535_2093, name: "Photos", size: Int64.max,
         created: 1_792_118_607),
       folder(
-        handle: 0x999a_0c10_ae16, parent: 0x9114_9535_2093, name: "Videos", size: Int64.max,
+        handle: 0x4036_0970_acb3, parent: 0x9114_9535_2093, name: "Photos",
         created: 1_792_118_607),
       folder(
-        handle: 0x8b3c_d962_3aa7, parent: 0x99b4_8940_3c57, name: "Projects", size: -1,
+        handle: 0x999a_0c10_ae16, parent: 0x9114_9535_2093, name: "Videos",
         created: 1_792_118_607),
       folder(
-        handle: 0x9b3a_0806_3a33, parent: 0x99b4_8940_3c57, name: "Reports", size: -1,
+        handle: 0x8b3c_d962_3aa7, parent: 0x99b4_8940_3c57, name: "Projects",
+        created: 1_792_118_607),
+      folder(
+        handle: 0x9b3a_0806_3a33, parent: 0x99b4_8940_3c57, name: "Reports",
         created: 1_792_118_607),
       file(
         handle: 0x53b2_c176_ee42, parent: 0x99b4_8940_3c57, name: "budget.csv", size: 76,
@@ -109,22 +109,19 @@ public enum MegaFixtures {
     fileHandle: MegaHandle(0x49ba_4167_2e0c),
     nodes: [
       folder(
-        handle: 0x990e_0965_3a1c, parent: nil, name: "Cloud Drive", size: Int64.max,
+        handle: 0x990e_0965_3a1c, parent: nil, name: "Cloud Drive",
         created: 1_792_118_019),
       folder(
         handle: 0x93bc_0117_fe58, parent: 0x990e_0965_3a1c, name: "Shared Full access",
-        size: Int64.max,
         created: 1_792_118_701),
       folder(
         handle: 0x4092_cc15_ec89, parent: 0x990e_0965_3a1c, name: "Shared Read-only",
-        size: Int64.max,
         created: 1_792_118_695),
       folder(
         handle: 0x931a_5067_a8a9, parent: 0x990e_0965_3a1c, name: "Shared Read-write",
-        size: Int64.max,
         created: 1_792_118_697),
       folder(
-        handle: 0xc810_0565_e8c9, parent: 0x4092_cc15_ec89, name: "Nested", size: -1,
+        handle: 0xc810_0565_e8c9, parent: 0x4092_cc15_ec89, name: "Nested",
         created: 1_792_118_696),
       file(
         handle: 0x49ba_4167_2e0c, parent: 0x4092_cc15_ec89, name: "budget.csv", size: 76,
@@ -139,7 +136,6 @@ public enum MegaFixtures {
     handle: UInt64,
     parent: UInt64?,
     name: String,
-    size: Int64,
     created: TimeInterval
   ) -> MegaNode {
     MegaNode(
@@ -147,9 +143,9 @@ public enum MegaFixtures {
       parent: parent.map { MegaHandle($0) },
       name: name,
       kind: .folder,
-      size: size,
+      size: nil,
       creationDate: Date(timeIntervalSince1970: created),
-      modificationDate: Date(timeIntervalSince1970: 0),
+      modificationDate: nil,
       fingerprint: nil
     )
   }

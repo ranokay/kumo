@@ -36,7 +36,6 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 
 /// One row of MEGA's session list.
 @interface KumoMegaSession : NSObject
-@property (nonatomic, readonly) uint64_t handle;
 @property (nonatomic, copy, readonly) NSString *userAgent;
 @property (nonatomic, copy, readonly) NSDate *creationDate;
 @property (nonatomic, readonly) BOOL current;
@@ -110,11 +109,6 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 /// MEGA's session list, including this client's session.
 - (void)sessionsWithCompletion:(void (^)(NSArray<KumoMegaSession *> *_Nullable sessions,
                                          KumoMegaFailure *_Nullable failure))completion;
-
-/// Closes one Session from `sessionsWithCompletion:`. Test tooling uses it to
-/// clean up Sessions a failed run left behind.
-- (void)killSessionWithHandle:(uint64_t)handle
-                   completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
 
 - (void)logoutWithCompletion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
 @end

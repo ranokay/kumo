@@ -66,6 +66,9 @@ public enum MegaContract {
       do {
         let resumedHandle = try await second.resume(session)
         #expect(resumedHandle == context.fixture.account.userHandle)
+        await expectError(.nodesNotFetched) {
+          _ = try await second.account()
+        }
         try await second.fetchNodes { _ in }
         #expect(try await second.account() == context.fixture.account)
         _ = try await second.rootNode()
@@ -171,8 +174,12 @@ public enum MegaContract {
       await expectError(.nodesNotFetched) {
         _ = try await mega.node(context.fixture.fileHandle)
       }
+      await expectError(.nodesNotFetched) {
+        _ = try await mega.account()
+      }
       try await mega.fetchNodes { _ in }
       _ = try await mega.rootNode()
+      #expect(try await mega.account() == context.fixture.account)
     }
   }
 
