@@ -358,8 +358,11 @@ NSString *KumoUserAgent() {
       lastTotal = total;
     }
     if (progress) {
-      progress([[KumoMegaFetchProgress alloc] initWithLoaded:loaded
-                                                       total:total > 0 ? total : lastTotal]);
+      long long shownTotal = total > 0 ? total : lastTotal;
+      if (shownTotal < lastLoaded) {
+        shownTotal = lastLoaded;
+      }
+      progress([[KumoMegaFetchProgress alloc] initWithLoaded:lastLoaded total:shownTotal]);
     }
   };
   auto *listener = new KumoRequestListener(
@@ -367,7 +370,7 @@ NSString *KumoUserAgent() {
         KumoMegaFailure *failure = KumoFailureFromError(error);
         if (!failure && progress) {
           long long nodes = (long long)api->getNumNodes();
-          long long total = lastTotal > 0 ? lastTotal : MAX(lastLoaded, nodes);
+          long long total = lastTotal > 0 ? MAX(lastTotal, lastLoaded) : MAX(lastLoaded, nodes);
           if (total <= 0) {
             total = 1;
           }

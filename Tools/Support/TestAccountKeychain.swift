@@ -27,11 +27,12 @@ enum TestAccountKeychain {
   }
 
   static func read(service: String) throws -> Account {
-    let attributes = try security(["find-generic-password", "-s", service]).standardOutput
+    let keychain = loginKeychain()
+    let attributes = try security(["find-generic-password", "-s", service, keychain]).standardOutput
     guard let email = account(fromAttributes: attributes) else {
       throw Failure.missingEmail(service)
     }
-    let password = try password(service: service)
+    let password = try password(service: service, email: email, keychain: keychain)
     guard !password.isEmpty else {
       throw Failure.missingPassword(service)
     }
@@ -52,19 +53,25 @@ enum TestAccountKeychain {
   /// `security -w` hex-encodes a password with a non-printable byte, and
   /// `-g` shows that as `password: 0x…`. When `-g` shows a hex blob, decode it;
   /// otherwise `-w` prints the bytes unchanged.
-  private static func password(service: String) throws -> String {
-    let probe = try security(["find-generic-password", "-s", service, "-g"])
+  private static func password(service: String, email: String, keychain: String) throws -> String {
+    let lookup = ["find-generic-password", "-s", service, "-a", email]
+    let probe = try security(lookup + ["-g", keychain])
     if let hex = hexPassword(in: probe.standardError) ?? hexPassword(in: probe.standardOutput) {
       guard let data = data(fromHex: hex), let password = String(data: data, encoding: .utf8) else {
         throw Failure.invalidPasswordEncoding(service)
       }
       return password
     }
-    var password = try security(["find-generic-password", "-s", service, "-w"]).standardOutput
+    var password = try security(lookup + ["-w", keychain]).standardOutput
     if password.hasSuffix("\n") {
       password.removeLast()
     }
     return password
+  }
+
+  private static func loginKeychain() -> String {
+    FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Keychains/login.keychain-db").path
   }
 
   private static func hexPassword(in text: String) -> String? {

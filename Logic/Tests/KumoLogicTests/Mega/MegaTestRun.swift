@@ -44,7 +44,15 @@ public enum MegaTestRun {
     for child in children {
       guard child.kind == .folder, let date = date(fromRunID: child.name) else { continue }
       guard date < now.addingTimeInterval(-maximumAge) else { continue }
-      try await mega.remove(child.handle)
+      do {
+        try await mega.remove(child.handle)
+      } catch {
+        // Another test running in parallel may have pruned this folder first.
+        let remaining = try await mega.children(of: testsFolder.handle)
+        if remaining.contains(where: { $0.handle == child.handle }) {
+          throw error
+        }
+      }
     }
   }
 
