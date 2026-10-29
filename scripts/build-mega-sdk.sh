@@ -160,6 +160,9 @@ prune_keys() {
           return 0
         fi
         ;;
+      *)
+        # HEAD, branch, bare, detached and prunable lines don't affect which keys stay.
+        ;;
     esac
   done <<< "$worktrees"
 
