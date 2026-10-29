@@ -13,23 +13,25 @@ enum TestAccountKeychain {
     case security(String)
     case missingEmail(String)
     case missingPassword(String)
+    case invalidPasswordEncoding(String)
 
     var description: String {
       switch self {
       case .security(let message): return "security failed: \(message)"
       case .missingEmail(let service): return "keychain item \(service) has no email"
       case .missingPassword(let service): return "keychain item \(service) has no password"
+      case .invalidPasswordEncoding(let service):
+        return "keychain item \(service) has a password that is not UTF-8"
       }
     }
   }
 
   static func read(service: String) throws -> Account {
-    let attributes = try security(["find-generic-password", "-s", service])
+    let attributes = try security(["find-generic-password", "-s", service]).standardOutput
     guard let email = account(fromAttributes: attributes) else {
       throw Failure.missingEmail(service)
     }
-    let password = try security(["find-generic-password", "-s", service, "-w"])
-      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let password = try password(service: service)
     guard !password.isEmpty else {
       throw Failure.missingPassword(service)
     }
@@ -47,7 +49,57 @@ enum TestAccountKeychain {
     return String(rest[..<end])
   }
 
-  private static func security(_ arguments: [String]) throws -> String {
+  /// `security -w` hex-encodes a password with a non-printable byte, and
+  /// `-g` shows that as `password: 0x…`. When `-g` shows a hex blob, decode it;
+  /// otherwise `-w` prints the bytes unchanged.
+  private static func password(service: String) throws -> String {
+    let probe = try security(["find-generic-password", "-s", service, "-g"])
+    if let hex = hexPassword(in: probe.standardError) ?? hexPassword(in: probe.standardOutput) {
+      guard let data = data(fromHex: hex), let password = String(data: data, encoding: .utf8) else {
+        throw Failure.invalidPasswordEncoding(service)
+      }
+      return password
+    }
+    var password = try security(["find-generic-password", "-s", service, "-w"]).standardOutput
+    if password.hasSuffix("\n") {
+      password.removeLast()
+    }
+    return password
+  }
+
+  private static func hexPassword(in text: String) -> String? {
+    for line in text.split(separator: "\n") {
+      let trimmed = line.drop(while: { $0 == " " })
+      guard trimmed.hasPrefix("password: 0x") else {
+        continue
+      }
+      let hex = trimmed.dropFirst("password: 0x".count).prefix(while: { $0.isHexDigit })
+      return hex.isEmpty ? nil : String(hex)
+    }
+    return nil
+  }
+
+  private static func data(fromHex hex: String) -> Data? {
+    guard hex.count % 2 == 0 else {
+      return nil
+    }
+    var data = Data()
+    data.reserveCapacity(hex.count / 2)
+    var index = hex.startIndex
+    while index < hex.endIndex {
+      let next = hex.index(index, offsetBy: 2)
+      guard let byte = UInt8(hex[index..<next], radix: 16) else {
+        return nil
+      }
+      data.append(byte)
+      index = next
+    }
+    return data
+  }
+
+  private static func security(_ arguments: [String]) throws -> (
+    standardOutput: String, standardError: String
+  ) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
     process.arguments = arguments
@@ -59,10 +111,10 @@ enum TestAccountKeychain {
     let data = output.fileHandleForReading.readDataToEndOfFile()
     let errorData = errors.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
+    let errorText = String(data: errorData, encoding: .utf8) ?? ""
     guard process.terminationStatus == 0 else {
-      let message = String(data: errorData, encoding: .utf8) ?? ""
-      throw Failure.security(message.trimmingCharacters(in: .whitespacesAndNewlines))
+      throw Failure.security(errorText.trimmingCharacters(in: .whitespacesAndNewlines))
     }
-    return String(data: data, encoding: .utf8) ?? ""
+    return (String(data: data, encoding: .utf8) ?? "", errorText)
   }
 }

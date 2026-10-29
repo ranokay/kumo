@@ -87,15 +87,17 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  func logout(token: String) {
+  @discardableResult
+  func logout(token: String) -> Bool {
     state.withLock { state in
-      _ = state.sessions.removeValue(forKey: token)
+      state.sessions.removeValue(forKey: token) != nil
     }
   }
 
-  func nodes(email: String) throws -> [MegaNode] {
+  /// A server read of the whole tree, authorized by the Session token.
+  func nodes(token: String) throws -> [MegaNode] {
     try state.withLock { state in
-      guard let account = state.accounts[email] else {
+      guard let email = state.sessions[token], let account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
       return Array(account.nodes.values)
@@ -143,9 +145,9 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  func createFolder(named name: String, in parent: MegaHandle, email: String) throws -> MegaNode {
+  func createFolder(named name: String, in parent: MegaHandle, token: String) throws -> MegaNode {
     try state.withLock { state in
-      guard var account = state.accounts[email] else {
+      guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
       guard let parentNode = account.nodes[parent] else {
@@ -178,9 +180,9 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  func remove(_ handle: MegaHandle, email: String) throws {
+  func remove(_ handle: MegaHandle, token: String) throws {
     try state.withLock { state in
-      guard var account = state.accounts[email] else {
+      guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
       guard account.nodes[handle] != nil else {
@@ -239,8 +241,8 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   public func fetchNodes(progress: @escaping @Sendable (MegaFetchProgress) -> Void) async throws {
-    let email = try signedInEmail()
-    let nodes = try server.nodes(email: email)
+    let token = try signedInToken()
+    let nodes = try server.nodes(token: token)
     let total = max(Int64(nodes.count), 1)
     progress(MegaFetchProgress(loaded: 0, total: total))
     let step = max(Int64(1), total / 4)
@@ -282,11 +284,13 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   public func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {
-    try server.createFolder(named: name, in: parent, email: try fetchedEmail())
+    _ = try fetchedEmail()
+    return try server.createFolder(named: name, in: parent, token: try signedInToken())
   }
 
   public func remove(_ handle: MegaHandle) async throws {
-    try server.remove(handle, email: try fetchedEmail())
+    _ = try fetchedEmail()
+    try server.remove(handle, token: try signedInToken())
   }
 
   public func logout() async throws {
@@ -296,18 +300,21 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       }
       return session.token
     }
-    server.logout(token: token)
+    let wasValid = server.logout(token: token)
     state.withLock { state in
       state = ClientState()
     }
+    if !wasValid {
+      throw MegaError.sessionExpired
+    }
   }
 
-  private func signedInEmail() throws -> String {
+  private func signedInToken() throws -> String {
     try state.withLock { state in
       guard let session = state.session else {
         throw MegaError.notSignedIn
       }
-      return session.account.email
+      return session.token
     }
   }
 

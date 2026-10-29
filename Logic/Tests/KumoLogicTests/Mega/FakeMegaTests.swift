@@ -70,6 +70,38 @@ struct FakeMegaTests {
     #expect(file == fileAgain)
   }
 
+  @Test func aRevokedSessionCannotWriteOrFetch() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let server = makeServer(fixture)
+    let first = FakeMega(server: server)
+    let session = try await first.signIn(
+      email: fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    try await first.fetchNodes { _ in }
+    let root = try await first.rootNode()
+
+    let second = FakeMega(server: server)
+    _ = try await second.resume(session)
+    try await second.logout()
+
+    await #expect(throws: MegaError.sessionExpired) {
+      _ = try await first.createFolder(named: "after-revoke", in: root.handle)
+    }
+    await #expect(throws: MegaError.sessionExpired) {
+      try await first.remove(root.handle)
+    }
+    await #expect(throws: MegaError.sessionExpired) {
+      try await first.fetchNodes { _ in }
+    }
+    // The tree is local, so it still answers after the Session ends, as the SDK
+    // cache does; only server operations and the next logout fail.
+    #expect(try await first.rootNode() == root)
+    await #expect(throws: MegaError.sessionExpired) {
+      try await first.logout()
+    }
+  }
+
   private func signedIn(_ fixture: MegaFixture) async throws -> (FakeMega, FakeMegaServer) {
     let server = makeServer(fixture)
     let mega = FakeMega(server: server)
