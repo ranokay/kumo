@@ -92,21 +92,7 @@ final class AppRuntime: ObservableObject {
       logger.info(
         "app group=\(variant.containerURL.path, privacy: .public) socket=\(variant.socketURL.path, privacy: .public) pid=\(process.processIdentifier, privacy: .public)"
       )
-      let answerText = "\(displayName) answered from pid \(process.processIdentifier)"
-      #if KUMO_DEV
-        let logger = self.logger
-        let containerCheck: (@Sendable () -> Void)? = {
-          ContainerCheck(variant: variant, logger: logger).recordAnswer()
-        }
-      #else
-        let containerCheck: (@Sendable () -> Void)? = nil
-      #endif
-      answerServer = try AnswerServer(
-        variant: variant,
-        answerText: answerText,
-        logger: logger,
-        onRequest: containerCheck
-      )
+      startAnswerServer(variant: variant)
 
       let service = AccountService(variant: variant)
       self.service = service
@@ -134,6 +120,30 @@ final class AppRuntime: ObservableObject {
         await DebugDrive(logger: logger).start(arguments: process.arguments)
       }
     #endif
+  }
+
+  private func startAnswerServer(variant: Variant) {
+    let answerText = "\(displayName) answered from pid \(ProcessInfo.processInfo.processIdentifier)"
+    #if KUMO_DEV
+      let logger = self.logger
+      let containerCheck: (@Sendable () -> Void)? = {
+        ContainerCheck(variant: variant, logger: logger).recordAnswer()
+      }
+    #else
+      let containerCheck: (@Sendable () -> Void)? = nil
+    #endif
+    do {
+      answerServer = try AnswerServer(
+        variant: variant,
+        answerText: answerText,
+        logger: logger,
+        onRequest: containerCheck
+      )
+    } catch {
+      logger.error(
+        "app failed to start the answer server pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public) error=\(String(describing: error), privacy: .public)"
+      )
+    }
   }
 
   func showSignInWindow() {

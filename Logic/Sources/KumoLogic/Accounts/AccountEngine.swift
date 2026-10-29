@@ -8,6 +8,7 @@ import Foundation
 public actor AccountEngine {
   public enum Failure: Error, Equatable, CustomStringConvertible {
     case sessionMissing(MegaHandle)
+    case accountAlreadyAdded(String)
     case domainMismatch(expected: String, found: String)
     case userMismatch(expected: MegaHandle, found: MegaHandle)
     case rootMismatch(expected: MegaHandle, found: MegaHandle)
@@ -16,6 +17,8 @@ public actor AccountEngine {
       switch self {
       case .sessionMissing(let handle):
         return "no Session for Account \(handle.hex)"
+      case .accountAlreadyAdded(let email):
+        return "\(email) is already an Account"
       case .domainMismatch(let expected, let found):
         return "this engine holds \(expected), not \(found)"
       case .userMismatch(let expected, let found):
@@ -81,10 +84,14 @@ public actor AccountEngine {
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     var session: MegaSession?
+    var savedSession = false
 
     do {
       let signedIn = try await mega.signIn(email: email, password: password)
       session = signedIn
+      if try registry.load().contains(where: { $0.userHandle == signedIn.account.userHandle }) {
+        throw Failure.accountAlreadyAdded(signedIn.account.email)
+      }
       try await mega.fetchNodes(progress: progress)
       let account = try await mega.account()
       let root = try await mega.rootNode()
@@ -99,6 +106,7 @@ public actor AccountEngine {
         domainIdentifier: domainIdentifier
       )
       try sessions.save(token: signedIn.token, for: account.userHandle)
+      savedSession = true
       try registry.add(record)
       try await fileProvider.addDomain(
         identifier: domainIdentifier,
@@ -110,7 +118,7 @@ public actor AccountEngine {
       if session != nil {
         try? await mega.logout()
       }
-      if let session {
+      if savedSession, let session {
         try? sessions.delete(for: session.account.userHandle)
       }
       try? registry.remove(domainIdentifier: domainIdentifier)

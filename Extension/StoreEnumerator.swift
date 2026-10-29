@@ -84,8 +84,12 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
       logger.info(
         "extension enumerated count=\(result.items.count, privacy: .public) more=\(result.next != nil, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
       )
+    } catch is ExtensionPageError {
+      observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+      logger.error(
+        "extension page expired pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)")
     } catch {
-      observer.finishEnumeratingWithError(error)
+      observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
       logger.error(
         "extension enumeration failed error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
       )

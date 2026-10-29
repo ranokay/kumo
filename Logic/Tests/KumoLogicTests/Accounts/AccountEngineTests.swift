@@ -41,11 +41,11 @@ struct AccountEngineTests {
       email: harness.fixture.account.email,
       password: MegaFixtures.fakePassword
     )
+    let secondDirectory = try makeTemporaryDirectory("engine-second")
+    defer { try? FileManager.default.removeItem(at: secondDirectory) }
     let secondHarness = try makeHarness(
-      directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager
+      directory: secondDirectory,
+      server: harness.server
     )
     let second = try await secondHarness.engine.signIn(
       email: harness.fixture.account.email,
@@ -53,13 +53,49 @@ struct AccountEngineTests {
     )
 
     #expect(first.domainIdentifier != second.domainIdentifier)
-    #expect(harness.manager.adds.count == 2)
+    #expect(harness.manager.adds.count == 1)
+    #expect(secondHarness.manager.adds.count == 1)
     #expect(
       FileManager.default.fileExists(
         atPath: harness.engine.storeURL(for: first.domainIdentifier).path))
     #expect(
       FileManager.default.fileExists(
-        atPath: harness.engine.storeURL(for: second.domainIdentifier).path))
+        atPath: secondHarness.engine.storeURL(for: second.domainIdentifier).path))
+  }
+
+  @Test func signingInAnExistingAccountKeepsItsState() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+
+    let record = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    let token = try #require(
+      try harness.sessions.token(for: harness.fixture.account.userHandle))
+
+    let second = try makeHarness(
+      directory: harness.directory,
+      server: harness.server,
+      sessions: harness.sessions,
+      manager: harness.manager
+    )
+    await #expect(throws: AccountEngine.Failure.accountAlreadyAdded(harness.fixture.account.email))
+    {
+      _ = try await second.engine.signIn(
+        email: harness.fixture.account.email,
+        password: MegaFixtures.fakePassword
+      )
+    }
+
+    #expect(try harness.sessions.token(for: harness.fixture.account.userHandle) == token)
+    #expect(try harness.registry.load() == [record])
+    #expect(
+      FileManager.default.fileExists(
+        atPath: harness.engine.storeURL(for: record.domainIdentifier).path))
+    #expect(harness.server.sessionCount() == 1)
+    #expect(harness.manager.adds.count == 1)
+    #expect(second.factory.discardedDomainIdentifiers == second.factory.madeDomainIdentifiers)
   }
 
   @Test func aFailedFetchAddsNoDomainAndLogsOut() async throws {
