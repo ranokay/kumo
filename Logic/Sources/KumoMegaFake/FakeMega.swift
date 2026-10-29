@@ -255,7 +255,11 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       progress(MegaFetchProgress(loaded: total, total: total))
     }
     state.withLock { state in
-      state.fetchedNodes = true
+      // A concurrent sign-in may have replaced the Session; only the Session
+      // whose nodes were fetched is marked fetched.
+      if state.session?.token == token {
+        state.fetchedNodes = true
+      }
     }
   }
 
@@ -302,7 +306,10 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     }
     let wasValid = server.logout(token: token)
     state.withLock { state in
-      state = ClientState()
+      // A concurrent sign-in may have started a newer Session; keep it.
+      if state.session?.token == token {
+        state = ClientState()
+      }
     }
     if !wasValid {
       throw MegaError.sessionExpired
