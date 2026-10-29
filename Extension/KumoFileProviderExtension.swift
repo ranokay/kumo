@@ -1,22 +1,27 @@
 @preconcurrency import FileProvider
 import Foundation
 import KumoLogic
-import UniformTypeIdentifiers
 import os
 
 // fileproviderd instantiates this class through NSExtensionPrincipalClass.
 @objc(KumoFileProviderExtension)
-// swiftlint:disable:next unused_declaration
+// swiftlint:disable:next unused_declaration superfluous_disable_command
 final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   let domain: NSFileProviderDomain
 
   private let logger: Logger
   private let variant: Variant?
+  private let account: AccountDomain?
 
-  required init(domain: NSFileProviderDomain) {
+  required convenience init(domain: NSFileProviderDomain) {
+    self.init(domain: domain, variant: try? Variant.current())
+  }
+
+  init(domain: NSFileProviderDomain, variant: Variant?) {
     self.domain = domain
     self.logger = Logger(subsystem: Variant.logSubsystem(), category: "extension")
-    self.variant = try? Variant.current()
+    self.variant = variant
+    self.account = variant.flatMap { AccountDomain(domain: domain, variant: $0) }
     super.init()
 
     let pid = ProcessInfo.processInfo.processIdentifier
@@ -27,6 +32,15 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
       logger.info(
         "extension group=\(variant.containerURL.path, privacy: .public) socket=\(variant.socketURL.path, privacy: .public) pid=\(pid, privacy: .public)"
       )
+      if let account {
+        logger.info(
+          "extension store=\(account.reader.url.path, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      } else {
+        logger.info(
+          "extension has no Account store domain=\(domain.identifier.rawValue, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      }
     } else {
       logger.error("extension has no app-group container pid=\(pid, privacy: .public)")
     }
@@ -40,7 +54,7 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void
   ) -> Progress {
     if identifier == .rootContainer {
-      completionHandler(DebugDriveItem.root(displayName: domain.displayName), nil)
+      completionHandler(FileProviderItem(root: domain.displayName), nil)
       return Progress()
     }
 
@@ -55,6 +69,19 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
         completionHandler(item, nil)
       case .failure(let error):
         completionHandler(nil, error)
+      }
+      return Progress()
+    }
+
+    if let account, let itemIdentifier = ItemIdentifier(hex: identifier.rawValue) {
+      do {
+        guard let row = try account.reader.item(itemIdentifier) else {
+          completionHandler(nil, NSFileProviderError(.noSuchItem))
+          return Progress()
+        }
+        completionHandler(FileProviderItem(ItemPresentation.present(row)), nil)
+      } catch {
+        completionHandler(nil, NSFileProviderError(.serverUnreachable))
       }
       return Progress()
     }
@@ -135,37 +162,13 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     if let enumerator = DebugDriveHooks.enumerator(in: domain, variant: variant, logger: logger) {
       return enumerator
     }
+    if let account,
+      let enumerator = StoreEnumerator.make(
+        account: account, container: containerItemIdentifier, logger: logger)
+    {
+      return enumerator
+    }
     return EmptyEnumerator()
-  }
-}
-
-final class DebugDriveItem: NSObject, NSFileProviderItem {
-  var itemIdentifier: NSFileProviderItemIdentifier = .rootContainer
-  var parentItemIdentifier: NSFileProviderItemIdentifier = .rootContainer
-  var filename = ""
-  var contentType: UTType = .data
-  var documentSize: NSNumber?
-  var capabilities: NSFileProviderItemCapabilities = []
-  var contentVersion = Data("1".utf8)
-
-  var itemVersion: NSFileProviderItemVersion {
-    NSFileProviderItemVersion(
-      contentVersion: contentVersion,
-      metadataVersion: Data("1".utf8)
-    )
-  }
-
-  override init() {
-    super.init()
-  }
-
-  static func root(displayName: String) -> DebugDriveItem {
-    let item = DebugDriveItem()
-    item.filename = displayName
-    item.contentType = .folder
-    item.capabilities = [.allowsReading, .allowsContentEnumerating]
-    item.contentVersion = Data("root".utf8)
-    return item
   }
 }
 

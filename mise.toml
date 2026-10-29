@@ -62,6 +62,19 @@ xcodebuild -project Kumo.xcodeproj -scheme KumoSDKTests -configuration Debug \
   test 2>&1 | tee -a build/logs/xcodebuild-sdk-tests.log
 """
 
+[tasks.extension-tests]
+description = "Run the extension class against temporary item stores"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+xcodegen generate
+mkdir -p build/logs
+: > build/logs/xcodebuild-extension-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoExtensionTests -configuration Debug \
+  -derivedDataPath build/DerivedData/ExtensionTests -destination 'platform=macOS' \
+  test 2>&1 | tee -a build/logs/xcodebuild-extension-tests.log
+"""
+
 [tasks.cli]
 description = "Build and run the test CLI: mise run cli -- list kumo-test-mega /Documents"
 run = """
@@ -97,6 +110,10 @@ xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
 xcodebuild -project Kumo.xcodeproj -scheme KumoSDKTests -configuration Debug \
   -derivedDataPath build/DerivedData/SDKTests -destination 'platform=macOS' \
   clean build-for-testing 2>&1 | tee -a build/logs/xcodebuild-sdk-tests.log
+: > build/logs/xcodebuild-extension-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoExtensionTests -configuration Debug \
+  -derivedDataPath build/DerivedData/ExtensionTests -destination 'platform=macOS' \
+  clean test 2>&1 | tee -a build/logs/xcodebuild-extension-tests.log
 xcrun swift package --package-path Logic clean
 xcrun swift build --package-path Logic --build-tests -v 2>&1 | tee build/logs/swiftpm.log
 xcrun swift test --package-path Logic
@@ -104,5 +121,6 @@ swiftlint analyze --compiler-log-path build/logs/xcodebuild-kumo.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-kumo-dev.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-cli.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-sdk-tests.log --strict
+swiftlint analyze --compiler-log-path build/logs/xcodebuild-extension-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/swiftpm.log --strict
 """

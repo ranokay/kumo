@@ -27,7 +27,7 @@ enum KumoImages {
 }
 
 struct PanelView: View {
-  let runtime: AppRuntime
+  @ObservedObject var runtime: AppRuntime
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -37,6 +37,11 @@ struct PanelView: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
+      if runtime.accounts.isEmpty {
+        Button("Sign In…") {
+          runtime.showSignInWindow()
+        }
+      }
       Divider()
       Button("Quit \(runtime.displayName)") {
         NSApplication.shared.terminate(nil)
@@ -58,13 +63,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @MainActor
-final class AppRuntime {
-  private(set) var displayName =
+final class AppRuntime: ObservableObject {
+  let displayName =
     (Bundle.main.object(forInfoDictionaryKey: "KumoDisplayName") as? String) ?? "Kumo"
-  private(set) var status = "Starting"
+
+  @Published private(set) var status = "Starting"
+  @Published private(set) var accounts: [AccountRecord] = []
+  @Published var signInEmail = ""
+  @Published var signInPassword = ""
+  @Published private(set) var signInError: String?
+  @Published private(set) var isSigningIn = false
+  @Published private(set) var progressText: String?
 
   private let logger = Logger(subsystem: Variant.logSubsystem(), category: "app")
+  private let appNap = AppNap()
   private var answerServer: AnswerServer?
+  private var service: AccountService?
+  private var signInWindow: SignInWindowController?
 
   func start() {
     let process = ProcessInfo.processInfo
@@ -92,14 +107,25 @@ final class AppRuntime {
         logger: logger,
         onRequest: containerCheck
       )
-      status = "Answering on \(variant.socketURL.path)"
+
+      let service = AccountService(variant: variant)
+      self.service = service
+      accounts = service.accounts()
       logger.info(
-        "app listening socket=\(variant.socketURL.path, privacy: .public) pid=\(process.processIdentifier, privacy: .public)"
+        "app accounts=\(self.accounts.count, privacy: .public) pid=\(process.processIdentifier, privacy: .public)"
       )
+
+      if accounts.isEmpty {
+        status = "No Account yet"
+        showSignInWindow()
+      } else {
+        status = "Resuming \(accounts.count) Account(s)"
+        Task { await resumeAccounts() }
+      }
     } catch {
-      status = "Socket unavailable: \(error)"
+      status = "Setup failed: \(error)"
       logger.error(
-        "app failed to start the answer server pid=\(process.processIdentifier, privacy: .public) error=\(String(describing: error), privacy: .public)"
+        "app failed to set up pid=\(process.processIdentifier, privacy: .public) error=\(String(describing: error), privacy: .public)"
       )
     }
 
@@ -108,5 +134,119 @@ final class AppRuntime {
         await DebugDrive(logger: logger).start(arguments: process.arguments)
       }
     #endif
+  }
+
+  func showSignInWindow() {
+    if signInWindow == nil {
+      signInWindow = SignInWindowController(runtime: self)
+    }
+    signInWindow?.show()
+  }
+
+  func signIn() {
+    guard let service else {
+      signInError = "Kumo could not reach its app group."
+      return
+    }
+    let email = signInEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !email.isEmpty, !signInPassword.isEmpty else {
+      signInError = "Enter your MEGA email and password."
+      return
+    }
+
+    isSigningIn = true
+    signInError = nil
+    progressText = "Signing in…"
+    let password = signInPassword
+    let logger = self.logger
+    Task {
+      do {
+        let record = try await service.signIn(
+          email: email,
+          password: password,
+          progress: progressHandler()
+        )
+        self.accounts = service.accounts()
+        self.signInPassword = ""
+        self.progressText = nil
+        self.isSigningIn = false
+        self.appNap.begin()
+        self.status = "Signed in as \(record.email)"
+        self.signInWindow?.close()
+        self.signInWindow = nil
+        let storeURL = service.variant.storeURL(forDomain: record.domainIdentifier)
+        let items = (try? ItemStoreReader(url: storeURL).itemCount()) ?? -1
+        logger.info(
+          "app signed in domain=\(record.domainIdentifier, privacy: .public) items=\(items, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        )
+      } catch {
+        self.signInPassword = ""
+        self.progressText = nil
+        self.isSigningIn = false
+        self.signInError = Self.message(for: error)
+        logger.error(
+          "app sign-in failed error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        )
+      }
+    }
+  }
+
+  private func resumeAccounts() async {
+    guard let service else { return }
+    var resumed = 0
+    var failed = 0
+    for record in accounts {
+      do {
+        try await service.resume(record, progress: progressHandler())
+        resumed += 1
+        logger.info(
+          "app resumed domain=\(record.domainIdentifier, privacy: .public) handle=\(record.userHandle.hex, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        )
+      } catch {
+        failed += 1
+        logger.error(
+          "app resume failed domain=\(record.domainIdentifier, privacy: .public) error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        )
+      }
+    }
+    progressText = nil
+    if resumed > 0 {
+      appNap.begin()
+    }
+    status =
+      failed == 0
+      ? "Signed in to \(resumed) Account(s)"
+      : "\(resumed) Account(s) signed in, \(failed) could not resume"
+  }
+
+  private func progressHandler() -> @Sendable (MegaFetchProgress) -> Void {
+    { [weak self] progress in
+      Task { @MainActor in
+        guard let self else { return }
+        self.progressText =
+          progress.total > 0
+          ? "Loading \(progress.loaded) of \(progress.total)…"
+          : "Loading…"
+        if progress.isComplete {
+          self.logger.info(
+            "app fetch complete loaded=\(progress.loaded, privacy: .public) total=\(progress.total, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          )
+        }
+      }
+    }
+  }
+
+  private static func message(for error: any Error) -> String {
+    guard let mega = error as? MegaError else {
+      return String(describing: error)
+    }
+    switch mega {
+    case .invalidCredentials:
+      return "MEGA didn't accept that email and password."
+    case .sessionExpired:
+      return "MEGA ended this Session. Sign in again."
+    default:
+      return "MEGA failed: \(mega)"
+    }
   }
 }

@@ -80,6 +80,27 @@ enum DebugDriveHooks {
   }
 }
 
+final class DebugDriveItem: NSObject, NSFileProviderItem {
+  var itemIdentifier: NSFileProviderItemIdentifier = .rootContainer
+  var parentItemIdentifier: NSFileProviderItemIdentifier = .rootContainer
+  var filename = ""
+  var contentType: UTType = .data
+  var documentSize: NSNumber?
+  var capabilities: NSFileProviderItemCapabilities = []
+  var contentVersion = Data("1".utf8)
+
+  var itemVersion: NSFileProviderItemVersion {
+    NSFileProviderItemVersion(
+      contentVersion: contentVersion,
+      metadataVersion: Data("1".utf8)
+    )
+  }
+
+  override init() {
+    super.init()
+  }
+}
+
 extension DebugDriveItem {
   static func answer(_ answer: DebugDriveAnswer) -> DebugDriveItem {
     let text = answer.text ?? "Kumo app unreachable"

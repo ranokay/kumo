@@ -150,6 +150,22 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
 
+  # The extension class in a test process, against temporary item stores.
+  KumoExtensionTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Extension
+        excludes:
+          - Info.plist
+      - ExtensionTests
+    dependencies:
+      - package: KumoLogic
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ranokay.kumo.extension.tests
+        GENERATE_INFOPLIST_FILE: YES
+
   # The test CLI: signs in as its own session and lists a folder by path.
   kumo-mega:
     type: tool
@@ -224,3 +240,11 @@ schemes:
       config: Debug
       targets:
         - KumoSDKTests
+  KumoExtensionTests:
+    build:
+      targets:
+        KumoExtensionTests: test
+    test:
+      config: Debug
+      targets:
+        - KumoExtensionTests
