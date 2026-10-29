@@ -12,6 +12,7 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
   private let logger: Logger
   private let variant: Variant?
   private let account: AccountDomain?
+  private let isAccountDomain: Bool
 
   required convenience init(domain: NSFileProviderDomain) {
     self.init(domain: domain, variant: try? Variant.current())
@@ -22,6 +23,7 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     self.logger = Logger(subsystem: Variant.logSubsystem(), category: "extension")
     self.variant = variant
     self.account = variant.flatMap { AccountDomain(domain: domain, variant: $0) }
+    self.isAccountDomain = UUID(uuidString: domain.identifier.rawValue) != nil
     super.init()
 
     let pid = ProcessInfo.processInfo.processIdentifier
@@ -73,7 +75,15 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
       return Progress()
     }
 
-    if let account, let itemIdentifier = ItemIdentifier(hex: identifier.rawValue) {
+    if isAccountDomain {
+      guard let account else {
+        completionHandler(nil, NSFileProviderError(.serverUnreachable))
+        return Progress()
+      }
+      guard let itemIdentifier = ItemIdentifier(hex: identifier.rawValue) else {
+        completionHandler(nil, NSFileProviderError(.noSuchItem))
+        return Progress()
+      }
       do {
         guard let row = try account.reader.item(itemIdentifier) else {
           completionHandler(nil, NSFileProviderError(.noSuchItem))
@@ -162,11 +172,19 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     if let enumerator = DebugDriveHooks.enumerator(in: domain, variant: variant, logger: logger) {
       return enumerator
     }
-    if let account,
-      let enumerator = StoreEnumerator.make(
+    if isAccountDomain {
+      if containerItemIdentifier == .trashContainer {
+        return EmptyEnumerator()
+      }
+      guard let account else {
+        throw NSFileProviderError(.serverUnreachable)
+      }
+      if let enumerator = try StoreEnumerator.make(
         account: account, container: containerItemIdentifier, logger: logger)
-    {
-      return enumerator
+      {
+        return enumerator
+      }
+      return EmptyEnumerator()
     }
     return EmptyEnumerator()
   }

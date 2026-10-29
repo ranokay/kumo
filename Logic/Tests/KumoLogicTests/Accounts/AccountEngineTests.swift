@@ -41,7 +41,13 @@ struct AccountEngineTests {
       email: harness.fixture.account.email,
       password: MegaFixtures.fakePassword
     )
-    let second = try await harness.engine.signIn(
+    let secondHarness = try makeHarness(
+      directory: harness.directory,
+      server: harness.server,
+      sessions: harness.sessions,
+      manager: harness.manager
+    )
+    let second = try await secondHarness.engine.signIn(
       email: harness.fixture.account.email,
       password: MegaFixtures.fakePassword
     )
@@ -112,7 +118,8 @@ struct AccountEngineTests {
       server: harness.server,
       fetchError: nil,
       sessions: harness.sessions,
-      manager: harness.manager
+      manager: harness.manager,
+      domainIdentifier: record.domainIdentifier
     )
     try await resumed.engine.resume(record)
 
@@ -124,8 +131,26 @@ struct AccountEngineTests {
         url: resumed.engine.storeURL(for: record.domainIdentifier)
       ).anchor() == anchorBefore, "resume changed the store's epoch or anchor")
     #expect(resumed.factory.madeDomainIdentifiers == [record.domainIdentifier])
+    #expect(await resumed.engine.isSignedIn)
+    #expect(try await resumed.engine.rootNode().handle == harness.fixture.rootHandle)
     #expect(resumed.manager.adds.count == 1, "resume added an existing domain again")
     #expect(resumed.server.sessionCount() == 1)
+  }
+
+  @Test func oneMegaClientServesSignInAndLaterCalls() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+
+    let record = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    #expect(harness.factory.madeDomainIdentifiers == [record.domainIdentifier])
+    #expect(await harness.engine.isSignedIn)
+
+    let root = try await harness.engine.rootNode()
+    #expect(root.handle == harness.fixture.rootHandle)
+    #expect(harness.factory.madeDomainIdentifiers.count == 1, "a later call made another client")
   }
 
   @Test func resumeAddsADomainThatDisappeared() async throws {
@@ -153,7 +178,7 @@ struct AccountEngineTests {
     let record = AccountRecord(
       userHandle: harness.fixture.account.userHandle,
       email: harness.fixture.account.email,
-      domainIdentifier: UUID().uuidString
+      domainIdentifier: harness.engine.domainIdentifier
     )
 
     await #expect(throws: AccountEngine.Failure.sessionMissing(record.userHandle)) {
@@ -177,7 +202,8 @@ struct AccountEngineTests {
     server: FakeMegaServer? = nil,
     fetchError: MegaError? = nil,
     sessions: RecordingSessionStore? = nil,
-    manager: RecordingFileProviderManager? = nil
+    manager: RecordingFileProviderManager? = nil,
+    domainIdentifier: String? = nil
   ) throws -> Harness {
     let fixture = MegaFixtures.firstAccount
     let root = try directory ?? makeTemporaryDirectory("engine")
@@ -193,6 +219,7 @@ struct AccountEngineTests {
     let sessions = sessions ?? RecordingSessionStore()
     let registry = AccountRegistry(url: root.appendingPathComponent("Accounts.json"))
     let engine = AccountEngine(
+      domainIdentifier: domainIdentifier,
       megaFactory: factory,
       storeDirectory: storeDirectory,
       registry: registry,

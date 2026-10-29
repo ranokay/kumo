@@ -1,7 +1,8 @@
 import KumoLogic
 
-/// Builds the engine's ports and forwards the app's sign-in and resume events.
-/// The ordering lives in `AccountEngine`.
+/// Builds the engine's ports, keeps one engine per Account, and forwards the
+/// app's sign-in and resume events. The engine owns the ordering and the MEGA
+/// client.
 @MainActor
 final class AccountService {
   let variant: Variant
@@ -10,6 +11,7 @@ final class AccountService {
   private let sessions: KeychainSessionStore
   private let fileProvider: KumoFileProviderManager
   private let megaFactory: MegaSDKFactory
+  private var engines: [String: AccountEngine] = [:]
 
   init(variant: Variant) {
     self.variant = variant
@@ -28,18 +30,39 @@ final class AccountService {
     password: String,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void
   ) async throws -> AccountRecord {
-    try await makeEngine().signIn(email: email, password: password, progress: progress)
+    let engine = makeEngine()
+    let record = try await engine.signIn(email: email, password: password, progress: progress)
+    engines[record.domainIdentifier] = engine
+    return record
   }
 
   func resume(
     _ record: AccountRecord,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void
   ) async throws {
-    try await makeEngine().resume(record, progress: progress)
+    try await engine(for: record).resume(record, progress: progress)
   }
 
-  private func makeEngine() -> AccountEngine {
+  func hasSignedInEngine() async -> Bool {
+    for engine in engines.values {
+      guard await engine.isSignedIn else { continue }
+      return true
+    }
+    return false
+  }
+
+  private func engine(for record: AccountRecord) -> AccountEngine {
+    if let engine = engines[record.domainIdentifier] {
+      return engine
+    }
+    let engine = makeEngine(domainIdentifier: record.domainIdentifier)
+    engines[record.domainIdentifier] = engine
+    return engine
+  }
+
+  private func makeEngine(domainIdentifier: String? = nil) -> AccountEngine {
     AccountEngine(
+      domainIdentifier: domainIdentifier,
       megaFactory: megaFactory,
       storeDirectory: variant.itemStoreURL,
       registry: registry,

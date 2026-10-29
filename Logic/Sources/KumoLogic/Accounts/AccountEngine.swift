@@ -2,10 +2,13 @@ import Foundation
 
 /// The per-Account core. It owns the sign-in and resume order, mints the domain
 /// identifier, writes the item store and calls the File Provider manager
-/// through its ports. The app only builds the ports and forwards events.
-public struct AccountEngine: Sendable {
+/// through its ports. It keeps the MEGA client it signed in or resumed with, so
+/// later work for the Account reuses that client. The app builds one engine per
+/// Account and forwards events.
+public actor AccountEngine {
   public enum Failure: Error, Equatable, CustomStringConvertible {
     case sessionMissing(MegaHandle)
+    case domainMismatch(expected: String, found: String)
     case userMismatch(expected: MegaHandle, found: MegaHandle)
     case rootMismatch(expected: MegaHandle, found: MegaHandle)
 
@@ -13,6 +16,8 @@ public struct AccountEngine: Sendable {
       switch self {
       case .sessionMissing(let handle):
         return "no Session for Account \(handle.hex)"
+      case .domainMismatch(let expected, let found):
+        return "this engine holds \(expected), not \(found)"
       case .userMismatch(let expected, let found):
         return "the Session belongs to \(found.hex), not \(expected.hex)"
       case .rootMismatch(let expected, let found):
@@ -21,19 +26,26 @@ public struct AccountEngine: Sendable {
     }
   }
 
-  public let megaFactory: any MegaFactory
-  public let storeDirectory: URL
-  public let registry: AccountRegistry
-  public let sessions: any SessionStore
-  public let fileProvider: any FileProviderManaging
+  public nonisolated let domainIdentifier: String
+  private let megaFactory: any MegaFactory
+  private let storeDirectory: URL
+  private let registry: AccountRegistry
+  private let sessions: any SessionStore
+  private let fileProvider: any FileProviderManaging
+  private var mega: (any MegaProtocol)?
+  private var record: AccountRecord?
 
+  /// A new sign-in mints its domain identifier here, at the start of the
+  /// Account's life. A resume passes the identifier from its Account record.
   public init(
+    domainIdentifier: String? = nil,
     megaFactory: any MegaFactory,
     storeDirectory: URL,
     registry: AccountRegistry,
     sessions: any SessionStore,
     fileProvider: any FileProviderManaging
   ) {
+    self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
     self.megaFactory = megaFactory
     self.storeDirectory = storeDirectory
     self.registry = registry
@@ -41,9 +53,18 @@ public struct AccountEngine: Sendable {
     self.fileProvider = fileProvider
   }
 
+  /// True once this engine holds the client it signed in or resumed with.
+  public var isSignedIn: Bool {
+    mega != nil && record != nil
+  }
+
+  public var accountRecord: AccountRecord? {
+    record
+  }
+
   /// The store is named after the domain identifier, so an Account removed and
   /// added again gets a fresh store (ADR-0010).
-  public func storeURL(for domainIdentifier: String) -> URL {
+  public nonisolated func storeURL(for domainIdentifier: String) -> URL {
     storeDirectory.appendingPathComponent("\(domainIdentifier).sqlite")
   }
 
@@ -55,8 +76,8 @@ public struct AccountEngine: Sendable {
     password: String,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in }
   ) async throws -> AccountRecord {
-    let domainIdentifier = UUID().uuidString.lowercased()
-    let mega = megaFactory.makeMega(for: domainIdentifier)
+    let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
+    self.mega = mega
     var session: MegaSession?
 
     do {
@@ -81,6 +102,7 @@ public struct AccountEngine: Sendable {
         identifier: domainIdentifier,
         displayName: account.email
       )
+      self.record = record
       return record
     } catch {
       if session != nil {
@@ -92,6 +114,8 @@ public struct AccountEngine: Sendable {
       try? registry.remove(domainIdentifier: domainIdentifier)
       discardStore(for: domainIdentifier)
       megaFactory.discardMega(for: domainIdentifier)
+      self.mega = nil
+      self.record = nil
       throw error
     }
   }
@@ -103,10 +127,15 @@ public struct AccountEngine: Sendable {
     _ record: AccountRecord,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in }
   ) async throws {
+    guard record.domainIdentifier == domainIdentifier else {
+      throw Failure.domainMismatch(
+        expected: domainIdentifier, found: record.domainIdentifier)
+    }
     guard let token = try sessions.token(for: record.userHandle) else {
       throw Failure.sessionMissing(record.userHandle)
     }
-    let mega = megaFactory.makeMega(for: record.domainIdentifier)
+    let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
+    self.mega = mega
     let session = MegaSession(
       token: token,
       account: MegaAccount(userHandle: record.userHandle, email: record.email)
@@ -133,6 +162,16 @@ public struct AccountEngine: Sendable {
         displayName: record.email
       )
     }
+    self.record = record
+  }
+
+  /// The Account's current root. Later tickets use the same held client for
+  /// downloads, changes and uploads.
+  public func rootNode() async throws -> MegaNode {
+    guard let mega, record != nil else {
+      throw MegaError.notSignedIn
+    }
+    return try await mega.rootNode()
   }
 
   private func cloudDriveNodes(

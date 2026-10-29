@@ -78,6 +78,56 @@ struct StoreBackedExtensionTests {
     #expect(listed.pages == fixture.rootNames.count)
   }
 
+  @Test func aMissingFolderRowIsRefused() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+
+    let missing = NSFileProviderItemIdentifier(ItemIdentifier(rawValue: 0xFFFF).hex)
+    do {
+      _ = try fixture.enumerator(for: missing)
+      Issue.record("a missing folder was listed instead of refused")
+    } catch {
+      let providerError = try #require(error as? NSFileProviderError)
+      #expect(providerError.code == .noSuchItem)
+    }
+  }
+
+  @Test func anUnreadableStoreIsRetryable() throws {
+    let directory = try makeExtensionTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let variant = Variant(
+      appBundleID: "dev.ranokay.kumo.dev",
+      appGroup: "2W2K6387KJ.group.dev.ranokay.kumo.dev",
+      containerURL: directory
+    )
+    let domainIdentifier = UUID().uuidString
+    try FileManager.default.createDirectory(
+      at: variant.itemStoreURL, withIntermediateDirectories: true)
+    try Data("not a SQLite database".utf8)
+      .write(to: variant.storeURL(forDomain: domainIdentifier))
+    let domain = NSFileProviderDomain(
+      identifier: NSFileProviderDomainIdentifier(domainIdentifier),
+      displayName: "kumo@example.com"
+    )
+    let provider = KumoFileProviderExtension(domain: domain, variant: variant)
+
+    do {
+      _ = try provider.enumerator(for: .rootContainer, request: NSFileProviderRequest())
+      Issue.record("an unreadable store was listed instead of failing")
+    } catch {
+      let providerError = try #require(error as? NSFileProviderError)
+      #expect(providerError.code == .serverUnreachable)
+    }
+  }
+
+  @Test func theUnservedTrashStaysEmpty() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+
+    let enumerator = try fixture.enumerator(for: .trashContainer)
+    #expect(enumerator is EmptyEnumerator)
+  }
+
   @Test func changesFromTheCurrentEpochFinishWithoutChanges() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }

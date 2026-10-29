@@ -20,17 +20,34 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
     account: AccountDomain,
     container: NSFileProviderItemIdentifier,
     logger: Logger
-  ) -> StoreEnumerator? {
-    if container == .workingSet {
-      return StoreEnumerator(account: account, content: .workingSet, logger: logger)
+  ) throws -> StoreEnumerator? {
+    // Kumo does not serve the Trash yet; an empty listing is intentional there.
+    if container == .trashContainer {
+      return nil
     }
-    if container == .rootContainer {
-      return StoreEnumerator(account: account, content: .folder(nil), logger: logger)
+    if container == .workingSet || container == .rootContainer {
+      do {
+        _ = try account.reader.anchor()
+      } catch {
+        throw NSFileProviderError(.serverUnreachable)
+      }
+      let content: Content = container == .workingSet ? .workingSet : .folder(nil)
+      return StoreEnumerator(account: account, content: content, logger: logger)
     }
-    guard let identifier = ItemIdentifier(hex: container.rawValue) else { return nil }
-    guard let row = try? account.reader.item(identifier) else { return nil }
-    let content: Content = row.kind == .folder ? .folder(identifier) : .empty
-    return StoreEnumerator(account: account, content: content, logger: logger)
+    guard let identifier = ItemIdentifier(hex: container.rawValue) else {
+      throw NSFileProviderError(.noSuchItem)
+    }
+    do {
+      guard let row = try account.reader.item(identifier) else {
+        throw NSFileProviderError(.noSuchItem)
+      }
+      let content: Content = row.kind == .folder ? .folder(identifier) : .empty
+      return StoreEnumerator(account: account, content: content, logger: logger)
+    } catch let error as NSFileProviderError {
+      throw error
+    } catch {
+      throw NSFileProviderError(.serverUnreachable)
+    }
   }
 
   private init(account: AccountDomain, content: Content, logger: Logger) {

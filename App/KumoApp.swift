@@ -170,7 +170,9 @@ final class AppRuntime: ObservableObject {
         self.signInPassword = ""
         self.progressText = nil
         self.isSigningIn = false
-        self.appNap.begin()
+        if await service.hasSignedInEngine() {
+          self.appNap.begin()
+        }
         self.status = "Signed in as \(record.email)"
         self.signInWindow?.close()
         self.signInWindow = nil
@@ -210,7 +212,7 @@ final class AppRuntime: ObservableObject {
       }
     }
     progressText = nil
-    if resumed > 0 {
+    if await service.hasSignedInEngine() {
       appNap.begin()
     }
     status =

@@ -43,20 +43,23 @@ public enum ItemPresentation {
   /// deterministic hash, so it is identical in the app, the extension and every
   /// launch; Swift's `Hasher` is seeded per process and cannot be used here.
   public static func present(_ item: StoredItem) -> FinderItemValue {
-    FinderItemValue(
+    // MEGA reports no modification date for a folder; Finder shows a date for
+    // every item, so a folder uses its creation date.
+    let modified = item.modificationDate ?? item.creationDate
+    return FinderItemValue(
       identifier: item.identifier.hex,
       parentIdentifier: item.parent?.hex,
       filename: item.name,
       kind: item.kind,
       documentSize: item.kind == .file ? item.size : nil,
       creationDate: item.creationDate,
-      contentModificationDate: item.modificationDate,
+      contentModificationDate: modified,
       contentVersion: Data(item.handle.hex.utf8),
       metadataVersion: metadataVersion(
         name: item.name,
         parent: item.parent?.hex,
         creationDate: item.creationDate,
-        modificationDate: item.modificationDate
+        modificationDate: modified
       )
     )
   }
@@ -69,13 +72,13 @@ public enum ItemPresentation {
       kind: .folder,
       documentSize: nil,
       creationDate: .distantPast,
-      contentModificationDate: nil,
+      contentModificationDate: .distantPast,
       contentVersion: Data("kumo-root-v1".utf8),
       metadataVersion: metadataVersion(
         name: displayName,
         parent: nil,
         creationDate: .distantPast,
-        modificationDate: nil
+        modificationDate: .distantPast
       )
     )
   }

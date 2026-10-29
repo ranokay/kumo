@@ -59,6 +59,13 @@ struct ItemPresentationTests {
     #expect(modified.metadataVersion != base.metadataVersion)
   }
 
+  @Test func foldersUseTheirCreationDateAsModificationDate() {
+    let folder = ItemPresentation.present(
+      storedItem(name: "Documents", handle: 0xB100, kind: .folder, size: nil, modified: nil))
+
+    #expect(folder.contentModificationDate == Date(timeIntervalSince1970: 1_792_118_600))
+  }
+
   @Test func foldersReportNoSizeAndFilesKeepTheirs() {
     let folder = ItemPresentation.present(
       storedItem(name: "Documents", handle: 0xB100, kind: .folder, size: nil))
