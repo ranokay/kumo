@@ -85,7 +85,8 @@ public enum MegaTestRun {
 
   /// The date in a run folder's name, or nil when the name is not a run folder.
   public static func date(fromRunID name: String) -> Date? {
-    guard name.count >= 20 else { return nil }
+    // A run ID is the 20-character timestamp, "-", then a suffix.
+    guard name.count > 20, name.dropFirst(20).first == "-" else { return nil }
     let prefix = String(name.prefix(20))
     let formatter = makeFormatter()
     guard let date = formatter.date(from: prefix), formatter.string(from: date) == prefix else {
