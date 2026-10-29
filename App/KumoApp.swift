@@ -1,5 +1,6 @@
 import AppKit
 import KumoLogic
+import KumoMega
 import SwiftUI
 import os
 
@@ -68,7 +69,7 @@ final class AppRuntime {
   func start() {
     let process = ProcessInfo.processInfo
     logger.info(
-      "app pid=\(process.processIdentifier, privacy: .public) home=\(NSHomeDirectory(), privacy: .public) bundle=\(Bundle.main.bundleIdentifier ?? "?", privacy: .public)"
+      "app pid=\(process.processIdentifier, privacy: .public) home=\(NSHomeDirectory(), privacy: .public) bundle=\(Bundle.main.bundleIdentifier ?? "?", privacy: .public) mega=\(KumoMegaClient.userAgent(), privacy: .public)"
     )
 
     do {

@@ -1,0 +1,36 @@
+import Foundation
+import KumoMega
+import Testing
+
+@Suite("SDK MEGA")
+struct MegaSDKTests {
+  /// ADR-0010's string, read back from MEGA's own session list.
+  @Test(arguments: TestAccount.all)
+  func sessionUserAgentNamesKumoAndMacOS(account: TestAccount) async throws {
+    let credentials = try account.credentials()
+    let directory = try TemporaryDirectory()
+    defer { directory.remove() }
+    let adapter = MegaSDKAdapter(cacheDirectory: try directory.makeCacheDirectory())
+    do {
+      _ = try await adapter.signIn(email: credentials.email, password: credentials.password)
+      let userAgent = try await adapter.currentSessionUserAgent()
+      let bundle = Bundle(for: KumoMegaClient.self)
+      let version = try #require(
+        bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+      )
+      let operatingSystem = ProcessInfo.processInfo.operatingSystemVersion
+      // MEGA appends its platform and MegaClient suffix to every user agent
+      // (`src/megaclient.cpp:2159-2162`), so the session list shows Kumo's
+      // string first, followed by MEGA's own.
+      let expected =
+        "Kumo/\(version) (macOS \(operatingSystem.majorVersion).\(operatingSystem.minorVersion))"
+      #expect(userAgent.hasPrefix(expected + " "), "session user agent was \(userAgent)")
+      #expect(userAgent.contains("MegaClient/"), "session user agent was \(userAgent)")
+      print("session user agent: \(userAgent)")
+      try await adapter.logout()
+    } catch {
+      try? await adapter.logout()
+      throw error
+    }
+  }
+}

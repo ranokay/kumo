@@ -44,6 +44,9 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 ## Running tests
 
+- `mise run test` runs the logic suite against the fake MEGA, with no SDK and no File Provider.
+- `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
+- `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- sessions kumo-test-mega --close-kumo-others` lists the account's sessions and closes Kumo sessions a failed run left behind.
 - Each SDK or live run works only inside `/Kumo tests/<run id>/` in the test account's Cloud Drive, and deletes that folder for good when done. Each run first deletes run folders older than a day.
 - The sample tree and the three sample Shared folders from [Create a test MEGA account for agents](https://github.com/ranokay/kumo/issues/10) are read-only fixtures. A scenario that changes or revokes access makes a fresh Shared folder from the second account, named with the run ID, so its rescue lands in its own `Recovered/<name>`.
 - One live run at a time. A live run takes a lock file outside `~/Library/CloudStorage/`, then installs Kumo Dev from its own worktree. A second session waits up to 30 minutes, printing the holder's worktree and PID, then fails.
@@ -57,11 +60,11 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 | Gate | When | Runs |
 |---|---|---|
 | Pre-commit | an hk hook, check-only, on staged files filtered by glob | `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl`, `swift format lint --strict` and SwiftLint |
-| Pre-push | an hk hook, when the pushed commits touch Swift sources, `project.yml`, `mise.toml` or `scripts/build-mega-sdk.sh` | `mise run pre-push`: a Debug build of every target, the logic tests, and `swiftlint analyze` |
+| Pre-push | an hk hook, when the pushed commits touch Swift sources, the layer's Objective-C++ sources or headers, `Config/`, `project.yml`, `mise.toml` or `scripts/build-mega-sdk.sh` | `mise run pre-push`: it links the cached SDK, builds every target, the test CLI and the SDK suite's test bundle, runs the logic tests, and runs `swiftlint analyze` |
 | Merge | before a build PR merges and its ticket closes | the pre-push gate, the whole SDK suite, and the live scenarios for the areas the change touches. A change to decorations or Finder actions adds the Finder visual checks. MEGA being down or out of quota fails the gate, and a skip needs a note on the PR. |
 | Release | before a build becomes the user's daily Kumo | everything: the full SDK and live suites with `large`, the Finder visual checks, and the manual checklist |
 
-- `hk.pkl` runs the platform-independent steps and the Swift linters in `pre-commit`. Its `pre-push` hook runs `mise run pre-push` only when a pushed commit touches Swift sources, `project.yml`, `mise.toml` or `scripts/build-mega-sdk.sh`. `mise run check` and the Check workflow keep running only the platform-independent steps. `mise run mega-sdk` builds the pinned MEGA SDK into the shared cache and links `vendor/megasdk`; it is not part of either gate, because a pin builds once.
+- `hk.pkl` runs the platform-independent steps and the Swift linters in `pre-commit`. Its `pre-push` hook runs `mise run pre-push` only when a pushed commit touches Swift sources, the layer's Objective-C++ sources or headers, `Config/`, `project.yml`, `mise.toml` or `scripts/build-mega-sdk.sh`. `mise run check` and the Check workflow keep running only the platform-independent steps. `mise run mega-sdk` builds the pinned MEGA SDK into the shared cache and links `vendor/megasdk`. Pre-push and `mise run sdk-tests` run it first, and a cached pin links in seconds, because the layer, the CLI and the SDK suite cannot build without it. It is not a gate of its own; `mise run sdk-tests` is the SDK suite's gate at merge.
 - There is no hosted macOS CI. The Personal Team certificate, the enabled Drives and the test accounts' keychain items exist only on this Mac. The Check workflow on `ubuntu-latest` runs only the platform-independent steps.
 - swift-format owns layout. SwiftLint runs with its layout rules off (`opening_brace`, `trailing_comma`, `vertical_whitespace`, `line_length` and the like). It starts from its defaults and adds `force_unwrapping`, `implicitly_unwrapped_optional`, `unhandled_throwing_task`, `unowned_variable_capture`, `weak_delegate`, `fatal_error_message` and `async_without_await`. `swiftlint analyze` runs `unused_import` and `unused_declaration` from the pre-push build's compiler log.
 - The Finder visual checks take over a Finder window on the user's screen, which is why they run only at the merge and release gates. Finder keeps old badges until a window reopens, so each check closes and reopens the window first.
@@ -214,6 +217,21 @@ From ADR-0011.
 | ID | Scenario | Layers |
 |---|---|---|
 | DIAG-1 | Upload and download a file with a canary name, export with names hidden, and find the name nowhere in the zip | SDK |
+
+### MEGA: the protocol seam
+
+From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/kumo/issues/54), ADR-0007, ADR-0010 and ADR-0019. One contract suite, `Logic/Tests/KumoLogicTests/Mega/MegaContract.swift`, runs against the fake in the logic layer and against the SDK adapter with both test accounts.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| MEGA-1 | Signing in with a wrong password is refused and mints no Session | Logic, SDK |
+| MEGA-2 | A Session resumes on another client, and is refused after logout | Logic, SDK |
+| MEGA-3 | A full `fetchNodes` reports monotonic progress ending complete, then the root, a folder's children and a node by handle with name, kind, size, creation date, modification date and fingerprint | Logic, SDK |
+| MEGA-4 | The Account's user handle and email | Logic, SDK |
+| MEGA-5 | Root, children and node reads are refused before `fetchNodes` and work after it | Logic, SDK |
+| MEGA-6 | `createFolder` puts a folder under its parent, and permanent `remove` deletes it from the parent; the fake keeps it out of the Rubbish Bin | Logic (remove and the bin), SDK (parent) |
+| MEGA-7 | A test run deletes run folders older than a day, creates `/Kumo tests/<run id>/`, keeps a fresh run folder, and deletes its own run folder for good | Logic, SDK |
+| MEGA-8 | The current session reads `Kumo/<version> (macOS <version>)` in MEGA's session list | SDK |
 
 ## Measured once
 

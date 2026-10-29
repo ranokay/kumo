@@ -1,0 +1,63 @@
+import Testing
+
+/// The shared contract suite, run against the SDK adapter and both test
+/// accounts. This is the same `MegaContract` the logic tests run against the
+/// fake, so the fake cannot drift from MEGA.
+@Suite("SDK MEGA contract")
+struct MegaSDKContractTests {
+  @Test(arguments: TestAccount.all)
+  func signInRefusesWrongPassword(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.signInRefusesWrongPassword(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func sessionResumesUntilLogout(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.sessionResumesUntilLogout(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func fetchReportsProgressAndReadsTree(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.fetchReportsProgressAndReadsTree(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func accountDetails(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.accountDetails(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func readsRequireFetch(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.readsRequireFetch(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func foldersAreCreatedAndRemovedForGood(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.foldersAreCreatedAndRemovedForGood(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func runFolderLifecycle(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.runFolderLifecycle(context)
+  }
+
+  private func context(for account: TestAccount) throws -> (MegaContractContext, TemporaryDirectory)
+  {
+    let credentials = try account.credentials()
+    let directory = try TemporaryDirectory()
+    return (.sdk(account: account, credentials: credentials, directory: directory), directory)
+  }
+}

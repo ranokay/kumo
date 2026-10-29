@@ -1,0 +1,528 @@
+#import "KumoMegaSDK.h"
+
+#include "megaapi.h"
+
+#include <memory>
+
+struct KumoMegaClientState {
+  std::unique_ptr<mega::MegaApi> api;
+};
+
+@interface KumoMegaClient () {
+  std::unique_ptr<KumoMegaClientState> _state;
+}
+@end
+
+@interface KumoMegaNode ()
+@property (nonatomic, readwrite) uint64_t handle;
+@property (nonatomic, readwrite) uint64_t parentHandle;
+@property (nonatomic, copy, readwrite) NSString *name;
+@property (nonatomic, readwrite) KumoMegaNodeKind kind;
+@property (nonatomic, readwrite) long long size;
+@property (nonatomic, copy, readwrite) NSDate *creationDate;
+@property (nonatomic, copy, readwrite) NSDate *modificationDate;
+@property (nonatomic, copy, readwrite, nullable) NSString *fingerprint;
+- (instancetype)initWithHandle:(uint64_t)handle
+                  parentHandle:(uint64_t)parentHandle
+                          name:(NSString *)name
+                          kind:(KumoMegaNodeKind)kind
+                          size:(long long)size
+                  creationDate:(NSDate *)creationDate
+              modificationDate:(NSDate *)modificationDate
+                   fingerprint:(nullable NSString *)fingerprint;
+@end
+
+@interface KumoMegaAccount ()
+@property (nonatomic, readwrite) uint64_t userHandle;
+@property (nonatomic, copy, readwrite) NSString *email;
+- (instancetype)initWithUserHandle:(uint64_t)userHandle email:(NSString *)email;
+@end
+
+@interface KumoMegaFetchProgress ()
+@property (nonatomic, readwrite) long long loaded;
+@property (nonatomic, readwrite) long long total;
+- (instancetype)initWithLoaded:(long long)loaded total:(long long)total;
+@end
+
+@interface KumoMegaSession ()
+@property (nonatomic, readwrite) uint64_t handle;
+@property (nonatomic, copy, readwrite) NSString *userAgent;
+@property (nonatomic, copy, readwrite) NSDate *creationDate;
+@property (nonatomic, readwrite) BOOL current;
+@property (nonatomic, readwrite) BOOL alive;
+- (instancetype)initWithHandle:(uint64_t)handle
+                     userAgent:(NSString *)userAgent
+                  creationDate:(NSDate *)creationDate
+                       current:(BOOL)current
+                         alive:(BOOL)alive;
+@end
+
+@interface KumoMegaFailure ()
+@property (nonatomic, readwrite) NSInteger code;
+@property (nonatomic, copy, readwrite) NSString *message;
+- (instancetype)initWithCode:(NSInteger)code message:(NSString *)message;
+@end
+
+@implementation KumoMegaNode
+- (instancetype)initWithHandle:(uint64_t)handle
+                  parentHandle:(uint64_t)parentHandle
+                          name:(NSString *)name
+                          kind:(KumoMegaNodeKind)kind
+                          size:(long long)size
+                  creationDate:(NSDate *)creationDate
+              modificationDate:(NSDate *)modificationDate
+                   fingerprint:(nullable NSString *)fingerprint {
+  self = [super init];
+  if (self) {
+    _handle = handle;
+    _parentHandle = parentHandle;
+    _name = [name copy];
+    _kind = kind;
+    _size = size;
+    _creationDate = [creationDate copy];
+    _modificationDate = [modificationDate copy];
+    _fingerprint = [fingerprint copy];
+  }
+  return self;
+}
+@end
+
+@implementation KumoMegaAccount
+- (instancetype)initWithUserHandle:(uint64_t)userHandle email:(NSString *)email {
+  self = [super init];
+  if (self) {
+    _userHandle = userHandle;
+    _email = [email copy];
+  }
+  return self;
+}
+@end
+
+@implementation KumoMegaFetchProgress
+- (instancetype)initWithLoaded:(long long)loaded total:(long long)total {
+  self = [super init];
+  if (self) {
+    _loaded = loaded;
+    _total = total;
+  }
+  return self;
+}
+@end
+
+@implementation KumoMegaSession
+- (instancetype)initWithHandle:(uint64_t)handle
+                     userAgent:(NSString *)userAgent
+                  creationDate:(NSDate *)creationDate
+                       current:(BOOL)current
+                         alive:(BOOL)alive {
+  self = [super init];
+  if (self) {
+    _handle = handle;
+    _userAgent = [userAgent copy];
+    _creationDate = [creationDate copy];
+    _current = current;
+    _alive = alive;
+  }
+  return self;
+}
+@end
+
+@implementation KumoMegaFailure
+- (instancetype)initWithCode:(NSInteger)code message:(NSString *)message {
+  self = [super init];
+  if (self) {
+    _code = code;
+    _message = [message copy];
+  }
+  return self;
+}
+
+- (NSString *)description {
+  return [NSString stringWithFormat:@"MEGA failure %ld: %@", (long)_code, _message];
+}
+@end
+
+namespace {
+
+/// A request listener that copies the SDK's values into Objective-C objects
+/// before it deletes itself. The SDK calls these on its own thread.
+class KumoRequestListener : public mega::MegaRequestListener {
+ public:
+  using Finish = void (^)(mega::MegaRequest *request, mega::MegaError *error);
+  using Update = void (^)(mega::MegaRequest *request);
+
+  KumoRequestListener(Finish finish, Update update = nil)
+      : finish_([finish copy]), update_([update copy]) {}
+
+  void onRequestFinish(mega::MegaApi *, mega::MegaRequest *request, mega::MegaError *error) override {
+    Finish finish = finish_;
+    finish_ = nil;
+    update_ = nil;
+    if (finish) {
+      @autoreleasepool {
+        finish(request, error);
+      }
+    }
+    delete this;
+  }
+
+  void onRequestUpdate(mega::MegaApi *, mega::MegaRequest *request) override {
+    Update update = update_;
+    if (update) {
+      @autoreleasepool {
+        update(request);
+      }
+    }
+  }
+
+ private:
+  Finish finish_;
+  Update update_;
+};
+
+KumoMegaFailure *KumoFailure(NSInteger code, NSString *message) {
+  return [[KumoMegaFailure alloc] initWithCode:code message:message];
+}
+
+KumoMegaFailure *KumoFailureFromError(mega::MegaError *error) {
+  if (!error) {
+    return nil;
+  }
+  NSInteger code = error->getErrorCode();
+  if (code == 0) {
+    return nil;
+  }
+  const char *text = error->getErrorString();
+  return KumoFailure(code, text ? @(text) : @"");
+}
+
+KumoMegaNode *KumoNode(mega::MegaNode *node) {
+  if (!node) {
+    return nil;
+  }
+  const char *name = node->getName();
+  const char *fingerprint = node->getFingerprint();
+  return [[KumoMegaNode alloc]
+      initWithHandle:node->getHandle()
+        parentHandle:node->getParentHandle()
+                name:name ? @(name) : @""
+                kind:node->isFolder() ? KumoMegaNodeKindFolder : KumoMegaNodeKindFile
+                size:node->getSize()
+        creationDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)node->getCreationTime()]
+    modificationDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)node->getModificationTime()]
+         fingerprint:fingerprint ? @(fingerprint) : nil];
+}
+
+KumoMegaAccount *KumoAccount(mega::MegaApi *api) {
+  char *email = api->getMyEmail();
+  mega::MegaHandle handle = api->getMyUserHandleBinary();
+  if (!email || handle == mega::INVALID_HANDLE) {
+    delete[] email;
+    return nil;
+  }
+  NSString *text = @(email);
+  delete[] email;
+  return [[KumoMegaAccount alloc] initWithUserHandle:handle email:text];
+}
+
+NSString *KumoUserAgent() {
+  NSBundle *bundle = [NSBundle bundleForClass:KumoMegaClient.class];
+  NSString *version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+  if (version.length == 0) {
+    version = @"0";
+  }
+  NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
+  return [NSString stringWithFormat:@"Kumo/%@ (macOS %ld.%ld)", version, (long)os.majorVersion,
+                                    (long)os.minorVersion];
+}
+
+}  // namespace
+
+@implementation KumoMegaClient
+
++ (NSString *)userAgent {
+  return KumoUserAgent();
+}
+
+- (instancetype)initWithBasePath:(NSString *)basePath {
+  self = [super init];
+  if (self) {
+    mega::MegaApi::setLogLevel(mega::MegaApi::LOG_LEVEL_FATAL);
+    _state = std::make_unique<KumoMegaClientState>();
+    _state->api = std::make_unique<mega::MegaApi>("", basePath.UTF8String,
+                                                  [KumoMegaClient userAgent].UTF8String);
+  }
+  return self;
+}
+
+- (void)dealloc {
+  _state.reset();
+}
+
+- (void)signInWithEmail:(NSString *)email
+               password:(NSString *)password
+             completion:(void (^)(NSString *_Nullable, KumoMegaAccount *_Nullable,
+                                  KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    if (failure) {
+      completion(nil, nil, failure);
+      return;
+    }
+    char *dumped = api->dumpSession();
+    NSString *session = nil;
+    if (dumped) {
+      session = @(dumped);
+      delete[] dumped;
+    }
+    KumoMegaAccount *account = KumoAccount(api);
+    if (!account && session) {
+      account = [[KumoMegaAccount alloc] initWithUserHandle:api->getMyUserHandleBinary()
+                                                      email:email];
+    }
+    if (!session || !account || account.userHandle == mega::INVALID_HANDLE || account.email.length == 0) {
+      completion(nil, nil, KumoFailure(KumoMegaClientCodeSessionNotFound,
+                                       @"MEGA did not return a Session"));
+      return;
+    }
+    completion(session, account, nil);
+  });
+  api->login(email.UTF8String, password.UTF8String, listener);
+}
+
+- (void)resumeWithSession:(NSString *)session
+               completion:(void (^)(uint64_t, KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    if (failure) {
+      completion(0, failure);
+      return;
+    }
+    mega::MegaHandle handle = api->getMyUserHandleBinary();
+    if (handle == mega::INVALID_HANDLE || handle == 0) {
+      completion(0, KumoFailure(KumoMegaClientCodeSessionNotFound,
+                                @"MEGA returned no user handle for the Session"));
+      return;
+    }
+    completion(handle, nil);
+  });
+  api->fastLogin(session.UTF8String, listener);
+}
+
+- (void)fetchNodesWithProgress:(void (^)(KumoMegaFetchProgress *))progress
+                    completion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  __block long long lastLoaded = 0;
+  __block long long lastTotal = 0;
+  KumoRequestListener::Update update = ^(mega::MegaRequest *request) {
+    long long loaded = request->getTransferredBytes();
+    long long total = request->getTotalBytes();
+    if (loaded < 0) {
+      return;
+    }
+    if (loaded > lastLoaded) {
+      lastLoaded = loaded;
+    }
+    if (total > 0) {
+      lastTotal = total;
+    }
+    if (progress) {
+      progress([[KumoMegaFetchProgress alloc] initWithLoaded:loaded
+                                                       total:total > 0 ? total : lastTotal]);
+    }
+  };
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (!failure && progress) {
+          long long nodes = (long long)api->getNumNodes();
+          long long total = lastTotal > 0 ? lastTotal : MAX(lastLoaded, nodes);
+          if (total <= 0) {
+            total = 1;
+          }
+          progress([[KumoMegaFetchProgress alloc] initWithLoaded:total total:total]);
+        }
+        completion(failure);
+      },
+      update);
+  api->fetchNodes(listener);
+}
+
+- (void)rootNodeWithCompletion:(void (^)(KumoMegaNode *_Nullable,
+                                         KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  if (!api->isFilesystemAvailable()) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodesNotFetched, @"Nodes are not fetched"));
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> node(api->getRootNode());
+  if (!node) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The Cloud Drive root is missing"));
+    return;
+  }
+  completion(KumoNode(node.get()), nil);
+}
+
+- (void)childrenOfFolderWithHandle:(uint64_t)handle
+                        completion:(void (^)(NSArray<KumoMegaNode *> *_Nullable,
+                                             KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  if (!api->isFilesystemAvailable()) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodesNotFetched, @"Nodes are not fetched"));
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> parent(api->getNodeByHandle(handle));
+  if (!parent) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The folder is not in the tree"));
+    return;
+  }
+  std::unique_ptr<mega::MegaNodeList> list(api->getChildren(parent.get()));
+  NSMutableArray<KumoMegaNode *> *children = [NSMutableArray array];
+  if (list) {
+    for (int index = 0; index < list->size(); index++) {
+      KumoMegaNode *child = KumoNode(list->get(index));
+      if (child) {
+        [children addObject:child];
+      }
+    }
+  }
+  completion(children, nil);
+}
+
+- (void)nodeWithHandle:(uint64_t)handle
+            completion:(void (^)(KumoMegaNode *_Nullable, KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  if (!api->isFilesystemAvailable()) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodesNotFetched, @"Nodes are not fetched"));
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
+    return;
+  }
+  completion(KumoNode(node.get()), nil);
+}
+
+- (void)accountWithCompletion:(void (^)(KumoMegaAccount *_Nullable,
+                                        KumoMegaFailure *_Nullable))completion {
+  KumoMegaAccount *account = KumoAccount(_state->api.get());
+  if (!account) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNotSignedIn, @"Not signed in"));
+    return;
+  }
+  completion(account, nil);
+}
+
+- (void)createFolderWithName:(NSString *)name
+                      parent:(uint64_t)parentHandle
+                  completion:(void (^)(KumoMegaNode *_Nullable,
+                                       KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  std::unique_ptr<mega::MegaNode> parent(api->getNodeByHandle(parentHandle));
+  if (!parent) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The parent folder is not in the tree"));
+    return;
+  }
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    if (failure) {
+      completion(nil, failure);
+      return;
+    }
+    std::unique_ptr<mega::MegaNode> created(api->getNodeByHandle(request->getNodeHandle()));
+    if (!created) {
+      completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
+                                  @"The created folder is not in the tree"));
+      return;
+    }
+    completion(KumoNode(created.get()), nil);
+  });
+  api->createFolder(name.UTF8String, parent.get(), listener);
+}
+
+- (void)removeNodeWithHandle:(uint64_t)handle
+                  completion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node) {
+    completion(KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
+    return;
+  }
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  });
+  api->remove(node.get(), listener);
+}
+
+- (void)currentSessionUserAgentWithCompletion:(void (^)(NSString *_Nullable,
+                                                        KumoMegaFailure *_Nullable))completion {
+  [self sessionsWithCompletion:^(NSArray<KumoMegaSession *> *sessions, KumoMegaFailure *failure) {
+    if (failure) {
+      completion(nil, failure);
+      return;
+    }
+    for (KumoMegaSession *session in sessions) {
+      if (session.current) {
+        completion(session.userAgent, nil);
+        return;
+      }
+    }
+    completion(nil, KumoFailure(KumoMegaClientCodeSessionNotFound,
+                                @"The session list has no current session"));
+  }];
+}
+
+- (void)sessionsWithCompletion:(void (^)(NSArray<KumoMegaSession *> *_Nullable,
+                                         KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    if (failure) {
+      completion(nil, failure);
+      return;
+    }
+    std::unique_ptr<mega::MegaAccountDetails> details(request->getMegaAccountDetails());
+    NSMutableArray<KumoMegaSession *> *sessions = [NSMutableArray array];
+    if (details) {
+      for (int index = 0; index < details->getNumSessions(); index++) {
+        std::unique_ptr<mega::MegaAccountSession> session(details->getSession(index));
+        if (!session) {
+          continue;
+        }
+        char *userAgent = session->getUserAgent();
+        NSString *agent = userAgent ? @(userAgent) : @"";
+        delete[] userAgent;
+        NSDate *created = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)session->getCreationTimestamp()];
+        [sessions addObject:[[KumoMegaSession alloc] initWithHandle:session->getHandle()
+                                                                  userAgent:agent
+                                                          creationDate:created
+                                                               current:session->isCurrent()
+                                                                 alive:session->isAlive()]];
+      }
+    }
+    completion(sessions, nil);
+  });
+  api->getExtendedAccountDetails(true, false, false, listener);
+}
+
+- (void)killSessionWithHandle:(uint64_t)handle
+                   completion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  });
+  api->killSession(handle, listener);
+}
+
+- (void)logoutWithCompletion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  });
+  api->logout(listener);
+}
+
+@end

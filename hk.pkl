@@ -47,7 +47,10 @@ hooks {
         // file, mise.toml or the SDK build script.
         glob = List(
           "**/*.swift",
+          "**/*.mm",
+          "**/*.h",
           "project.yml",
+          "Config/**",
           "mise.toml",
           "scripts/build-mega-sdk.sh"
         )
