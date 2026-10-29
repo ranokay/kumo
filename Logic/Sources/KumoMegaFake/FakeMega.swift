@@ -78,12 +78,12 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  func resume(token: String) throws -> MegaHandle {
+  func resume(token: String) throws -> MegaAccount {
     try state.withLock { state in
       guard let email = state.sessions[token], let account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
-      return account.userHandle
+      return Self.account(email: email, account: account)
     }
   }
 
@@ -240,11 +240,11 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   public func resume(_ session: MegaSession) async throws -> MegaHandle {
-    let userHandle = try server.resume(token: session.token)
+    let account = try server.resume(token: session.token)
     state.withLock { state in
-      state = ClientState(session: MegaSession(token: session.token, account: session.account))
+      state = ClientState(session: MegaSession(token: session.token, account: account))
     }
-    return userHandle
+    return account.userHandle
   }
 
   public func fetchNodes(progress: @escaping @Sendable (MegaFetchProgress) -> Void) async throws {

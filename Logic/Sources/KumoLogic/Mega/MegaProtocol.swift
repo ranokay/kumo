@@ -132,8 +132,8 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
 /// adapter and the fake implement it, and one contract suite runs against both.
 public protocol MegaProtocol: Sendable {
   func signIn(email: String, password: String) async throws -> MegaSession
-  /// Resumes a Session and returns its user handle. MEGA's email is only
-  /// available after `fetchNodes`, so `account()` supplies it then.
+  /// Resumes a Session and returns its user handle. `account()` supplies the
+  /// email and handle once `fetchNodes` has loaded the Account.
   func resume(_ session: MegaSession) async throws -> MegaHandle
   func fetchNodes(progress: @escaping @Sendable (MegaFetchProgress) -> Void) async throws
   func rootNode() async throws -> MegaNode

@@ -51,9 +51,11 @@ public enum MegaContract {
   }
 
   public static func sessionResumesUntilLogout(_ context: MegaContractContext) async {
+    var first: (any MegaProtocol)?
     do {
-      let first = try await context.makeMega()
-      let session = try await first.signIn(
+      let signingIn = try await context.makeMega()
+      first = signingIn
+      let session = try await signingIn.signIn(
         email: context.credentials.email,
         password: context.credentials.password
       )
@@ -61,14 +63,20 @@ public enum MegaContract {
       #expect(session.account == context.fixture.account)
 
       let second = try await context.makeMega()
-      let resumedHandle = try await second.resume(session)
-      #expect(resumedHandle == context.fixture.account.userHandle)
-      try await second.fetchNodes { _ in }
-      #expect(try await second.account() == context.fixture.account)
-      _ = try await second.rootNode()
-      try await second.logout()
+      do {
+        let resumedHandle = try await second.resume(session)
+        #expect(resumedHandle == context.fixture.account.userHandle)
+        try await second.fetchNodes { _ in }
+        #expect(try await second.account() == context.fixture.account)
+        _ = try await second.rootNode()
+        try await second.logout()
+      } catch {
+        try? await second.logout()
+        throw error
+      }
       // fastLogin may mint a new Session ID, so close the one sign-in opened too.
-      try? await first.logout()
+      try? await signingIn.logout()
+      first = nil
 
       let third = try await context.makeMega()
       await expectError(.sessionExpired) {
@@ -76,6 +84,9 @@ public enum MegaContract {
       }
       try? await third.logout()
     } catch {
+      if let first {
+        try? await first.logout()
+      }
       Issue.record("Session scenario failed: \(error)")
     }
   }

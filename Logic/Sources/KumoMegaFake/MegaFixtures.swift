@@ -50,6 +50,8 @@ public struct MegaFixture: Sendable, Equatable {
 /// The two test Accounts' fixtures (issue #10). The handles, sizes, dates and
 /// fingerprints were read from the accounts with the `kumo-mega` CLI on
 /// 2026-10-29, so the SDK suite checks MEGA against the values the fake serves.
+/// MEGA reports 0 for a folder's modification date and either INT64_MAX (the
+/// root and its direct children) or -1 (deeper folders) for its size.
 public enum MegaFixtures {
   public static let fakePassword = "kumo-fake-password"
 

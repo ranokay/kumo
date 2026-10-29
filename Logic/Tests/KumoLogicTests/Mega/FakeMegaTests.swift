@@ -70,30 +70,6 @@ struct FakeMegaTests {
     #expect(file == fileAgain)
   }
 
-  @Test func aSessionCreatedOnOneClientResumesOnAnother() async throws {
-    let fixture = MegaFixtures.secondAccount
-    let server = makeServer(fixture)
-    let first = FakeMega(server: server)
-    let session = try await first.signIn(
-      email: fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-
-    let second = FakeMega(server: server)
-    let userHandle = try await second.resume(session)
-    #expect(userHandle == fixture.account.userHandle)
-    try await second.fetchNodes { _ in }
-    #expect(try await second.account() == fixture.account)
-    _ = try await second.rootNode()
-    try await second.logout()
-
-    let third = FakeMega(server: server)
-    await #expect(throws: MegaError.sessionExpired) {
-      _ = try await third.resume(session)
-    }
-    try? await first.logout()
-  }
-
   private func signedIn(_ fixture: MegaFixture) async throws -> (FakeMega, FakeMegaServer) {
     let server = makeServer(fixture)
     let mega = FakeMega(server: server)

@@ -2,6 +2,19 @@ import Foundation
 import KumoLogic
 import KumoMega
 
+/// The MEGA error codes this layer maps, from `include/megaapi.h`'s
+/// `ErrorCodes` enum at the pinned SDK (v10.21.0).
+private enum MegaAPIError {
+  /// API_ENOENT: resource does not exist.
+  static let notFound = -9
+  /// API_EEXIST: resource already exists.
+  static let exists = -12
+  /// API_EKEY: cryptographic error, which MEGA returns for a wrong password.
+  static let key = -14
+  /// API_ESID: bad session ID.
+  static let session = -15
+}
+
 /// One row of MEGA's session list, for the SDK suite and the test CLI. It is
 /// not part of `MegaProtocol`: the app has no use for other Sessions yet.
 public struct MegaSDKSession: Sendable, Equatable {
@@ -155,7 +168,7 @@ public final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
       (continuation: CheckedContinuation<MegaNode, Error>) in
       client.createFolder(withName: name, parent: parent.rawValue) { folder, failure in
         if let failure {
-          if failure.code == -12 {
+          if failure.code == MegaAPIError.exists {
             continuation.resume(throwing: MegaError.alreadyExists(name))
           } else {
             continuation.resume(throwing: Self.generalError(failure, node: parent))
@@ -187,7 +200,7 @@ public final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       client.logout { failure in
         if let failure {
-          if failure.code == -15 {
+          if failure.code == MegaAPIError.session {
             continuation.resume(throwing: MegaError.sessionExpired)
           } else {
             continuation.resume(throwing: Self.generalError(failure))
@@ -276,15 +289,15 @@ extension MegaSDKAdapter {
 
   private static func signInError(_ failure: KumoMegaFailure) -> MegaError {
     switch failure.code {
-    case -14, -9: return .invalidCredentials
-    case -15: return .sessionExpired
+    case MegaAPIError.key, MegaAPIError.notFound: return .invalidCredentials
+    case MegaAPIError.session: return .sessionExpired
     default: return generalError(failure)
     }
   }
 
   private static func resumeError(_ failure: KumoMegaFailure) -> MegaError {
     switch failure.code {
-    case -14, -15, -9: return .sessionExpired
+    case MegaAPIError.key, MegaAPIError.session, MegaAPIError.notFound: return .sessionExpired
     default: return generalError(failure)
     }
   }
@@ -298,7 +311,11 @@ extension MegaSDKAdapter {
       switch code {
       case .notSignedIn: return .notSignedIn
       case .nodesNotFetched: return .nodesNotFetched
-      case .nodeNotFound: return .nodeNotFound(node ?? MegaHandle(0))
+      case .nodeNotFound:
+        guard let node else {
+          return .mega(code: failure.code, message: failure.message)
+        }
+        return .nodeNotFound(node)
       case .sessionNotFound: return .sessionExpired
       @unknown default: return .mega(code: failure.code, message: failure.message)
       }
