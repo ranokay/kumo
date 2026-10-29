@@ -117,16 +117,19 @@ public struct ItemStoreWriter: Sendable {
   /// Inserts a fresh identifier into the store's used set. A value that was
   /// used by an earlier row, even a deleted one, is never issued again.
   private func mintIdentifier(_ handle: OpaquePointer) throws -> ItemIdentifier {
+    let insert = try ItemStoreDatabase.prepare(
+      handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+    defer { sqlite3_finalize(insert) }
+
     while true {
       let candidate = ItemIdentifier.random()
-      let insert = try ItemStoreDatabase.prepare(
-        handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
-      defer { sqlite3_finalize(insert) }
       ItemStoreDatabase.bind(insert, 1, candidate.hex)
       _ = try ItemStoreDatabase.step(insert, in: handle)
       if sqlite3_changes(handle) == 1 {
         return candidate
       }
+      sqlite3_reset(insert)
+      sqlite3_clear_bindings(insert)
     }
   }
 
