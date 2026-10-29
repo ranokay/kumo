@@ -304,8 +304,6 @@ build_sdk() {
 }
 
 main() {
-  check_homebrew_tools
-
   if [[ -f $KEY_DIR/build-info.txt ]]; then
     link_sdk
     printf 'MEGA SDK %s is cached; linked %s in %ss\n' "$KEY" "$LINK" "$SECONDS"
@@ -320,6 +318,7 @@ main() {
     return 0
   fi
 
+  check_homebrew_tools
   clone_sdk
   clone_vcpkg
   build_sdk
