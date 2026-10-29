@@ -12,7 +12,7 @@ File Provider Testing Mode needs a paid Apple Developer membership, so the syste
 |---|---|---|---|
 | Logic | `swift test` on Kumo's logic package, with no SDK and no File Provider | the in-memory fake MEGA | the item store, the change journal, identifier re-keying, conflict, access-level and ignore rules, each item's decorations and `userInfo`, and what the panel and Transfers window show |
 | SDK | Kumo's SDK adapter, with no File Provider | the two test accounts | that MEGA does what the fake does. The same scenario suite runs against both. |
-| Extension | the extension class in a test process, with a fake app on the socket and no fileproviderd | temporary item stores | what the extension reads from the item store and sends over the socket |
+| Extension | the extension class in a test process, with a fake app on the socket and no fileproviderd | temporary item stores | what the extension reads from the item store and sends over the socket. This ticket's extension tests read only the store; the fake app's socket tests arrive with the forwarding tickets. |
 | Live | Kumo Dev installed, with the real fileproviderd | the test accounts' Drives | what only fileproviderd decides |
 | Finder visual | cua-driver reading Finder's accessibility tree | Kumo Dev's Drives | badge labels and the alerts before an item leaves a Shared folder |
 | Manual | the user | | what an agent can't do |
@@ -25,7 +25,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 1. **Kumo's MEGA protocol.** A Swift protocol for everything the app asks of MEGA: node reads, change batches, transfers, streamed reads, moves and copies, version chains, access levels, links, images, account state and the Session. It speaks in plain values. The SDK adapter implements it over Kumo's Objective-C++ layer (ADR-0019), and the fake MEGA implements it in memory. One contract suite runs against both, so the fake can't drift from MEGA.
 2. **The Account engine.** The app's per-Account core, the highest seam. Logic tests send it the same request messages the extension sends over the socket, without the transport, plus the app's own events: sign-in and Sign Out, wake, network changes, Pause and Resume, settings changes and Drive changes. They read the results through the item store reader the extension uses and through the app's status snapshot: banners, the menu bar image, Account chips, Transfers rows and Notifications entries. Under the engine sit the fake MEGA, a File Provider manager that records every signal, download request and domain change, a clock, and a fake Mac that reports the network, wake and free disk space.
-3. **The extension class.** Extension tests create it in a test process against temporary item stores and a fake app on the socket. They cover what it lists and looks up from the store, what it refuses on its own from app-group state, and what it forwards. Whether the class runs in a test process outside fileproviderd is untested. The first extension ticket finds out, and if it can't, this layer's scenarios move up to Live.
+3. **The extension class.** Extension tests create it in a test process against temporary item stores, a fake app on the socket and no fileproviderd. They cover what it lists and looks up from the store, what it refuses on its own from app-group state, and what it forwards. This ticket's extension tests use only the store; the fake app's socket tests arrive with the forwarding tickets. The class does run there: `mise run extension-tests` instantiates `KumoFileProviderExtension` under `xctest`, lists a folder and looks up an item from a temporary store (BROWSE-4, 2026-10-29), and the suite is part of the pre-push gate.
 4. **Kumo Dev's debug socket.** Live tests drive Kumo Dev through its test commands and assert on state.
 
 ## The fake MEGA
@@ -45,6 +45,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 ## Running tests
 
 - `mise run test` runs the logic suite against the fake MEGA, with no SDK and no File Provider.
+- `mise run extension-tests` runs the extension class against temporary item stores, in a test process with no fileproviderd.
 - `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
 - `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- sessions kumo-test-mega` lists the account's sessions, including the CLI's own.
 - Each SDK or live run works only inside `/Kumo tests/<run id>/` in the test account's Cloud Drive, and deletes that folder for good when done. Each run first deletes run folders older than a day.
@@ -60,7 +61,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 | Gate | When | Runs |
 |---|---|---|
 | Pre-commit | an hk hook, check-only, on staged files filtered by glob | `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl`, `swift format lint --strict` and SwiftLint |
-| Pre-push | an hk hook, when the pushed commits touch Swift sources, the layer's Objective-C++ sources or headers, `Config/`, `project.yml`, `mise.toml` or `scripts/build-mega-sdk.sh` | `mise run pre-push`: it links the cached SDK, builds every target, the test CLI and the SDK suite's test bundle, runs the logic tests, and runs `swiftlint analyze` |
+| Pre-push | an hk hook, when the pushed commits touch Swift sources, the layer's Objective-C++ sources or headers, `Config/`, `project.yml`, `mise.toml` or `scripts/build-mega-sdk.sh` | `mise run pre-push`: it links the cached SDK, builds every target, the test CLI and the SDK suite's test bundle, runs the logic tests and the extension suite, and runs `swiftlint analyze` |
 | Merge | before a build PR merges and its ticket closes | the pre-push gate, the whole SDK suite, and the live scenarios for the areas the change touches. A change to decorations or Finder actions adds the Finder visual checks. MEGA being down or out of quota fails the gate, and a skip needs a note on the PR. |
 | Release | before a build becomes the user's daily Kumo | everything: the full SDK and live suites with `large`, the Finder visual checks, and the manual checklist |
 
@@ -165,6 +166,20 @@ From [How do agents test Kumo without File Provider Testing Mode?](https://githu
 |---|---|---|
 | ACCOUNT-1 | Remove the second test account with an upload unfinished: the warning, a preserved folder, MEGA untouched. Then add the account back. | Live |
 | ACCOUNT-2 | Sign Out and sign back in | Live |
+| ACCOUNT-3 | The first launch shows the sign-in window; a wrong password shows an error and stores no Session, item store or Drive | Logic, Live |
+| ACCOUNT-4 | Relaunching resumes each Account from its Session without the password or the sign-in window | Logic, Live |
+
+### BROWSE: the first full fetch and browsing from the store
+
+From [Browse an Account's Cloud Drive in Finder](https://github.com/ranokay/kumo/issues/55), ADR-0003, ADR-0004 and ADR-0010.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| BROWSE-1 | A full fetch fills the item store before the Drive's domain is added; a failed fetch adds no Drive and logs its Session out | Logic, Live |
+| BROWSE-2 | Item store lookup, keyset paging in a stable order, and identifiers that are 16 hex characters and never reused | Logic |
+| BROWSE-3 | An item's content version is its current MEGA handle and its metadata version is identical across processes and launches | Logic |
+| BROWSE-4 | The extension lists the working set and a folder in pages, reports the current anchor, expires another epoch, and looks up single items from a temporary store | Logic, Extension |
+| BROWSE-5 | Finder lists the sample tree, including folders never opened, while Kumo Dev is quit | Live |
 
 ### SEARCH: Finder search
 
@@ -256,7 +271,7 @@ The user runs it at the release gate.
 ## Left to the build
 
 - Whether `waitForStabilization` works for a Personal Team signed app. Its header names no entitlement. If it doesn't, live tests poll with a timeout.
-- Whether the extension class runs in a test process outside fileproviderd, which decides whether the Extension layer exists.
+- The extension class runs in a test process outside fileproviderd (measured 2026-10-29). `KumoExtensionTests` instantiates `KumoFileProviderExtension` under `xctest`, lists a folder and looks up an item from a temporary store, so the Extension layer stays and its suite runs in the pre-push gate.
 - Kumo Dev's bundle ID is `dev.ranokay.kumo.dev`. Its app group is `2W2K6387KJ.group.dev.ranokay.kumo.dev`; the socket and item store live in that group, and its keychain service is `dev.ranokay.kumo.dev.session`.
 - `.swiftlint.yml` turns off the layout rules swift-format owns (`closing_brace`, `closure_parameter_position`, `colon`, `comma`, `control_statement`, `empty_enum_arguments`, `empty_parameters`, `empty_parentheses_with_trailing_closure`, `leading_whitespace`, `line_length`, `opening_brace`, `return_arrow_whitespace`, `statement_position`, `trailing_comma`, `trailing_semicolon`, `trailing_whitespace`, `vertical_parameter_alignment`, `vertical_whitespace`), adds the seven opt-in rules above, and runs `unused_import` and `unused_declaration` from the pre-push compiler log. It keeps SwiftLint's default metrics: `file_length` 400/1000, `function_body_length` 50/100, `type_body_length` 250/350, `cyclomatic_complexity` 10/20, `function_parameter_count` 5/8, `nesting` 1/2 and `large_tuple` 2/3.
 - `mise run check` runs only the platform-independent steps, and the Check workflow calls it on Linux. `mise.toml` marks the macOS-only tools with `os = ["macos"]`, so the Linux install skips them; the macOS gate is `mise run pre-push`.

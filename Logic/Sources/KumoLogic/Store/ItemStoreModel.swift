@@ -1,0 +1,111 @@
+import Foundation
+
+/// One item as the store keeps it. The identifier outlives the MEGA handle
+/// (ADR-0003); a nil parent means the Cloud Drive root, which Finder shows as
+/// `.rootContainer`.
+public struct StoredItem: Sendable, Equatable {
+  public let identifier: ItemIdentifier
+  public let handle: MegaHandle
+  public let parent: ItemIdentifier?
+  public let name: String
+  public let kind: MegaNodeKind
+  public let size: Int64?
+  public let creationDate: Date
+  public let modificationDate: Date?
+  public let fingerprint: String?
+
+  public init(
+    identifier: ItemIdentifier,
+    handle: MegaHandle,
+    parent: ItemIdentifier?,
+    name: String,
+    kind: MegaNodeKind,
+    size: Int64?,
+    creationDate: Date,
+    modificationDate: Date?,
+    fingerprint: String?
+  ) {
+    self.identifier = identifier
+    self.handle = handle
+    self.parent = parent
+    self.name = name
+    self.kind = kind
+    self.size = size
+    self.creationDate = creationDate
+    self.modificationDate = modificationDate
+    self.fingerprint = fingerprint
+  }
+}
+
+/// The last row of a page: its sort key (the MEGA name) and its identifier.
+public struct ItemPageToken: Sendable, Equatable, Codable {
+  public let name: String
+  public let identifier: ItemIdentifier
+
+  public init(name: String, identifier: ItemIdentifier) {
+    self.name = name
+    self.identifier = identifier
+  }
+}
+
+public struct ItemPage: Sendable, Equatable {
+  public let items: [StoredItem]
+  /// Set when another page follows.
+  public let next: ItemPageToken?
+
+  public init(items: [StoredItem], next: ItemPageToken?) {
+    self.items = items
+    self.next = next
+  }
+}
+
+/// ADR-0004's sync anchor: the store's random epoch plus its change sequence.
+public struct ItemStoreAnchor: Sendable, Equatable, CustomStringConvertible {
+  public let epoch: UInt64
+  public let sequence: UInt64
+
+  public init(epoch: UInt64, sequence: UInt64) {
+    self.epoch = epoch
+    self.sequence = sequence
+  }
+
+  public init?(data: Data) {
+    guard let text = String(data: data, encoding: .utf8) else { return nil }
+    let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+    guard parts.count == 2, parts[0].count == 16,
+      let epoch = UInt64(parts[0], radix: 16),
+      let sequence = UInt64(parts[1])
+    else {
+      return nil
+    }
+    self.init(epoch: epoch, sequence: sequence)
+  }
+
+  public var data: Data {
+    Data(description.utf8)
+  }
+
+  public var description: String {
+    "\(String(format: "%016llx", epoch)):\(sequence)"
+  }
+}
+
+public enum ItemStoreError: Error, Equatable, CustomStringConvertible {
+  case storeMissing(String)
+  case notInitialized(String)
+  case invalidTree(MegaHandle)
+  case rootIsNotAnItem(MegaHandle)
+  case corruptedRow(String)
+  case sqlite(code: Int32, message: String)
+
+  public var description: String {
+    switch self {
+    case .storeMissing(let path): return "no item store at \(path)"
+    case .notInitialized(let path): return "item store at \(path) has no metadata"
+    case .invalidTree(let handle): return "the tree is missing parent \(handle)"
+    case .rootIsNotAnItem(let handle): return "the root \(handle) was written as an item"
+    case .corruptedRow(let detail): return "an item row is corrupt: \(detail)"
+    case .sqlite(let code, let message): return "SQLite error \(code): \(message)"
+    }
+  }
+}

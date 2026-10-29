@@ -1,0 +1,145 @@
+import Foundation
+import SQLite3
+
+/// The small slice of SQLite Kumo uses. Both interfaces open their own
+/// connection per operation, so a reader in the extension never shares a
+/// handle with the app's writer.
+enum ItemStoreDatabase {
+  static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+  static func open(_ url: URL, readOnly: Bool) throws -> OpaquePointer {
+    var handle: OpaquePointer?
+    let access = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
+    let result = sqlite3_open_v2(url.path, &handle, access | SQLITE_OPEN_FULLMUTEX, nil)
+    guard result == SQLITE_OK, let handle else {
+      let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "could not open"
+      if let handle {
+        sqlite3_close(handle)
+      }
+      throw ItemStoreError.sqlite(code: result, message: message)
+    }
+    sqlite3_busy_timeout(handle, 5_000)
+    return handle
+  }
+
+  static func execute(_ handle: OpaquePointer, _ sql: String) throws {
+    var message: UnsafeMutablePointer<CChar>?
+    let result = sqlite3_exec(handle, sql, nil, nil, &message)
+    guard result == SQLITE_OK else {
+      let text = message.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(handle))
+      sqlite3_free(message)
+      throw ItemStoreError.sqlite(code: result, message: text)
+    }
+  }
+
+  static func prepare(_ handle: OpaquePointer, _ sql: String) throws -> OpaquePointer {
+    var statement: OpaquePointer?
+    let result = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)
+    guard result == SQLITE_OK, let statement else {
+      throw ItemStoreError.sqlite(
+        code: result,
+        message: String(cString: sqlite3_errmsg(handle))
+      )
+    }
+    return statement
+  }
+
+  static func step(_ statement: OpaquePointer, in handle: OpaquePointer) throws -> Bool {
+    let result = sqlite3_step(statement)
+    switch result {
+    case SQLITE_ROW: return true
+    case SQLITE_DONE: return false
+    default:
+      throw ItemStoreError.sqlite(
+        code: result,
+        message: String(cString: sqlite3_errmsg(handle))
+      )
+    }
+  }
+
+  static func bind(_ statement: OpaquePointer, _ index: Int32, _ value: String) {
+    sqlite3_bind_text(statement, index, value, -1, transient)
+  }
+
+  static func bind(_ statement: OpaquePointer, _ index: Int32, _ value: Int64) {
+    sqlite3_bind_int64(statement, index, value)
+  }
+
+  static func bindNull(_ statement: OpaquePointer, _ index: Int32) {
+    sqlite3_bind_null(statement, index)
+  }
+
+  static func bindOptional(_ statement: OpaquePointer, _ index: Int32, _ value: Int64?) {
+    if let value {
+      bind(statement, index, value)
+    } else {
+      bindNull(statement, index)
+    }
+  }
+
+  static func bindOptional(_ statement: OpaquePointer, _ index: Int32, _ value: String?) {
+    if let value {
+      bind(statement, index, value)
+    } else {
+      bindNull(statement, index)
+    }
+  }
+
+  static func text(_ statement: OpaquePointer, _ column: Int32) -> String? {
+    guard let bytes = sqlite3_column_text(statement, column) else { return nil }
+    return String(cString: bytes)
+  }
+
+  static func int64(_ statement: OpaquePointer, _ column: Int32) -> Int64 {
+    sqlite3_column_int64(statement, column)
+  }
+
+  static func isNull(_ statement: OpaquePointer, _ column: Int32) -> Bool {
+    sqlite3_column_type(statement, column) == SQLITE_NULL
+  }
+
+  static func metadata(_ handle: OpaquePointer, key: String) throws -> String? {
+    let statement = try prepare(handle, "SELECT value FROM metadata WHERE key = ?")
+    defer { sqlite3_finalize(statement) }
+    bind(statement, 1, key)
+    guard try step(statement, in: handle) else { return nil }
+    return text(statement, 0)
+  }
+
+  static func setMetadata(_ handle: OpaquePointer, key: String, value: String) throws {
+    let statement = try prepare(
+      handle,
+      "INSERT INTO metadata (key, value) VALUES (?, ?) "
+        + "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    )
+    defer { sqlite3_finalize(statement) }
+    bind(statement, 1, key)
+    bind(statement, 2, value)
+    _ = try step(statement, in: handle)
+  }
+
+  static let schema = """
+    CREATE TABLE IF NOT EXISTS metadata (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS items (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      handle TEXT NOT NULL,
+      parent_identifier TEXT,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      size INTEGER,
+      creation_date INTEGER NOT NULL,
+      modification_date INTEGER,
+      fingerprint TEXT
+    );
+    CREATE INDEX IF NOT EXISTS items_parent_name
+      ON items (parent_identifier, name, identifier);
+    CREATE INDEX IF NOT EXISTS items_name
+      ON items (name, identifier);
+    CREATE TABLE IF NOT EXISTS used_identifiers (
+      identifier TEXT PRIMARY KEY NOT NULL
+    );
+    """
+}

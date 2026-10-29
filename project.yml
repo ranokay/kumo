@@ -122,7 +122,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(KUMO_EXTENSION_BUNDLE_ID)
         INFOPLIST_FILE: Extension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Config/Kumo.entitlements
+        CODE_SIGN_ENTITLEMENTS: Config/KumoExtension.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
 
@@ -146,9 +146,28 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(KUMO_EXTENSION_BUNDLE_ID)
         INFOPLIST_FILE: Extension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Config/Kumo.entitlements
+        CODE_SIGN_ENTITLEMENTS: Config/KumoExtension.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
+
+  # The extension class in a test process, against temporary item stores.
+  KumoExtensionTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Extension
+        excludes:
+          - Info.plist
+      - ExtensionTests
+    dependencies:
+      - package: KumoLogic
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ranokay.kumo.extension.tests
+        GENERATE_INFOPLIST_FILE: YES
 
   # The test CLI: signs in as its own session and lists a folder by path.
   kumo-mega:
@@ -224,3 +243,11 @@ schemes:
       config: Debug
       targets:
         - KumoSDKTests
+  KumoExtensionTests:
+    build:
+      targets:
+        KumoExtensionTests: test
+    test:
+      config: Debug
+      targets:
+        - KumoExtensionTests

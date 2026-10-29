@@ -67,6 +67,11 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
+  /// How many Sessions MEGA still accepts. A failed sign-in must leave none.
+  public func sessionCount() -> Int {
+    state.withLock { $0.sessions.count }
+  }
+
   func signIn(email: String, password: String) throws -> MegaSession {
     try state.withLock { state in
       guard let account = state.accounts[email], account.password == password else {
@@ -218,10 +223,12 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   private let server: FakeMegaServer
+  private let fetchError: MegaError?
   private let state = Mutex(ClientState())
 
-  public init(server: FakeMegaServer) {
+  public init(server: FakeMegaServer, fetchError: MegaError? = nil) {
     self.server = server
+    self.fetchError = fetchError
   }
 
   public func signIn(email: String, password: String) async throws -> MegaSession {
@@ -241,6 +248,9 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   public func fetchNodes(progress: @escaping @Sendable (MegaFetchProgress) -> Void) async throws {
+    if let fetchError {
+      throw fetchError
+    }
     let token = try signedInToken()
     let nodes = try server.nodes(token: token)
     let total = max(Int64(nodes.count), 1)

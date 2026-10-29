@@ -53,6 +53,28 @@
       if arguments.contains("--probe-domain") {
         await probe(pid: pid)
       }
+
+      if let index = arguments.firstIndex(of: "--remove-domain"),
+        arguments.indices.contains(index + 1)
+      {
+        await removeDomain(identifier: arguments[index + 1], pid: pid)
+      }
+    }
+
+    private func removeDomain(identifier: String, pid: Int32) async {
+      let domain = NSFileProviderDomain(
+        identifier: NSFileProviderDomainIdentifier(identifier),
+        displayName: ""
+      )
+      do {
+        try await remove(domain)
+        logger.info(
+          "remove domain done id=\(identifier, privacy: .public) pid=\(pid, privacy: .public)")
+      } catch {
+        logger.error(
+          "remove domain failed id=\(identifier, privacy: .public) error=\(String(describing: error), privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      }
     }
 
     private func signalDebugDrive(pid: Int32) async {

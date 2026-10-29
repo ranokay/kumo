@@ -20,6 +20,12 @@ public struct MegaHandle: Hashable, Sendable, Comparable, RawRepresentable, Cust
   public var description: String {
     String(rawValue, radix: 16)
   }
+
+  /// The handle as 16 lowercase hex characters. Kumo writes handles and item
+  /// identifiers in this form wherever they are stored or compared as text.
+  public var hex: String {
+    String(format: "%016llx", rawValue)
+  }
 }
 
 public enum MegaNodeKind: Sendable, Equatable {

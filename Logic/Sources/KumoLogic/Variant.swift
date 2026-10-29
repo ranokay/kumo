@@ -37,6 +37,22 @@ public struct Variant: Sendable, Equatable {
     containerURL.appendingPathComponent("ItemStore")
   }
 
+  /// The store an Account's domain reads, keyed by its random domain identifier
+  /// (ADR-0010). The extension finds it from `domain.identifier` alone.
+  public func storeURL(forDomain identifier: String) -> URL {
+    itemStoreURL.appendingPathComponent("\(identifier).sqlite")
+  }
+
+  /// Each Account's SDK client keeps its cache in its own folder, keyed the same
+  /// way as its item store.
+  public var megaSDKDirectoryURL: URL {
+    containerURL.appendingPathComponent("MegaSDK")
+  }
+
+  public var accountRegistryURL: URL {
+    containerURL.appendingPathComponent("Accounts.json")
+  }
+
   /// Scratch space for the container check's read and write receipts.
   public var containerCheckURL: URL {
     containerURL.appendingPathComponent("ContainerCheck")

@@ -8,5 +8,7 @@
 	<array>
 		<string>$(KUMO_APP_GROUP)</string>
 	</array>
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>
