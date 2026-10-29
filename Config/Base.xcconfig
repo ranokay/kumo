@@ -1,4 +1,6 @@
-// Shared by Kumo and Kumo Dev. The team ID appears here only.
+// Shared by Kumo, Kumo Dev and the MEGA layer. The version feeds the app's
+// CFBundleShortVersionString and the SDK's user agent, so there is one source.
+KUMO_VERSION = 1.0
 KUMO_TEAM_ID = 2W2K6387KJ
 KUMO_APP_GROUP = $(KUMO_TEAM_ID).group.$(KUMO_BUNDLE_ID)
 KUMO_EXTENSION_BUNDLE_ID = $(KUMO_BUNDLE_ID).fileprovider

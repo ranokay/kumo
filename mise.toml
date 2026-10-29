@@ -25,10 +25,11 @@ description = "Generate Kumo.xcodeproj from project.yml"
 run = "xcodegen generate"
 
 [tasks.build]
-description = "Generate the project and build every target in Debug"
+description = "Generate the project and build Kumo and Kumo Dev in Debug"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
+scripts/build-mega-sdk.sh
 mkdir -p build/logs
 xcodegen generate
 : > build/logs/xcodebuild-kumo.log
@@ -47,11 +48,39 @@ run = "scripts/build-mega-sdk.sh"
 description = "Run the logic package tests, with no MEGA SDK and no File Provider"
 run = "xcrun swift test --package-path Logic"
 
-[tasks.pre-push]
-description = "Debug build of every target, logic tests and swiftlint analyze"
+[tasks.sdk-tests]
+description = "Run the SDK suite against both test accounts"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
+scripts/build-mega-sdk.sh
+mkdir -p build/logs
+xcodegen generate
+: > build/logs/xcodebuild-sdk-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoSDKTests -configuration Debug \
+  -derivedDataPath build/DerivedData/SDKTests -destination 'platform=macOS' \
+  test 2>&1 | tee -a build/logs/xcodebuild-sdk-tests.log
+"""
+
+[tasks.cli]
+description = "Build and run the test CLI: mise run cli -- list kumo-test-mega /Documents"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+scripts/build-mega-sdk.sh
+xcodegen generate
+xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
+  -derivedDataPath build/DerivedData/CLI build >/dev/null
+exec build/DerivedData/CLI/Build/Products/Debug/kumo-mega "$@"
+"""
+
+[tasks.pre-push]
+description = "Debug build of every target, the CLI, the SDK suite, logic tests and swiftlint analyze"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+# Link the cached SDK so the layer, the CLI and the SDK suite can build.
+scripts/build-mega-sdk.sh
 mkdir -p build/logs
 xcodegen generate
 # Clean builds write every source into the compiler log the analyzer reads.
@@ -61,10 +90,19 @@ xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Debug \
 : > build/logs/xcodebuild-kumo-dev.log
 xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
   -derivedDataPath build/DerivedData/KumoDev clean build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
+: > build/logs/xcodebuild-cli.log
+xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
+  -derivedDataPath build/DerivedData/CLI clean build 2>&1 | tee -a build/logs/xcodebuild-cli.log
+: > build/logs/xcodebuild-sdk-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoSDKTests -configuration Debug \
+  -derivedDataPath build/DerivedData/SDKTests -destination 'platform=macOS' \
+  clean build-for-testing 2>&1 | tee -a build/logs/xcodebuild-sdk-tests.log
 xcrun swift package --package-path Logic clean
 xcrun swift build --package-path Logic --build-tests -v 2>&1 | tee build/logs/swiftpm.log
 xcrun swift test --package-path Logic
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-kumo.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-kumo-dev.log --strict
+swiftlint analyze --compiler-log-path build/logs/xcodebuild-cli.log --strict
+swiftlint analyze --compiler-log-path build/logs/xcodebuild-sdk-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/swiftpm.log --strict
 """

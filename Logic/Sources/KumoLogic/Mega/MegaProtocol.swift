@@ -1,0 +1,167 @@
+import Foundation
+
+/// A MEGA node's handle. Handles are unique while the node exists and are never reused.
+public struct MegaHandle: Hashable, Sendable, Comparable, RawRepresentable, CustomStringConvertible
+{
+  public let rawValue: UInt64
+
+  public init(rawValue: UInt64) {
+    self.rawValue = rawValue
+  }
+
+  public init(_ rawValue: UInt64) {
+    self.rawValue = rawValue
+  }
+
+  public static func < (lhs: MegaHandle, rhs: MegaHandle) -> Bool {
+    lhs.rawValue < rhs.rawValue
+  }
+
+  public var description: String {
+    String(rawValue, radix: 16)
+  }
+}
+
+public enum MegaNodeKind: Sendable, Equatable {
+  case file
+  case folder
+}
+
+/// A read-only snapshot of one MEGA node (`include/megaapi.h:543`).
+public struct MegaNode: Sendable, Equatable {
+  public let handle: MegaHandle
+  /// The parent's handle, or nil for the Cloud Drive root.
+  public let parent: MegaHandle?
+  public let name: String
+  public let kind: MegaNodeKind
+  /// nil for a folder: MEGA reports no meaningful size for one.
+  public let size: Int64?
+  public let creationDate: Date
+  /// nil for a folder: MEGA reports no meaningful modification date for one.
+  public let modificationDate: Date?
+  /// MEGA's Base64 fingerprint. Folders and fresh files can have none.
+  public let fingerprint: String?
+
+  public init(
+    handle: MegaHandle,
+    parent: MegaHandle?,
+    name: String,
+    kind: MegaNodeKind,
+    size: Int64?,
+    creationDate: Date,
+    modificationDate: Date?,
+    fingerprint: String?
+  ) {
+    self.handle = handle
+    self.parent = parent
+    self.name = name
+    self.kind = kind
+    self.size = size
+    self.creationDate = creationDate
+    self.modificationDate = modificationDate
+    self.fingerprint = fingerprint
+  }
+}
+
+public struct MegaAccount: Sendable, Equatable {
+  public let userHandle: MegaHandle
+  public let email: String
+
+  public init(userHandle: MegaHandle, email: String) {
+    self.userHandle = userHandle
+    self.email = email
+  }
+}
+
+/// What Kumo keeps for an Account instead of its password.
+public struct MegaSession: Sendable, Equatable {
+  public let token: String
+  public let account: MegaAccount
+
+  public init(token: String, account: MegaAccount) {
+    self.token = token
+    self.account = account
+  }
+}
+
+/// Counts reported while `fetchNodes` runs. The units are MEGA's own: nodes in the
+/// fake, response progress from the SDK. Only the shape is part of the contract.
+public struct MegaFetchProgress: Sendable, Equatable {
+  public let loaded: Int64
+  public let total: Int64
+
+  public init(loaded: Int64, total: Int64) {
+    self.loaded = loaded
+    self.total = total
+  }
+
+  public var isComplete: Bool {
+    total > 0 && loaded >= total
+  }
+}
+
+/// Kumo's typed view of MEGA's failures. Codes come from `megaapi.h`'s `ErrorCodes`,
+/// or from Kumo where the SDK has no code for the state.
+public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
+  /// API_EKEY or API_ENOENT at sign-in.
+  case invalidCredentials
+  /// API_ESID, or a Session MEGA no longer accepts.
+  case sessionExpired
+  /// Kumo asked before a Session was established.
+  case notSignedIn
+  /// Kumo read nodes before `fetchNodes` completed; the SDK answers NULL there.
+  case nodesNotFetched
+  case nodeNotFound(MegaHandle)
+  /// API_EEXIST when MEGA refuses a second folder of the same name.
+  case alreadyExists(String)
+  /// MEGA's login completed but returned no Session string.
+  case missingSessionKey
+  /// A resumed Session left no user handle.
+  case missingUserHandle
+  /// MEGA's session list has no row for the client that asked.
+  case sessionRowMissing
+  /// MEGA has no email for the Account after `fetchNodes`.
+  case missingAccountEmail
+  /// A session-list row carried no user agent.
+  case missingUserAgent
+  /// Every other code, kept with MEGA's text so the app can name the cause.
+  case mega(code: Int, message: String)
+
+  public var description: String {
+    switch self {
+    case .invalidCredentials: return "invalid credentials"
+    case .sessionExpired: return "session expired"
+    case .notSignedIn: return "not signed in"
+    case .nodesNotFetched: return "nodes not fetched"
+    case .nodeNotFound(let handle): return "node \(handle) not found"
+    case .alreadyExists(let name): return "already exists: \(name)"
+    case .missingSessionKey: return "MEGA returned no Session string"
+    case .missingUserHandle: return "MEGA returned no user handle"
+    case .sessionRowMissing: return "MEGA's session list has no current row"
+    case .missingAccountEmail: return "MEGA has no email for the Account"
+    case .missingUserAgent: return "the session row has no user agent"
+    case .mega(let code, let message): return "MEGA error \(code): \(message)"
+    }
+  }
+}
+
+/// Every call Kumo makes to MEGA goes through this protocol (ADR-0007). The SDK
+/// adapter and the fake implement it, and one contract suite runs against both.
+public protocol MegaProtocol: Sendable {
+  func signIn(email: String, password: String) async throws -> MegaSession
+  /// Resumes a Session and returns its user handle. `account()` supplies the
+  /// email and handle once `fetchNodes` has loaded the Account.
+  func resume(_ session: MegaSession) async throws -> MegaHandle
+  func fetchNodes(progress: @escaping @Sendable (MegaFetchProgress) -> Void) async throws
+  func rootNode() async throws -> MegaNode
+  func children(of folder: MegaHandle) async throws -> [MegaNode]
+  func node(_ handle: MegaHandle) async throws -> MegaNode
+  /// The Account's user handle and email. MEGA loads the email with
+  /// `fetchNodes` (`src/megaapi_impl.cpp:7447-7457`), so before a fetch this
+  /// throws `.nodesNotFetched`; a signed-in client never reports `.notSignedIn`.
+  func account() async throws -> MegaAccount
+  func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode
+  /// Deletes a node and its descendants for good. It never moves them to the Rubbish Bin.
+  func remove(_ handle: MegaHandle) async throws
+  func logout() async throws
+}

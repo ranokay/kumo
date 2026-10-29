@@ -19,10 +19,13 @@ targets:
     platform: macOS
     sources:
       - App
+      - MegaAdapter
       - assets/brand/Kumo.xcassets
       - assets/brand/Kumo.icon
     dependencies:
       - target: KumoExtension
+        embed: true
+      - target: KumoMega
         embed: true
       - package: KumoLogic
     configFiles:
@@ -39,16 +42,20 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: Kumo
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
+        ENABLE_DEBUG_DYLIB: NO
 
   Kumo Dev:
     type: application
     platform: macOS
     sources:
       - App
+      - MegaAdapter
       - assets/brand/Kumo.xcassets
       - assets/brand/Kumo.icon
     dependencies:
       - target: Kumo Dev Extension
+        embed: true
+      - target: KumoMega
         embed: true
       - package: KumoLogic
     configFiles:
@@ -65,6 +72,38 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: Kumo
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
+        ENABLE_DEBUG_DYLIB: NO
+
+  # Kumo's own Objective-C++ layer over the SDK's C++ API (ADR-0019). Only the
+  # app targets, the CLI and the SDK suite link it and the SDK.
+  KumoMega:
+    type: framework
+    platform: macOS
+    sources:
+      - path: MegaSDK
+        headerVisibility: public
+    dependencies:
+      - framework: vendor/megasdk/libmegasdk.xcframework
+        embed: false
+      - framework: vendor/megasdk/libmegathirdparty.xcframework
+        embed: false
+    configFiles:
+      Debug: Config/MegaSDK.xcconfig
+      Release: Config/MegaSDK.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: KumoMega
+        PRODUCT_MODULE_NAME: KumoMega
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ranokay.kumo.mega
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: $(KUMO_VERSION)
+        CURRENT_PROJECT_VERSION: 1
+        DEFINES_MODULE: YES
+        CLANG_ENABLE_MODULES: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_CXX_LIBRARY: libc++
+        SKIP_INSTALL: YES
 
   KumoExtension:
     type: app-extension
@@ -111,6 +150,53 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
 
+  # The test CLI: signs in as its own session and lists a folder by path.
+  kumo-mega:
+    type: tool
+    platform: macOS
+    sources:
+      - MegaAdapter
+      - Tools/Support
+      - Tools/kumo-mega
+    dependencies:
+      - target: KumoMega
+        embed: false
+      - package: KumoLogic
+    configFiles:
+      Debug: Config/MegaSDK.xcconfig
+      Release: Config/MegaSDK.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: kumo-mega
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path
+
+  # The SDK layer: the shared contract suite plus MEGA's session list, run
+  # against both test accounts.
+  KumoSDKTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - SDKTests
+      - MegaAdapter
+      - Tools/Support
+      - Logic/Tests/KumoLogicTests/Mega/MegaContract.swift
+      - Logic/Tests/KumoLogicTests/Mega/MegaTestRun.swift
+    dependencies:
+      - target: KumoMega
+        embed: false
+      - package: KumoLogic
+      - package: KumoLogic
+        product: KumoMegaFake
+    configFiles:
+      Debug: Config/MegaSDK.xcconfig
+      Release: Config/MegaSDK.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ranokay.kumo.mega.tests
+        GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @loader_path/../../.. @executable_path
+
 schemes:
   Kumo:
     build:
@@ -124,3 +210,17 @@ schemes:
         Kumo Dev: all
     run:
       config: Debug
+  kumo-mega:
+    build:
+      targets:
+        kumo-mega: all
+    run:
+      config: Debug
+  KumoSDKTests:
+    build:
+      targets:
+        KumoSDKTests: test
+    test:
+      config: Debug
+      targets:
+        - KumoSDKTests

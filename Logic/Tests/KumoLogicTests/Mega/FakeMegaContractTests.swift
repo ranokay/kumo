@@ -1,0 +1,55 @@
+import KumoLogic
+import KumoMegaFake
+import Testing
+
+/// The shared contract suite, run against the in-memory fake for each test
+/// Account's fixture.
+@Suite("Fake MEGA contract")
+struct FakeMegaContractTests {
+  @Test(arguments: MegaFixtures.all)
+  func signInRefusesWrongPassword(fixture: MegaFixture) async {
+    await MegaContract.signInRefusesWrongPassword(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func sessionResumesUntilLogout(fixture: MegaFixture) async {
+    await MegaContract.sessionResumesUntilLogout(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func fetchReportsProgressAndReadsTree(fixture: MegaFixture) async {
+    await MegaContract.fetchReportsProgressAndReadsTree(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func accountDetails(fixture: MegaFixture) async {
+    await MegaContract.accountDetails(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func readsRequireFetch(fixture: MegaFixture) async {
+    await MegaContract.readsRequireFetch(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func foldersAreCreatedAndRemovedForGood(fixture: MegaFixture) async {
+    await MegaContract.foldersAreCreatedAndRemovedForGood(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func runFolderLifecycle(fixture: MegaFixture) async {
+    await MegaContract.runFolderLifecycle(context(for: fixture))
+  }
+
+  private func context(for fixture: MegaFixture) -> MegaContractContext {
+    let server = FakeMegaServer(
+      accounts: [FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)]
+    )
+    return MegaContractContext(
+      fixture: fixture,
+      credentials: MegaCredentials(
+        email: fixture.account.email, password: MegaFixtures.fakePassword),
+      makeMega: { FakeMega(server: server) }
+    )
+  }
+}
