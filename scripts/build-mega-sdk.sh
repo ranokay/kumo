@@ -4,6 +4,12 @@
 # deletes the keys no checkout links to. ADR-0009; docs/research/mega-sdk-build.md.
 set -euo pipefail
 
+# A git hook exports GIT_DIR and the like for its own repository. Every git command here names its
+# repository, so drop them, or pruning could read another repository's worktrees.
+while IFS= read -r var; do
+  unset "$var"
+done < <(git rev-parse --local-env-vars)
+
 SDK_TAG=v10.21.0
 SDK_COMMIT=d1c0cb76cb98598d93b9fb0bb89612daeb0fb39c
 VCPKG_COMMIT=788afd74ebab48bcb0993e68ee7c98d86cd59cae
