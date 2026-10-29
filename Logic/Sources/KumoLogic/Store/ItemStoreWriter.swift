@@ -52,9 +52,12 @@ public struct ItemStoreWriter: Sendable {
   private func replaceRows(_ handle: OpaquePointer, root: MegaHandle, items: [MegaNode]) throws {
     try ItemStoreDatabase.execute(handle, "DELETE FROM items")
 
+    let mint = try ItemStoreDatabase.prepare(
+      handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+    defer { sqlite3_finalize(mint) }
     var identifiers: [MegaHandle: ItemIdentifier] = [:]
     for item in items {
-      identifiers[item.handle] = try mintIdentifier(handle)
+      identifiers[item.handle] = try mintIdentifier(mint, handle)
     }
 
     try insertRows(handle, root: root, items: items, identifiers: identifiers)
@@ -116,20 +119,20 @@ public struct ItemStoreWriter: Sendable {
 
   /// Inserts a fresh identifier into the store's used set. A value that was
   /// used by an earlier row, even a deleted one, is never issued again.
-  private func mintIdentifier(_ handle: OpaquePointer) throws -> ItemIdentifier {
-    let insert = try ItemStoreDatabase.prepare(
-      handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
-    defer { sqlite3_finalize(insert) }
-
+  private func mintIdentifier(
+    _ insert: OpaquePointer,
+    _ handle: OpaquePointer
+  ) throws -> ItemIdentifier {
     while true {
       let candidate = ItemIdentifier.random()
       ItemStoreDatabase.bind(insert, 1, candidate.hex)
       _ = try ItemStoreDatabase.step(insert, in: handle)
-      if sqlite3_changes(handle) == 1 {
-        return candidate
-      }
+      let inserted = sqlite3_changes(handle) == 1
       sqlite3_reset(insert)
       sqlite3_clear_bindings(insert)
+      if inserted {
+        return candidate
+      }
     }
   }
 
