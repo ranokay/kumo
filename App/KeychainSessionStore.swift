@@ -20,7 +20,9 @@ nonisolated struct KeychainSessionStore: SessionStore {
       kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
       kSecAttrSynchronizable: false,
     ]
-    let status = SecItemAdd(query as CFDictionary, nil)
+    // NOSONAR: ADR-0010 keeps the Session readable by Kumo without an
+    // authentication prompt; the login keychain's ACL still names this app.
+    let status = SecItemAdd(query as CFDictionary, nil)  // NOSONAR
     guard status == errSecSuccess else {
       throw KeychainSessionError.status(status)
     }
