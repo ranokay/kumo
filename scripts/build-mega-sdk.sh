@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the pinned MEGA SDK once per pin into ~/Library/Caches/dev.ranokay.kumo/megasdk/<key>/,
 # unpatched, with MEGA's CMake and vcpkg build, and links it at vendor/megasdk. After a build it
-# deletes the keys no worktree links to. ADR-0009; docs/research/mega-sdk-build.md.
+# deletes the keys no checkout links to. ADR-0009; docs/research/mega-sdk-build.md.
 set -euo pipefail
 
 SDK_TAG=v10.21.0
@@ -17,6 +17,7 @@ CACHE_ROOT=$HOME/Library/Caches/dev.ranokay.kumo/megasdk
 LINK=$REPO_ROOT/vendor/megasdk
 BUILD_LOCK=$CACHE_ROOT/lock
 LINK_LOCK=$CACHE_ROOT/link.lock
+CHECKOUTS=$CACHE_ROOT/checkouts
 BINARY_CACHE=$CACHE_ROOT/vcpkg-cache
 SDK_DIR=$CACHE_ROOT/src/sdk-$SDK_COMMIT
 VCPKG_DIR=$CACHE_ROOT/src/vcpkg-$VCPKG_COMMIT
@@ -80,6 +81,10 @@ link_sdk() {
   fi
   mkdir -p "$REPO_ROOT/vendor"
   ln -sfn "$KEY_DIR" "$LINK"
+  # git lists only this clone's worktrees, so each checkout also records itself here. Pruning
+  # then keeps the keys that other clones of Kumo link.
+  mkdir -p "$CHECKOUTS"
+  printf '%s\n' "$REPO_ROOT" > "$CHECKOUTS/$(printf '%s' "$REPO_ROOT" | shasum -a 256 | cut -c1-16)"
 }
 
 # shlock is the lock on macOS that treats a dead holder's lock as stale; a mkdir lock would
@@ -129,19 +134,44 @@ remove_leftovers() {
   rm -rf "$CACHE_ROOT"/.build-* "$CACHE_ROOT"/.trash-*
 }
 
-# Deletes every key that no worktree of this clone links to, keeping the one just built. A branch
-# that needs a deleted key again rebuilds it, in about 45 s when vcpkg's binary cache holds MEGA's
-# ports. A key moves aside before it goes, so a killed run never leaves one that looks complete.
+# Deletes every key that no checkout links to, keeping the one just built. The checkouts are this
+# clone's worktrees and every checkout that recorded itself in $CHECKOUTS. A branch that needs a
+# deleted key again rebuilds it, in about 45 s when vcpkg's binary cache holds MEGA's ports. A key
+# moves aside before it goes, so a killed run never leaves one that looks complete.
 prune_keys() {
-  local worktrees worktree linked key_dir trash
+  local worktrees line path entry linked key_dir trash
   if ! worktrees=$(git -C "$REPO_ROOT" worktree list --porcelain 2>/dev/null); then
     printf 'kept every cache key: git cannot list the worktrees of %s\n' "$REPO_ROOT"
     return 0
   fi
   linked=$KEY_DIR
-  while IFS= read -r worktree; do
-    linked+=$'\n'"$(readlink "$worktree/vendor/megasdk" 2>/dev/null || true)"
-  done < <(sed -n 's/^worktree //p' <<< "$worktrees")
+  path=
+  while IFS= read -r line; do
+    case $line in
+      'worktree '*)
+        path=${line#worktree }
+        linked+=$'\n'"$(readlink "$path/vendor/megasdk" 2>/dev/null || true)"
+        ;;
+      locked*)
+        # git keeps a locked worktree whose folder is missing, such as one on an unmounted
+        # volume, and its link can't be read. A missing unlocked worktree is one git prunes.
+        if [[ ! -d $path ]]; then
+          printf 'kept every cache key: the locked worktree %s is unreachable\n' "$path"
+          return 0
+        fi
+        ;;
+    esac
+  done <<< "$worktrees"
+
+  for entry in "$CHECKOUTS"/*; do
+    [[ -f $entry ]] || continue
+    path=$(<"$entry")
+    if [[ -d $path ]]; then
+      linked+=$'\n'"$(readlink "$path/vendor/megasdk" 2>/dev/null || true)"
+    else
+      rm -f "$entry"
+    fi
+  done
 
   for key_dir in "$CACHE_ROOT"/???????-???????-????????????????; do
     [[ -d $key_dir ]] || continue
@@ -151,7 +181,7 @@ prune_keys() {
     trash=$(mktemp -d "$CACHE_ROOT/.trash-XXXXXX")
     mv "$key_dir" "$trash/"
     rm -rf "$trash"
-    printf 'deleted cache key %s, which no worktree links to\n' "${key_dir##*/}"
+    printf 'deleted cache key %s, which no checkout links to\n' "${key_dir##*/}"
   done
 }
 
