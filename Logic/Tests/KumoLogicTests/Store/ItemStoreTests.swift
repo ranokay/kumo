@@ -1,5 +1,6 @@
 import Foundation
 import KumoLogic
+import SQLite3
 import Testing
 
 @Suite("Item store")
@@ -112,6 +113,32 @@ struct ItemStoreTests {
       #expect(identifier.hex.allSatisfy { $0.isHexDigit })
       #expect(identifier.hex == identifier.hex.lowercased())
     }
+  }
+
+  @Test func readerReadsWhileAWriterHoldsATransaction() throws {
+    let directory = try makeTemporaryDirectory("store-reader")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+
+    let root = MegaHandle(0xA500)
+    let nodes = (0..<3).map { index in
+      node(UInt64(0xB500 + index), parent: root, name: "held-\(index)", kind: .folder)
+    }
+    let writer = try ItemStoreWriter(url: url)
+    try writer.writeFullDrive(root: root, items: nodes)
+    let reader = ItemStoreReader(url: url)
+
+    var database: OpaquePointer?
+    #expect(
+      sqlite3_open_v2(
+        url.path, &database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK)
+    defer { sqlite3_close(database) }
+    #expect(sqlite3_exec(database, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK)
+    defer { sqlite3_exec(database, "ROLLBACK", nil, nil, nil) }
+
+    #expect(try reader.itemCount() == nodes.count)
+    #expect(try reader.anchor().sequence == 1)
+    #expect(try reader.allItems(after: nil, limit: 10).items.count == nodes.count)
   }
 
   @Test func epochIsMintedOnceAndAnchorAdvances() throws {
