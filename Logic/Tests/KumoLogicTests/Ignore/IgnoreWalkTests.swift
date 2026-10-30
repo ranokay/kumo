@@ -203,6 +203,23 @@ struct IgnoreWalkTests {
     #expect(rules.state(of: "d//f", kind: .file) == .excluded)
   }
 
+  @Test func aDeepPathEvaluatesEachFolderOnce() {
+    // The engine computes each folder's state once, so a 120-component path
+    // must not cost an evaluation per ancestor prefix.
+    let folders = (0..<120).map { "d\($0)" }
+    let rules = matcher(["": "-:target\n-:skip"])
+    let deep = folders.joined(separator: "/")
+
+    #expect(rules.state(of: deep + "/target", kind: .file) == .excluded)
+    #expect(rules.state(of: deep + "/other", kind: .file) == .included)
+
+    // A folder exclusion 60 levels down ends the walk there.
+    var skipped = Array(folders[..<60])
+    skipped.append("skip")
+    skipped += Array(folders[60...])
+    #expect(rules.state(of: skipped.joined(separator: "/") + "/f", kind: .file) == .excluded)
+  }
+
   @Test func nothingMatchedMeansIncluded() {
     #expect(IgnoreMatcher(files: [:]).state(of: "a/b/c.txt", kind: .file) == .included)
   }

@@ -19,9 +19,15 @@ struct IgnoreDefaultsTests {
     #expect(IgnoreDefaults.patterns == adrList)
   }
 
-  @Test func theDefaultsAreCaseInsensitiveNameExclusions() {
-    #expect(IgnoreDefaults.rules.count == adrList.count)
-    for rule in IgnoreDefaults.rules {
+  @Test func theDefaultsAreARootFileWithOneExclusionLineEach() {
+    #expect(IgnoreDefaults.text == adrList.map { "-:\($0)" }.joined(separator: "\n"))
+    #expect(IgnoreDefaults.file.isValid)
+    #expect(IgnoreDefaults.file.rules.count == adrList.count)
+    #expect(!IgnoreDefaults.file.syncsMegaignore)
+  }
+
+  @Test func theDefaultsParseAsCaseInsensitiveNameExclusions() {
+    for rule in IgnoreDefaults.file.rules {
       #expect(!rule.isInclusion)
       #expect(rule.target == .all)
       #expect(rule.kind == .name)
@@ -41,20 +47,17 @@ struct IgnoreDefaultsTests {
       ("page.tmp", 6),
     ])
   func eachDefaultMatchesItsKindOfName(name: String, index: Int) {
-    let rule = IgnoreDefaults.rules[index]
+    let rule = IgnoreDefaults.file.rules[index]
     #expect(rule.matches(name: Array(name.utf8), path: Array(name.utf8)))
   }
 
   @Test func dotFilesKeepSyncingBecauseTheListOmitsMEGAsDotRule() {
-    let rules = IgnoreMatcher(
-      files: [
-        "": IgnoreFile(text: IgnoreDefaults.patterns.map { "-:\($0)" }.joined(separator: "\n"))
-      ]
-    )
+    let rules = IgnoreMatcher(files: ["": IgnoreDefaults.file])
 
     #expect(rules.state(of: ".git", kind: .folder) == .included)
     #expect(rules.state(of: ".env", kind: .file) == .included)
     #expect(rules.state(of: "Thumbs.db", kind: .file) == .excluded)
+    #expect(rules.state(of: "d/page.tmp", kind: .file) == .excluded)
   }
 
   @Test func theFixedListIsNotInTheDefaults() {

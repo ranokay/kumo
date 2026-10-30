@@ -22,14 +22,11 @@ public enum IgnoreDefaults {
     "*.tmp",
   ]
 
-  /// The defaults as case-insensitive name exclusions, in file order.
-  public static let rules: [IgnoreRule] = patterns.map { pattern in
-    IgnoreRule(
-      isInclusion: false,
-      target: .all,
-      kind: .name,
-      isInheritable: true,
-      pattern: .glob(GlobPattern(Array(pattern.utf8), caseSensitive: false))
-    )
-  }
+  /// The defaults as the root `.megaignore` file's text: one `-:<pattern>`
+  /// line each. Settings and Restore Defaults write this text (ADR-0008).
+  public static let text = patterns.map { "-:\($0)" }.joined(separator: "\n")
+
+  /// The defaults applied as if they were the root `.megaignore`, which is
+  /// what ADR-0008 does when an Account's root has no file.
+  public static let file = IgnoreFile(text: text)
 }

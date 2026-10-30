@@ -34,10 +34,24 @@ public struct IgnoreMatcher: Sendable {
     }
     guard let name = components.last else { return .included }
     let size = size.flatMap { $0 < 0 ? nil : $0 }
-    return evaluate(components, name: name, kind: kind, size: size)
+
+    // Every intermediate folder is checked as a folder, top-down and once
+    // each, as the engine computes a node's state once and each child reuses
+    // it (`src/node.cpp:3939-3940` and `:3979-3995`). A folder exclusion ends
+    // the walk for its whole subtree.
+    for depth in 1..<components.count {
+      let folder = Array(components[..<depth])
+      guard let folderName = folder.last else { continue }
+      if nodeState(folder, name: folderName, kind: .folder, size: nil) == .excluded {
+        return .excluded
+      }
+    }
+
+    return nodeState(components, name: name, kind: kind, size: size)
   }
 
-  private func evaluate(
+  /// One item's state, with every ancestor already known to be included.
+  private func nodeState(
     _ components: [String],
     name: String,
     kind: IgnoreItemKind,
@@ -46,16 +60,6 @@ public struct IgnoreMatcher: Sendable {
     // The engine never syncs these names, whatever the rules say.
     if IgnoreDefaults.neverSyncsNames.contains(name) {
       return .excluded
-    }
-
-    // Every intermediate folder is checked as a folder first, so a folder
-    // exclusion is final for its whole subtree (`src/node.cpp:3979-3995`).
-    for depth in 1..<components.count {
-      let folder = Array(components[..<depth])
-      guard let folderName = folder.last else { continue }
-      if evaluate(folder, name: folderName, kind: .folder, size: nil) == .excluded {
-        return .excluded
-      }
     }
 
     if kind == .file {

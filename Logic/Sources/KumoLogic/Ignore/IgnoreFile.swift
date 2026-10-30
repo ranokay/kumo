@@ -145,8 +145,10 @@ private struct Parser {
       IgnoreFile.InvalidLine(number: number, text: display, reason: reason))
   }
 
-  /// The physical lines of the file, after the BOM, with `\r`, `\n` and `\r\n`
-  /// as line breaks (`src/utils.cpp:3247-3286` at the pin).
+  /// The physical lines of the file, after the BOM. `\r\n`, `\r` and `\n`
+  /// each end one line, so blank lines keep their numbers
+  /// (`src/utils.cpp:3247-3286` at the pin splits lines the same way, then
+  /// drops the whitespace-only ones).
   private static func lines(in bytes: [UInt8]) -> [[UInt8]] {
     var index = 0
     if bytes.count >= 3, bytes[0] == 0xEF, bytes[1] == 0xBB, bytes[2] == 0xBF {
@@ -160,7 +162,13 @@ private struct Parser {
         index += 1
       }
       lines.append(Array(bytes[start..<index]))
-      while index < bytes.count, bytes[index] == 0x0D || bytes[index] == 0x0A {
+
+      if index < bytes.count, bytes[index] == 0x0D {
+        index += 1
+        if index < bytes.count, bytes[index] == 0x0A {
+          index += 1
+        }
+      } else if index < bytes.count {
         index += 1
       }
     }

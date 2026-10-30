@@ -6,9 +6,11 @@ public enum IgnoreItemKind: Sendable, Equatable {
   case symlink
 }
 
-/// What the walk decided for one item. MEGA's `ExclusionState` also has
-/// `unknown` for a folder whose ignore file failed to load; Kumo keeps the last
-/// valid file instead (ADR-0008), so it never reaches the matcher.
+/// What the walk decided for one item. The matcher only ever sees loaded files,
+/// so it has no `unknown`, unlike MEGA's `ExclusionState`. A broken or
+/// never-valid `.megaignore` is the caller's business: ADR-0008 keeps the
+/// folder's last valid rules, and a file that was never valid holds back new
+/// items in its folder and below.
 public enum IgnoreState: Sendable, Equatable {
   case included
   case excluded
