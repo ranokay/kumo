@@ -2,7 +2,6 @@ import AppKit
 import KumoLogic
 import KumoMega
 import SwiftUI
-import os
 
 @main
 struct KumoApp: App {
@@ -75,32 +74,46 @@ final class AppRuntime: ObservableObject {
   @Published private(set) var isSigningIn = false
   @Published private(set) var progressText: String?
 
-  let logger = Logger(subsystem: Variant.logSubsystem(), category: "app")
-  let appNap = AppNap()
+  let logger: KumoLogger
+  let appNap: AppNap
   private var answerServer: AnswerServer?
   var service: AccountService?
   var signInWindow: SignInWindowController?
   var startupTask: Task<Void, Never>?
+  private var tidyTask: Task<Void, Never>?
+
+  init() {
+    let logger = KumoLogger(process: "app")
+    self.logger = logger
+    self.appNap = AppNap(logger: logger)
+  }
 
   func start() {
     let process = ProcessInfo.processInfo
     logger.info(
-      "app pid=\(process.processIdentifier, privacy: .public) home=\(NSHomeDirectory(), privacy: .public) bundle=\(Bundle.main.bundleIdentifier ?? "?", privacy: .public) mega=\(KumoMegaClient.userAgent(), privacy: .public)"
+      "app started",
+      .path(NSHomeDirectory()),
+      .identifier(Bundle.main.bundleIdentifier ?? "?"),
+      .version(KumoMegaClient.userAgent())
     )
 
     do {
       let variant = try Variant.current()
+      logger.start(directory: variant.logsURL)
+      try? LogHousekeeping.tidy(directory: variant.logsURL)
+      SDKMegaLogging.install(into: logger)
+      startTidyLoop(directory: variant.logsURL)
       logger.info(
-        "app group=\(variant.containerURL.path, privacy: .public) socket=\(variant.socketURL.path, privacy: .public) pid=\(process.processIdentifier, privacy: .public)"
+        "app found its app group",
+        .path(variant.containerURL.path),
+        .path(variant.socketURL.path)
       )
       startAnswerServer(variant: variant)
 
-      let service = AccountService(variant: variant)
+      let service = AccountService(variant: variant, logger: logger)
       self.service = service
       accounts = service.accounts()
-      logger.info(
-        "app accounts=\(self.accounts.count, privacy: .public) pid=\(process.processIdentifier, privacy: .public)"
-      )
+      logger.info("app loaded its Accounts", .count(self.accounts.count))
 
       if accounts.isEmpty {
         status = "No Account yet"
@@ -116,7 +129,8 @@ final class AppRuntime: ObservableObject {
     } catch {
       status = "Setup failed: \(error)"
       logger.error(
-        "app failed to set up pid=\(process.processIdentifier, privacy: .public) error=\(String(describing: error), privacy: .public)"
+        "app failed to set up",
+        .error(error)
       )
     }
 
@@ -125,30 +139,6 @@ final class AppRuntime: ObservableObject {
         await DebugDrive(logger: logger).start(arguments: process.arguments)
       }
     #endif
-  }
-
-  private func startAnswerServer(variant: Variant) {
-    let answerText = "\(displayName) answered from pid \(ProcessInfo.processInfo.processIdentifier)"
-    #if KUMO_DEV
-      let logger = self.logger
-      let containerCheck: (@Sendable () -> Void)? = {
-        ContainerCheck(variant: variant, logger: logger).recordAnswer()
-      }
-    #else
-      let containerCheck: (@Sendable () -> Void)? = nil
-    #endif
-    do {
-      answerServer = try AnswerServer(
-        variant: variant,
-        answerText: answerText,
-        logger: logger,
-        onRequest: containerCheck
-      )
-    } catch {
-      logger.error(
-        "app failed to start the answer server pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public) error=\(String(describing: error), privacy: .public)"
-      )
-    }
   }
 
   func showSignInWindow() {
@@ -194,7 +184,10 @@ final class AppRuntime: ObservableObject {
         let storeURL = service.variant.storeURL(forDomain: record.domainIdentifier)
         let items = (try? ItemStoreReader(url: storeURL).itemCount()) ?? -1
         logger.info(
-          "app signed in domain=\(record.domainIdentifier, privacy: .public) items=\(items, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "app signed in",
+          .email(record.email),
+          .identifier(record.domainIdentifier),
+          .count(items)
         )
       } catch {
         self.signInPassword = ""
@@ -202,7 +195,8 @@ final class AppRuntime: ObservableObject {
         self.isSigningIn = false
         self.signInError = Self.message(for: error)
         logger.error(
-          "app sign-in failed error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "app sign-in failed",
+          .error(error)
         )
       }
     }
@@ -217,12 +211,16 @@ final class AppRuntime: ObservableObject {
         try await service.resume(record, progress: progressHandler())
         resumed += 1
         logger.info(
-          "app resumed domain=\(record.domainIdentifier, privacy: .public) handle=\(record.userHandle.hex, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "app resumed an Account",
+          .identifier(record.domainIdentifier),
+          .userHandle(record.userHandle)
         )
       } catch {
         failed += 1
         logger.error(
-          "app resume failed domain=\(record.domainIdentifier, privacy: .public) error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "app resume failed",
+          .identifier(record.domainIdentifier),
+          .error(error)
         )
       }
     }
@@ -246,9 +244,45 @@ final class AppRuntime: ObservableObject {
           : "Loading…"
         if progress.isComplete {
           self.logger.info(
-            "app fetch complete loaded=\(progress.loaded, privacy: .public) total=\(progress.total, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+            "app fetch complete",
+            .count(Int(progress.loaded)),
+            .count(Int(progress.total))
           )
         }
+      }
+    }
+  }
+
+  private func startAnswerServer(variant: Variant) {
+    let answerText = "\(displayName) answered from pid \(ProcessInfo.processInfo.processIdentifier)"
+    #if KUMO_DEV
+      let logger = self.logger
+      let containerCheck: (@Sendable () -> Void)? = {
+        ContainerCheck(variant: variant, logger: logger).recordAnswer()
+      }
+    #else
+      let containerCheck: (@Sendable () -> Void)? = nil
+    #endif
+    do {
+      answerServer = try AnswerServer(
+        variant: variant,
+        answerText: answerText,
+        logger: logger,
+        onRequest: containerCheck
+      )
+    } catch {
+      logger.error(
+        "app failed to start the answer server",
+        .error(error)
+      )
+    }
+  }
+
+  private func startTidyLoop(directory: URL) {
+    tidyTask = Task.detached {
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(24 * 60 * 60))
+        try? LogHousekeeping.tidy(directory: directory)
       }
     }
   }

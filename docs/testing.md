@@ -236,6 +236,12 @@ From ADR-0011.
 | ID | Scenario | Layers |
 |---|---|---|
 | DIAG-1 | Upload and download a file with a canary name, export with names hidden, and find the name nowhere in the zip | SDK |
+| DIAG-2 | The scrubber removes each secret kind, in Kumo's line shapes and the SDK's, from the written file; 16-hex identifiers, node handles and prose survive | Logic |
+| DIAG-3 | A stalled writer drops the oldest lines without blocking the caller and records the exact count | Logic |
+| DIAG-4 | Logs roll at midnight and at 10 MB, rolled files pass `gzip -t`, and tidy deletes logs past 14 days or 200 MB | Logic |
+| DIAG-5 | Names, paths, emails and user handles reach the file only as typed fields, never inside the message | Logic |
+| DIAG-6 | A sign-in and resume write SDK lines through Kumo's pipeline with no password, Session string, session ID, `uh` or cache database name | SDK |
+| DIAG-7 | An SDK line the SDK does not prefix, logged on a client's worker thread, carries that Account's non-personal label | SDK |
 
 ### MEGA: the protocol seam
 

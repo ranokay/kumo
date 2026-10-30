@@ -1,7 +1,6 @@
 @preconcurrency import FileProvider
 import Foundation
 import KumoLogic
-import os
 
 /// The release build's hooks: Kumo has no debug Drive, so every hook declines
 /// and the extension falls back to an empty Drive.
@@ -10,7 +9,7 @@ enum DebugDriveHooks {
     for identifier: NSFileProviderItemIdentifier,
     in domain: NSFileProviderDomain,
     variant: Variant?,
-    logger: Logger
+    logger: KumoLogger
   ) -> Result<any NSFileProviderItem, any Error>? {
     nil
   }
@@ -19,7 +18,7 @@ enum DebugDriveHooks {
     for identifier: NSFileProviderItemIdentifier,
     in domain: NSFileProviderDomain,
     variant: Variant?,
-    logger: Logger
+    logger: KumoLogger
   ) -> Result<(URL, any NSFileProviderItem), any Error>? {
     nil
   }
@@ -27,7 +26,7 @@ enum DebugDriveHooks {
   static func enumerator(
     in domain: NSFileProviderDomain,
     variant: Variant?,
-    logger: Logger
+    logger: KumoLogger
   ) -> (any NSFileProviderEnumerator)? {
     nil
   }

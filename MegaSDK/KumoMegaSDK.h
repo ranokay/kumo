@@ -64,6 +64,35 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 @property (nonatomic, copy, readonly) NSString *message;
 @end
 
+/// A MEGA log level Kumo uses. Info is the production level; debug is what the
+/// Verbose logging switch will raise it to. There is deliberately no max.
+typedef NS_ENUM(NSInteger, KumoMegaLogLevel) {
+  KumoMegaLogLevelInfo = 3,
+  KumoMegaLogLevelDebug = 4,
+};
+
+/// Receives one SDK line. It runs synchronously on the SDK's logging thread, so
+/// the handler must only queue. `account` is non-nil when the line came from a
+/// registered client's worker thread.
+typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *source,
+                                   NSString *message, NSString *_Nullable account);
+
+/// Kumo's bridge to the MEGA SDK's process-wide logger (ADR-0011).
+@interface KumoMegaLogging : NSObject
+
+/// Sets info, no JSON payloads and no network logging, then registers the
+/// handler. Calling it again replaces the handler.
++ (void)startWithHandler:(KumoMegaLogHandler)handler;
+
+/// Removes the handler. The logger object stays alive because the SDK may
+/// already be inside a callback.
++ (void)stop;
+
+/// The level the app and the future Verbose logging switch share.
++ (void)setLevel:(KumoMegaLogLevel)level;
+
+@end
+
 /// One Account's MegaApi. Kumo constructs it here instead of through MEGA's
 /// Objective-C bindings, so a later ticket can hand it a graphics processor
 /// (ADR-0019). The user agent is `Kumo/<version> (macOS <version>)`.
@@ -76,7 +105,14 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 /// The exact user agent this client sends, including MEGA's own suffix.
 - (NSString *)clientUserAgent;
 
-- (instancetype)initWithBasePath:(NSString *)basePath NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithBasePath:(NSString *)basePath;
+
+/// `accountLabel` is a non-personal identifier such as `account-06ea9fe1`. It
+/// becomes the SDK's logging name and labels lines logged on this client's
+/// worker thread.
+- (instancetype)initWithBasePath:(NSString *)basePath
+                    accountLabel:(nullable NSString *)accountLabel
+    NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 /// MEGA's `login`. The session string is the value for `resumeWithSession:`.

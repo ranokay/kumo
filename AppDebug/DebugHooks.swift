@@ -1,6 +1,5 @@
 import Foundation
 import KumoLogic
-import os
 
 /// Starts Kumo Dev's debug socket and macOS 26 switch logging. Kumo and Kumo
 /// Dev's Release build use the stub in `AppStub/`.
@@ -13,21 +12,21 @@ enum AppDebugHooks {
 
   #if KUMO_DEBUG
     private static var socket: DebugSocketServer?
-    private static let logger = Logger(
-      subsystem: Variant.logSubsystem(), category: "debug-socket")
 
     private static func startDebugSocket(runtime: AppRuntime, variant: Variant) {
       runtime.debugLogPlatformPath(variant: variant)
       guard let token = DebugToken.read(from: variant.debugTokenURL) else {
-        logger.error(
-          "app has no debug-socket token; the live runner writes \(variant.debugTokenURL.path, privacy: .public) before launch"
+        runtime.logger.error(
+          "app has no debug-socket token",
+          .path(variant.debugTokenURL.path)
         )
         return
       }
       do {
         socket = try DebugSocketServer(
           path: variant.debugSocketURL,
-          authorizer: DebugAuthorizer(token: token)
+          authorizer: DebugAuthorizer(token: token),
+          logger: runtime.logger
         ) {
           [weak runtime] request in
           guard let runtime else {
@@ -35,12 +34,14 @@ enum AppDebugHooks {
           }
           return await runtime.handleDebug(request)
         }
-        logger.info(
-          "app listening on debug socket \(variant.debugSocketURL.path, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        runtime.logger.info(
+          "app listens on the debug socket",
+          .path(variant.debugSocketURL.path)
         )
       } catch {
-        logger.error(
-          "app failed to start the debug socket error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        runtime.logger.error(
+          "app failed to start the debug socket",
+          .error(error)
         )
       }
     }

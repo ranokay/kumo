@@ -13,7 +13,10 @@ nonisolated struct MegaSDKFactory: MegaFactory {
       at: cacheDirectory,
       withIntermediateDirectories: true
     )
-    return MegaSDKAdapter(cacheDirectory: cacheDirectory)
+    // A non-personal label for the SDK's log lines. The domain identifier is
+    // random, and the Account's email never reaches the SDK's logger.
+    let label = "account-" + domainIdentifier.prefix(8)
+    return MegaSDKAdapter(cacheDirectory: cacheDirectory, accountLabel: label)
   }
 
   func discardMega(for domainIdentifier: String) {

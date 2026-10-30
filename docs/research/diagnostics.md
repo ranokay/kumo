@@ -49,7 +49,8 @@ From its source (meganz/MEGAsync at `22e72f5`): one exclusive logger at max leve
 - `OSLogStore(scope: .currentProcessIdentifier)` works in a plain sandbox. It returns only this process's entries since it launched, at notice, error and info, without debug. Two runs never saw each other's entries. A File Provider extension that the system ends and starts again therefore can't read its earlier runs.
 - `OSLogStore.local()` fails in the sandbox ("Connection to logd failed", `deny mach-lookup com.apple.logd.admin`). The `com.apple.logging.local-store` entitlement gets the process killed at launch without a profile ("No matching profile found", -413).
 - With temporary exceptions for a global mach lookup of `com.apple.logd.admin` and read-only access to `/private/var/db/diagnostics/` and `/private/var/db/uuidtext/`, `local()` works without a profile and returns every process's entries; fileproviderd gave the same 312 entries for 5 minutes as an unsandboxed run. Without the `uuidtext` path it returns none. The store is `root:admin 0750`, so this needs an admin user. It was tested in a command-line tool with an embedded Info.plist, not in an app bundle.
-- Other processes' private values stay `<private>`. A process's own `.private` values are redacted too, in `log show` and in its own store, unless its Info.plist sets `OSLogPreferences` → `<subsystem>` → `DEFAULT-OPTIONS` → `Enable-Private-Data`. That worked in an app bundle without a profile or `sudo`, and the same key raised the persisted level to debug. Whether it applies in an `.appex` is untested. `log config` on macOS 27 has no private-data mode.
+- Other processes' private values stay `<private>`. A process's own `.private` values are redacted too, in `log show` and in its own store, unless its Info.plist sets `OSLogPreferences` → `<subsystem>` → `DEFAULT-OPTIONS` → `Enable-Private-Data`. That worked in an app bundle without a profile or `sudo`, and the same key raised the persisted level to debug. `log config` on macOS 27 has no private-data mode.
+- Measured 2026-10-30 on macOS 27.2 (26B5091g) with Kumo Dev's app and `.appex` both carrying `<subsystem> = dev.ranokay.kumo.dev`, `Enable-Private-Data = true` and `Persist = debug`: after the extension process ended, `log show --info --debug` printed the extension's `.private` fields in clear, so `Enable-Private-Data` applies in an `.appex`. It did not include the extension's debug-level line, so `Persist = debug` did not take effect there.
 - `OSLogStore(url:)` reads a `.logarchive` inside the app's container. `log collect` as the admin user works without root, but its archives are 194 to 495 MB even for a minute, most of it the shared cache.
 
 ## Running tools from the sandbox
@@ -82,7 +83,7 @@ In `FileProvider.framework/Headers/` of the macOS SDK:
 ## Open questions
 
 - Whether the temporary exceptions behave the same in a full app bundle.
-- Whether `OSLogPreferences` in an `.appex` Info.plist applies to the extension.
+- Why `Persist = debug` does not raise an `.appex`'s persisted level while `Enable-Private-Data` does (measured 2026-10-30).
 - Where a File Provider extension's crash reports land, and whether MetricKit reports them to the app.
 - Whether 2FA, uploads, public links, thumbnails and Shared folders log anything not listed above. None of them were exercised.
 - How SDK log volume grows with account size and over hours of running.

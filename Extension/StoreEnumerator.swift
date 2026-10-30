@@ -1,7 +1,6 @@
 @preconcurrency import FileProvider
 import Foundation
 import KumoLogic
-import os
 
 /// Lists an Account's working set or one folder from the item store. The
 /// extension needs nothing from the app to answer (ADR-0002).
@@ -14,12 +13,12 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
 
   private let reader: ItemStoreReader
   private let content: Content
-  private let logger: Logger
+  private let logger: KumoLogger
 
   static func make(
     account: AccountDomain,
     container: NSFileProviderItemIdentifier,
-    logger: Logger
+    logger: KumoLogger
   ) throws -> StoreEnumerator? {
     // Kumo does not serve the Trash yet; an empty listing is intentional there.
     if container == .trashContainer {
@@ -50,7 +49,7 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
     }
   }
 
-  private init(account: AccountDomain, content: Content, logger: Logger) {
+  private init(account: AccountDomain, content: Content, logger: KumoLogger) {
     self.reader = account.reader
     self.content = content
     self.logger = logger
@@ -82,16 +81,18 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
         upTo: result.next.map { NSFileProviderPage(ExtensionPageToken.encode($0)) }
       )
       logger.info(
-        "extension enumerated count=\(result.items.count, privacy: .public) more=\(result.next != nil, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        "extension enumerated",
+        .count(result.items.count),
+        .flag(result.next != nil)
       )
     } catch is ExtensionPageError {
       observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
-      logger.error(
-        "extension page expired pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)")
+      logger.error("extension page expired")
     } catch {
       observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
       logger.error(
-        "extension enumeration failed error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+        "extension enumeration failed",
+        .error(error)
       )
     }
   }

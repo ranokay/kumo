@@ -2,7 +2,6 @@
 import Foundation
 import KumoLogic
 import UniformTypeIdentifiers
-import os
 
 /// Kumo Dev's debug Drive. This file is only compiled into the dev extension;
 /// release Kumo links the stub hooks instead.
@@ -14,16 +13,14 @@ enum DebugDriveHooks {
     for identifier: NSFileProviderItemIdentifier,
     in domain: NSFileProviderDomain,
     variant: Variant?,
-    logger: Logger
+    logger: KumoLogger
   ) -> Result<any NSFileProviderItem, any Error>? {
     guard domain.identifier == domainIdentifier, identifier == answerIdentifier,
       let variant
     else {
       return nil
     }
-    logger.info(
-      "extension received item lookup identifier=\(identifier.rawValue, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-    )
+    logger.info("extension received an item lookup", .identifier(identifier.rawValue))
     return .success(DebugDriveItem.answer(answer(variant: variant, logger: logger)))
   }
 
@@ -31,7 +28,7 @@ enum DebugDriveHooks {
     for identifier: NSFileProviderItemIdentifier,
     in domain: NSFileProviderDomain,
     variant: Variant?,
-    logger: Logger
+    logger: KumoLogger
   ) -> Result<(URL, any NSFileProviderItem), any Error>? {
     guard domain.identifier == domainIdentifier, identifier == answerIdentifier,
       let variant
@@ -39,9 +36,7 @@ enum DebugDriveHooks {
       return nil
     }
 
-    logger.info(
-      "extension received contents request identifier=\(identifier.rawValue, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-    )
+    logger.info("extension received a contents request", .identifier(identifier.rawValue))
     let answer = answer(variant: variant, logger: logger)
     guard case .answered(let text) = answer else {
       return .failure(NSFileProviderError(.serverUnreachable))
@@ -62,13 +57,13 @@ enum DebugDriveHooks {
   static func enumerator(
     in domain: NSFileProviderDomain,
     variant: Variant?,
-    logger: Logger
+    logger: KumoLogger
   ) -> (any NSFileProviderEnumerator)? {
     guard domain.identifier == domainIdentifier, let variant else { return nil }
     return DebugDriveEnumerator(variant: variant, logger: logger)
   }
 
-  static func answer(variant: Variant, logger: Logger) -> DebugDriveAnswer {
+  static func answer(variant: Variant, logger: KumoLogger) -> DebugDriveAnswer {
     if let cached = DebugDriveCache.shared.answer { return cached }
     let answer = DebugDriveExchange(variant: variant, logger: logger).fetch()
     // Only an answer from the app is cached; a failed exchange is retried on
@@ -148,7 +143,7 @@ enum DebugDriveAnswer: Equatable {
 
 struct DebugDriveExchange {
   let variant: Variant
-  let logger: Logger
+  let logger: KumoLogger
 
   func fetch() -> DebugDriveAnswer {
     let id = UUID()
@@ -160,7 +155,9 @@ struct DebugDriveExchange {
       return handle(try exchange(id: id, pid: pid), pid: pid, receipts: receipts)
     } catch {
       logger.error(
-        "extension socket failed id=\(id.uuidString, privacy: .public) error=\(String(describing: error), privacy: .public) pid=\(pid, privacy: .public)"
+        "extension socket failed",
+        .identifier(id.uuidString),
+        .error(error)
       )
       return .unreachable(reason: String(describing: error))
     }
@@ -170,7 +167,7 @@ struct DebugDriveExchange {
     if let url = try? receipts.write(
       "pid \(pid) sent request \(id.uuidString)", name: "request")
     {
-      logger.info("extension wrote \(url.path, privacy: .public) pid=\(pid, privacy: .public)")
+      logger.info("extension wrote its request receipt", .path(url.path))
     }
   }
 
@@ -179,18 +176,16 @@ struct DebugDriveExchange {
       .appDescription(id: id),
       connected: {
         logger.info(
-          "extension connected socket=\(variant.socketURL.path, privacy: .public) id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
+          "extension connected to the socket",
+          .path(variant.socketURL.path),
+          .identifier(id.uuidString)
         )
       },
       sent: {
-        logger.info(
-          "extension sent request id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
-        )
+        logger.info("extension sent its request", .identifier(id.uuidString))
       },
       progress: { _ in
-        logger.info(
-          "extension received progress id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
-        )
+        logger.info("extension received progress", .identifier(id.uuidString))
       }
     )
   }
@@ -202,14 +197,14 @@ struct DebugDriveExchange {
   ) -> DebugDriveAnswer {
     switch answer {
     case .appDescription(let answerID, let text):
-      logger.info(
-        "extension received answer id=\(answerID.uuidString, privacy: .public) text=\(text, privacy: .public) pid=\(pid, privacy: .public)"
-      )
+      logger.info("extension received its answer", .identifier(answerID.uuidString), .answer(text))
       readAnswerReceipt(pid: pid, receipts: receipts)
       return .answered(text: text)
     case .failure(let answerID, let reason):
       logger.error(
-        "extension received failure id=\(answerID.uuidString, privacy: .public) reason=\(reason, privacy: .public) pid=\(pid, privacy: .public)"
+        "extension received a failure",
+        .identifier(answerID.uuidString),
+        .error(domain: "socket", code: 0, description: reason)
       )
       return .unreachable(reason: reason)
     }
@@ -218,11 +213,14 @@ struct DebugDriveExchange {
   private func readAnswerReceipt(pid: Int32, receipts: ContainerReceipts) {
     if let receipt = try? receipts.read(name: "answer") {
       logger.info(
-        "extension read \(receipts.url(forName: "answer").path, privacy: .public) text=\(receipt, privacy: .public) pid=\(pid, privacy: .public)"
+        "extension read its answer receipt",
+        .path(receipts.url(forName: "answer").path),
+        .answer(receipt)
       )
     } else {
       logger.error(
-        "extension could not read \(receipts.url(forName: "answer").path, privacy: .public) pid=\(pid, privacy: .public)"
+        "extension could not read its answer receipt",
+        .path(receipts.url(forName: "answer").path)
       )
     }
   }
@@ -250,9 +248,9 @@ final class DebugDriveCache: @unchecked Sendable {
 
 final class DebugDriveEnumerator: NSObject, NSFileProviderEnumerator {
   private let variant: Variant
-  private let logger: Logger
+  private let logger: KumoLogger
 
-  init(variant: Variant, logger: Logger) {
+  init(variant: Variant, logger: KumoLogger) {
     self.variant = variant
     self.logger = logger
   }
@@ -263,9 +261,7 @@ final class DebugDriveEnumerator: NSObject, NSFileProviderEnumerator {
     for observer: NSFileProviderEnumerationObserver,
     startingAt page: NSFileProviderPage
   ) {
-    logger.info(
-      "extension enumerated items pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-    )
+    logger.info("extension enumerated its debug items")
     let answer = DebugDriveHooks.answer(variant: variant, logger: logger)
     observer.didEnumerate([DebugDriveItem.answer(answer)])
     observer.finishEnumerating(upTo: nil)
@@ -275,9 +271,7 @@ final class DebugDriveEnumerator: NSObject, NSFileProviderEnumerator {
     for observer: NSFileProviderChangeObserver,
     from anchor: NSFileProviderSyncAnchor
   ) {
-    logger.info(
-      "extension enumerated changes pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-    )
+    logger.info("extension enumerated debug changes")
     // A signal means the app's answer may have changed; ask it again.
     DebugDriveCache.shared.answer = nil
     let answer = DebugDriveHooks.answer(variant: variant, logger: logger)

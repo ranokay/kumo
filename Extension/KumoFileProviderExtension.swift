@@ -1,7 +1,6 @@
 @preconcurrency import FileProvider
 import Foundation
 import KumoLogic
-import os
 
 // fileproviderd instantiates this class through NSExtensionPrincipalClass.
 @objc(KumoFileProviderExtension)
@@ -9,7 +8,7 @@ import os
 final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   let domain: NSFileProviderDomain
 
-  private let logger: Logger
+  private let logger: KumoLogger
   private let variant: Variant?
   private let account: AccountDomain?
   private let isAccountDomain: Bool
@@ -20,36 +19,36 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
 
   init(domain: NSFileProviderDomain, variant: Variant?) {
     self.domain = domain
-    self.logger = Logger(subsystem: Variant.logSubsystem(), category: "extension")
+    self.logger = KumoLogger.shared
     self.variant = variant
     self.account = variant.flatMap { AccountDomain(domain: domain, variant: $0) }
     self.isAccountDomain = UUID(uuidString: domain.identifier.rawValue) != nil
     super.init()
 
-    let pid = ProcessInfo.processInfo.processIdentifier
     logger.info(
-      "extension pid=\(pid, privacy: .public) home=\(NSHomeDirectory(), privacy: .public) bundle=\(Bundle.main.bundleIdentifier ?? "?", privacy: .public) domain=\(domain.identifier.rawValue, privacy: .public)"
+      "extension started",
+      .path(NSHomeDirectory()),
+      .identifier(Bundle.main.bundleIdentifier ?? "?"),
+      .identifier(domain.identifier.rawValue)
     )
     if let variant {
+      logger.start(directory: variant.logsURL)
+      logger.debug("extension logging started", .path(variant.containerURL.path))
       logger.info(
-        "extension group=\(variant.containerURL.path, privacy: .public) socket=\(variant.socketURL.path, privacy: .public) pid=\(pid, privacy: .public)"
+        "extension found its app group",
+        .path(variant.containerURL.path),
+        .path(variant.socketURL.path)
       )
       if let account {
-        logger.info(
-          "extension store=\(account.reader.url.path, privacy: .public) pid=\(pid, privacy: .public)"
-        )
+        logger.info("extension found its Account store", .path(account.reader.url.path))
       } else {
-        logger.info(
-          "extension has no Account store domain=\(domain.identifier.rawValue, privacy: .public) pid=\(pid, privacy: .public)"
-        )
+        logger.info("extension has no Account store")
       }
       #if KUMO_DEBUG
-        logger.info(
-          "extension macos27Path=\(self.usesMacOS27Path(), privacy: .public) pid=\(pid, privacy: .public)"
-        )
+        logger.info("extension path choice", .flag(self.usesMacOS27Path()))
       #endif
     } else {
-      logger.error("extension has no app-group container pid=\(pid, privacy: .public)")
+      logger.error("extension has no app-group container")
     }
   }
 

@@ -1,13 +1,16 @@
 import Foundation
 import KumoLogic
-import os
 
 /// Keeps macOS from app-napping Kumo while an Account is signed in, so MEGA's
 /// changes keep reaching Finder (#13).
 @MainActor
 final class AppNap {
   private var activity: NSObjectProtocol?
-  private let logger = Logger(subsystem: Variant.logSubsystem(), category: "app")
+  private let logger: KumoLogger
+
+  init(logger: KumoLogger) {
+    self.logger = logger
+  }
 
   func begin() {
     guard activity == nil else { return }
@@ -15,7 +18,6 @@ final class AppNap {
       options: [.userInitiatedAllowingIdleSystemSleep],
       reason: "Kumo keeps MEGA changes reaching Finder"
     )
-    logger.info(
-      "app nap activity begun pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)")
+    logger.info("app nap activity begun")
   }
 }

@@ -151,6 +151,29 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
   }
 }
 
+extension MegaError: CustomNSError {
+  public static var errorDomain: String {
+    "dev.ranokay.kumo.mega"
+  }
+
+  public var errorCode: Int {
+    switch self {
+    case .invalidCredentials: return -14
+    case .sessionExpired: return -15
+    case .notSignedIn: return -1000
+    case .nodesNotFetched: return -1001
+    case .nodeNotFound: return -1002
+    case .alreadyExists: return -12
+    case .missingSessionKey: return -1003
+    case .missingUserHandle: return -1004
+    case .sessionRowMissing: return -1005
+    case .missingAccountEmail: return -1006
+    case .missingUserAgent: return -1007
+    case .mega(let code, _): return code
+    }
+  }
+}
+
 /// Every call Kumo makes to MEGA goes through this protocol (ADR-0007). The SDK
 /// adapter and the fake implement it, and one contract suite runs against both.
 public protocol MegaProtocol: Sendable {

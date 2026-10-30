@@ -1,7 +1,6 @@
 @preconcurrency import FileProvider
 import Foundation
 import KumoLogic
-import os
 
 enum KumoFileProviderManagerError: Error, CustomStringConvertible {
   case domainMissing(String)
@@ -19,7 +18,11 @@ enum KumoFileProviderManagerError: Error, CustomStringConvertible {
 
 /// The File Provider manager as the Account engine sees it.
 nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecked Sendable {
-  private let logger = Logger(subsystem: Variant.logSubsystem(), category: "fileprovider")
+  private let logger: KumoLogger
+
+  init(logger: KumoLogger) {
+    self.logger = logger
+  }
 
   func addDomain(identifier: String, displayName: String) async throws {
     let domain = NSFileProviderDomain(
@@ -33,9 +36,7 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
         if let error {
           continuation.resume(throwing: error)
         } else {
-          logger.info(
-            "domain added id=\(identifier, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-          )
+          logger.info("domain added", .identifier(identifier))
           continuation.resume()
         }
       }
@@ -78,9 +79,7 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     } catch CompletionRace.Failure.timedOut {
       throw KumoFileProviderManagerError.stabilizationTimedOut(identifier)
     }
-    logger.info(
-      "drive stabilized id=\(identifier, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-    )
+    logger.info("drive stabilized", .identifier(identifier))
   }
 
   private static func userVisiblePath(for domain: NSFileProviderDomain) async -> String? {
