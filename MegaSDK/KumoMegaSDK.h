@@ -24,6 +24,8 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
   KumoMegaClientCodeMissingAccountEmail = -1006,
   /// A session-list row carried no user agent.
   KumoMegaClientCodeMissingUserAgent = -1007,
+  /// The transfer ended because Kumo cancelled it.
+  KumoMegaClientCodeCancelled = -1009,
 };
 
 /// A copied snapshot of one MEGA node. The SDK's node is released before this
@@ -55,6 +57,12 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 
 @interface KumoMegaFetchProgress : NSObject
 @property (nonatomic, readonly) long long loaded;
+@property (nonatomic, readonly) long long total;
+@end
+
+/// Bytes a file download has written and the size it is heading for.
+@interface KumoMegaTransferProgress : NSObject
+@property (nonatomic, readonly) long long transferred;
 @property (nonatomic, readonly) long long total;
 @end
 
@@ -151,6 +159,28 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Deletes the node and its descendants for good, never to the Rubbish Bin.
 - (void)removeNodeWithHandle:(uint64_t)handle
                   completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
+
+/// Downloads the file to `destination`, which is a full file path. The SDK
+/// keeps its own transfer cache, so a later request for the same file resumes
+/// a partial download.
+- (void)startDownloadOfNode:(uint64_t)handle
+                destination:(NSString *)destination
+                   progress:(void (^)(KumoMegaTransferProgress *progress))progress
+                 completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
+
+/// Cancels this client's download of the node. It does nothing when none runs.
+- (void)cancelDownloadOfNode:(uint64_t)handle;
+
+/// Downloads the SDK resumed from its transfer cache after a restart, and so
+/// finished without a call in this run. Only transfers this client did not
+/// start are reported.
+- (void)setResumedDownloadHandler:(void (^)(NSString *path, uint64_t handle,
+                                            long long size))handler;
+
+/// MEGA's `retryPendingConnections`, so an extension request can nudge a
+/// connection MEGA dropped while Kumo was idle (#15).
+- (void)retryPendingConnectionsWithCompletion:
+    (void (^)(KumoMegaFailure *_Nullable failure))completion;
 
 /// The user agent of the current session, as MEGA's session list reports it.
 - (void)currentSessionUserAgentWithCompletion:(void (^)(NSString *_Nullable userAgent,

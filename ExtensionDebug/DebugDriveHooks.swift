@@ -200,6 +200,12 @@ struct DebugDriveExchange {
       logger.info("extension received its answer", .identifier(answerID.uuidString), .answer(text))
       readAnswerReceipt(pid: pid, receipts: receipts)
       return .answered(text: text)
+    case .contents(let answerID, _, _):
+      logger.info("extension received contents", .identifier(answerID.uuidString))
+      return .unreachable(reason: "the debug Drive does not download")
+    case .cancelled(let answerID):
+      logger.info("extension received a cancelled answer", .identifier(answerID.uuidString))
+      return .unreachable(reason: "cancelled")
     case .failure(let answerID, let reason):
       logger.error(
         "extension received a failure",

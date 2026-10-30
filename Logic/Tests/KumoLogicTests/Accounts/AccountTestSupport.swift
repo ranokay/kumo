@@ -15,11 +15,19 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     let itemCountAtAdd: Int?
   }
 
+  struct ResolvedSignal: Sendable, Equatable {
+    let identifier: String
+    let error: FileProviderResolvedError
+  }
+
   private struct State {
     var adds: [Add] = []
     var domains: [String] = []
     var states: [FileProviderDomainState] = []
     var stabilizationCalls: [String] = []
+    var downloadRequests: [String] = []
+    var resolvedSignals: [ResolvedSignal] = []
+    var evictions: [String] = []
   }
 
   private let storeDirectory: URL
@@ -37,6 +45,14 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
 
   var domains: [String] {
     state.withLock { $0.domains }
+  }
+
+  var downloadRequests: [String] {
+    state.withLock { $0.downloadRequests }
+  }
+
+  var resolvedSignals: [ResolvedSignal] {
+    state.withLock { $0.resolvedSignals }
   }
 
   func addDomain(identifier: String, displayName: String) async throws {
@@ -82,10 +98,69 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     if let stabilizationError { throw stabilizationError }
   }
 
+  func requestDownloadForItem(driveIdentifier _: String, itemIdentifier: String) async {
+    state.withLock { $0.downloadRequests.append(itemIdentifier) }
+  }
+
+  func signalErrorResolved(
+    driveIdentifier: String,
+    error: FileProviderResolvedError
+  ) async {
+    state.withLock {
+      $0.resolvedSignals.append(ResolvedSignal(identifier: driveIdentifier, error: error))
+    }
+  }
+
+  func evictItem(driveIdentifier _: String, itemIdentifier: String) async throws {
+    state.withLock { $0.evictions.append(itemIdentifier) }
+  }
+
   func removeDomain(identifier: String) {
     state.withLock { state in
       state.domains.removeAll { $0 == identifier }
       state.states.removeAll { $0.identifier == identifier }
+    }
+  }
+}
+
+/// A clock tests move by hand, so the 30-second download rule takes no time.
+final class ManualKumoClock: KumoClock, @unchecked Sendable {
+  private struct State {
+    var now: Date
+    var sleepers: [(deadline: Date, continuation: CheckedContinuation<Void, any Error>)] = []
+  }
+
+  private let state = Mutex(State(now: Date(timeIntervalSince1970: 1_800_000_000)))
+
+  var now: Date {
+    state.withLock { $0.now }
+  }
+
+  func sleep(for interval: TimeInterval) async throws {
+    let deadline = now.addingTimeInterval(interval)
+    try await withCheckedThrowingContinuation { continuation in
+      let ready = state.withLock { state -> Bool in
+        if state.now >= deadline {
+          return true
+        }
+        state.sleepers.append((deadline, continuation))
+        return false
+      }
+      if ready {
+        continuation.resume()
+      }
+    }
+  }
+
+  func advance(by interval: TimeInterval) {
+    let due = state.withLock { state -> [CheckedContinuation<Void, any Error>] in
+      state.now = state.now.addingTimeInterval(interval)
+      let ready = state.sleepers.filter { $0.deadline <= state.now }
+      state.sleepers.removeAll { $0.deadline <= state.now }
+      return ready.map(\.continuation)
+    }
+    for continuation in due {
+      continuation.resume()
     }
   }
 }

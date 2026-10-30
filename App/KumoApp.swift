@@ -108,7 +108,6 @@ final class AppRuntime: ObservableObject {
         .path(variant.containerURL.path),
         .path(variant.socketURL.path)
       )
-      startAnswerServer(variant: variant)
 
       let service = AccountService(variant: variant, logger: logger)
       self.service = service
@@ -122,6 +121,7 @@ final class AppRuntime: ObservableObject {
         startupTask = Task { await resumeAccounts() }
       }
 
+      startAnswerServer(variant: variant)
       AppDebugHooks.start(runtime: self, variant: variant)
       if accounts.isEmpty {
         showSignInWindow()
@@ -264,12 +264,18 @@ final class AppRuntime: ObservableObject {
       let containerCheck: (@Sendable () -> Void)? = nil
     #endif
     do {
-      answerServer = try AnswerServer(
-        variant: variant,
-        answerText: answerText,
-        logger: logger,
-        onRequest: containerCheck
-      )
+      answerServer = try AnswerServer(variant: variant, logger: logger) {
+        [weak self] request, send in
+        guard let self else {
+          return [.answer(.failure(id: request.requestID, reason: "the app is shutting down"))]
+        }
+        return await self.handleExtensionRequest(
+          request,
+          send: send,
+          answerText: answerText,
+          containerCheck: containerCheck
+        )
+      }
     } catch {
       logger.error(
         "app failed to start the answer server",
@@ -299,5 +305,42 @@ final class AppRuntime: ObservableObject {
     default:
       return "MEGA failed: \(mega)"
     }
+  }
+}
+
+extension AppRuntime {
+  /// Runs one extension request. Every request waits for the app's startup so a
+  /// Drive that is still resuming answers instead of failing, and the engine's
+  /// router retries MEGA's pending connections before it acts (#15).
+  func handleExtensionRequest(
+    _ request: SocketRequest,
+    send: @escaping @Sendable (SocketMessage) -> Void,
+    answerText: String,
+    containerCheck: (@Sendable () -> Void)?
+  ) async -> [SocketMessage] {
+    await startupTask?.value
+    guard let service else {
+      return [.answer(.failure(id: request.requestID, reason: "no app group"))]
+    }
+
+    let domain: String?
+    switch request {
+    case .appDescription(let id):
+      containerCheck?()
+      return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answerText))]
+    case .fetchContents(_, let value, _), .cancelFetch(_, let value, _):
+      domain = value
+    }
+
+    guard let domain, let router = service.router(forDomain: domain, appDescription: answerText)
+    else {
+      return [
+        .answer(.failure(id: request.requestID, reason: "no Drive for \(domain ?? "?")"))
+      ]
+    }
+    let answer = await router.handle(request) { progress in
+      send(.progress(progress))
+    }
+    return [.answer(answer)]
   }
 }

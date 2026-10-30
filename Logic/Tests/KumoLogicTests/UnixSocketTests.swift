@@ -9,7 +9,7 @@ struct UnixSocketTests {
 
   @Test func exchangeDeliversProgressThenAnswer() throws {
     let path = temporarySocketPath()
-    let server = try ExtensionSocketServer(path: path) { message in
+    let server = try ExtensionSocketServer(path: path) { message, _ in
       guard case .request(.appDescription(let id)) = message else {
         return [.answer(.failure(id: UUID(), reason: "unexpected request"))]
       }
@@ -43,7 +43,7 @@ struct UnixSocketTests {
 
   @Test func exchangeFailsWhenTheServerAnswersNothing() throws {
     let path = temporarySocketPath()
-    let server = try ExtensionSocketServer(path: path) { _ in [] }
+    let server = try ExtensionSocketServer(path: path) { _, _ in [] }
     server.start()
     defer { server.stop() }
 
@@ -54,7 +54,7 @@ struct UnixSocketTests {
 
   @Test func stopRemovesTheSocketFileAndRefusesClients() throws {
     let path = temporarySocketPath()
-    let server = try ExtensionSocketServer(path: path) { _ in [] }
+    let server = try ExtensionSocketServer(path: path) { _, _ in [] }
     server.start()
     #expect(FileManager.default.fileExists(atPath: path.path))
 
@@ -73,7 +73,7 @@ struct UnixSocketTests {
   @Test func aDisconnectedPeerDoesNotKillTheServer() throws {
     let path = temporarySocketPath()
     let payload = String(repeating: "x", count: 1 << 18)
-    let server = try ExtensionSocketServer(path: path) { _ in
+    let server = try ExtensionSocketServer(path: path) { _, _ in
       [.answer(.appDescription(id: UUID(), text: payload))]
     }
     server.start()
@@ -94,7 +94,7 @@ struct UnixSocketTests {
 
   @Test func aSlowClientCannotHoldTheServerOpen() throws {
     let path = temporarySocketPath()
-    let server = try ExtensionSocketServer(path: path, timeout: 0.5) { _ in
+    let server = try ExtensionSocketServer(path: path, timeout: 0.5) { _, _ in
       [.answer(.appDescription(id: UUID(), text: "ok"))]
     }
     server.start()
@@ -118,7 +118,7 @@ struct UnixSocketTests {
 
   @Test func stopEndsTheServerWithASlowClientConnected() throws {
     let path = temporarySocketPath()
-    let server = try ExtensionSocketServer(path: path, timeout: 5) { _ in [] }
+    let server = try ExtensionSocketServer(path: path, timeout: 5) { _, _ in [] }
     server.start()
 
     let slow = try rawConnection(path: path)

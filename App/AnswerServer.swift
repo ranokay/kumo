@@ -2,57 +2,107 @@ import Foundation
 import KumoLogic
 
 /// The app's side of the app-group socket. One request per connection; the
-/// reply is a progress message and then the answer.
+/// handler may stream progress messages before it answers.
 final class AnswerServer: @unchecked Sendable {
+  typealias Handler =
+    @Sendable (SocketRequest, @escaping @Sendable (SocketMessage) -> Void) async -> [SocketMessage]
+
   let socketURL: URL
 
   private let server: ExtensionSocketServer
-  private let answerText: String
-  private let logger: KumoLogger
 
   init(
     variant: Variant,
-    answerText: String,
     logger: KumoLogger,
-    onRequest: (@Sendable () -> Void)? = nil
+    handler: @escaping Handler
   ) throws {
-    self.socketURL = variant.socketURL
-    self.answerText = answerText
-    self.logger = logger
+    socketURL = variant.socketURL
+    server = try Self.makeServer(variant: variant, logger: logger, handler: handler)
+    server.start()
+  }
 
-    let logger = self.logger
-    let answer = self.answerText
-
-    self.server = try ExtensionSocketServer(
+  private static func makeServer(
+    variant: Variant,
+    logger: KumoLogger,
+    handler: @escaping Handler
+  ) throws -> ExtensionSocketServer {
+    try ExtensionSocketServer(
       path: variant.socketURL,
-      handler: { message in
-        guard case .request(.appDescription(let id)) = message else { return [] }
-        logger.info("app received request", .identifier(id.uuidString))
-        onRequest?()
-        return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answer))]
+      handler: { message, send in
+        guard case .request(let request) = message else { return [] }
+        logger.info(
+          "app received socket request",
+          .answer(request.commandName),
+          .identifier(request.requestID.uuidString)
+        )
+        let box = ReplyBox()
+        let semaphore = DispatchSemaphore(value: 0)
+        Task {
+          box.store(await handler(request, send))
+          semaphore.signal()
+        }
+        semaphore.wait()
+        return box.take() ?? []
       },
       sent: { message in
-        switch message {
-        case .progress(let progress):
-          if case .started(let id) = progress {
-            logger.info("app sent progress", .identifier(id.uuidString))
-          }
-        case .answer(let answer):
-          switch answer {
-          case .appDescription(let id, let text):
-            logger.info("app sent answer", .identifier(id.uuidString), .answer(text))
-          case .failure(let id, let reason):
-            logger.info(
-              "app sent failure",
-              .identifier(id.uuidString),
-              .error(domain: "socket", code: 0, description: reason)
-            )
-          }
-        case .request:
-          break
-        }
+        logSent(message, logger: logger)
       }
     )
-    server.start()
+  }
+
+  private static func logSent(_ message: SocketMessage, logger: KumoLogger) {
+    switch message {
+    case .progress(let progress):
+      switch progress {
+      case .started(let id):
+        logger.info("app sent started", .identifier(id.uuidString))
+      case .download(let id, let transferred, let total):
+        logger.info(
+          "app sent download progress",
+          .identifier(id.uuidString),
+          .count(Int(transferred)),
+          .count(Int(total))
+        )
+      }
+    case .answer(let answer):
+      switch answer {
+      case .appDescription(let id, let text):
+        logger.info("app sent answer", .identifier(id.uuidString), .answer(text))
+      case .contents(let id, let path, let handle):
+        logger.info(
+          "app sent contents",
+          .identifier(id.uuidString),
+          .path(path),
+          .identifier(handle)
+        )
+      case .cancelled(let id):
+        logger.info("app sent cancelled", .identifier(id.uuidString))
+      case .failure(let id, let reason):
+        logger.info(
+          "app sent failure",
+          .identifier(id.uuidString),
+          .error(domain: "socket", code: 0, description: reason)
+        )
+      }
+    case .request:
+      break
+    }
+  }
+}
+
+nonisolated private final class ReplyBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var replies: [SocketMessage]?
+
+  func store(_ replies: [SocketMessage]) {
+    lock.lock()
+    self.replies = replies
+    lock.unlock()
+  }
+
+  func take() -> [SocketMessage]? {
+    lock.lock()
+    defer { lock.unlock() }
+    return replies
   }
 }

@@ -61,12 +61,15 @@ public actor AccountEngine {
   public nonisolated let domainIdentifier: String
   private let megaFactory: any MegaFactory
   private let storeDirectory: URL
+  private let downloadStagingDirectory: URL
   private let registry: AccountRegistry
   private let sessions: any SessionStore
   private let fileProvider: any FileProviderManaging
+  private let downloads: AccountDownloads
   private let pending = PendingWork()
   private var mega: (any MegaProtocol)?
   private var record: AccountRecord?
+  private var downloadObserver: Task<Void, Never>?
 
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
@@ -74,16 +77,29 @@ public actor AccountEngine {
     domainIdentifier: String? = nil,
     megaFactory: any MegaFactory,
     storeDirectory: URL,
+    downloadStagingDirectory: URL,
     registry: AccountRegistry,
     sessions: any SessionStore,
-    fileProvider: any FileProviderManaging
+    fileProvider: any FileProviderManaging,
+    clock: any KumoClock = SystemKumoClock()
   ) {
     self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
     self.megaFactory = megaFactory
     self.storeDirectory = storeDirectory
+    self.downloadStagingDirectory = downloadStagingDirectory
     self.registry = registry
     self.sessions = sessions
     self.fileProvider = fileProvider
+    let domainIdentifier = self.domainIdentifier
+    let storeURL = storeDirectory.appendingPathComponent("\(domainIdentifier).sqlite")
+    self.downloads = AccountDownloads(
+      domainIdentifier: domainIdentifier,
+      storeURL: storeURL,
+      stagingURL: downloadStagingDirectory,
+      fileProvider: fileProvider,
+      clock: clock,
+      pending: pending
+    )
   }
 
   /// True once this engine holds the client it signed in or resumed with.
@@ -144,6 +160,7 @@ public actor AccountEngine {
         displayName: account.email
       )
       self.record = record
+      observeDownloads(mega)
       await pending.end()
       return record
     } catch {
@@ -210,6 +227,12 @@ public actor AccountEngine {
         )
       }
       self.record = record
+      observeDownloads(mega)
+      await downloads.sweepStaleFiles()
+      await fileProvider.signalErrorResolved(
+        driveIdentifier: record.domainIdentifier,
+        error: .serverUnreachable
+      )
       await pending.end()
     } catch {
       await pending.end()
@@ -270,6 +293,70 @@ public actor AccountEngine {
     return try await mega.rootNode()
   }
 
+}
+
+extension AccountEngine {
+  /// Downloads a file and hands back a clone of the bytes. A call that makes no
+  /// progress for 30 seconds fails with `DownloadFailure.noProgress` while the
+  /// SDK carries on (ADR-0013).
+  public func download(
+    item: ItemIdentifier,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws -> DownloadedContents {
+    guard let mega, record != nil else {
+      throw MegaError.notSignedIn
+    }
+    let reader = ItemStoreReader(url: storeURL(for: domainIdentifier))
+    guard let row = try reader.item(item) else {
+      throw DownloadFailure.itemMissing
+    }
+    return try await downloads.download(item: item, row: row, mega: mega, progress: progress)
+  }
+
+  /// Cancels the item's download, throws away its staged bytes and fails its
+  /// waiting call with `DownloadFailure.cancelled` (ADR-0013).
+  public func cancelDownload(item: ItemIdentifier) async {
+    guard let mega else { return }
+    await downloads.cancel(item: item, mega: mega)
+  }
+
+  /// Retries MEGA's pending connections. Every extension request calls this
+  /// before it answers (#15).
+  public func retryPendingConnections() async {
+    guard let mega, record != nil else { return }
+    try? await mega.retryPendingConnections()
+  }
+
+  /// Clears `error` on the Drive. The app calls it once it runs, so the
+  /// extension's `serverUnreachable` answers get retried (ADR-0002).
+  public func signalErrorResolved(_ error: FileProviderResolvedError) async {
+    await fileProvider.signalErrorResolved(
+      driveIdentifier: domainIdentifier,
+      error: error
+    )
+  }
+
+  /// Turns a downloaded item back into a Placeholder.
+  public func evictItem(_ item: ItemIdentifier) async throws {
+    try await fileProvider.evictItem(
+      driveIdentifier: domainIdentifier,
+      itemIdentifier: item.hex
+    )
+  }
+
+  private func observeDownloads(_ mega: any MegaProtocol) {
+    downloadObserver?.cancel()
+    downloadObserver = Task { [weak self] in
+      for await completion in mega.downloadCompletions() {
+        guard let self else { return }
+        await self.downloads.landResumed(path: completion.path, handle: completion.handle)
+      }
+    }
+  }
+
+}
+
+extension AccountEngine {
   private func cloudDriveNodes(
     _ mega: any MegaProtocol,
     root: MegaHandle

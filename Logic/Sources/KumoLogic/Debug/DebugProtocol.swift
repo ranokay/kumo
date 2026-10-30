@@ -8,6 +8,9 @@
     case driveStates(id: UUID)
     case waitUntilStable(id: UUID, account: String, timeout: TimeInterval)
     case readRow(id: UUID, account: String, path: String)
+    /// Finder's Remove Download, so a live test can evict without a sandboxed
+    /// app's domain access.
+    case evictItem(id: UUID, account: String, path: String)
   }
 
   extension DebugRequest: CustomStringConvertible, CustomDebugStringConvertible {
@@ -18,6 +21,7 @@
       case .driveStates: return "driveStates"
       case .waitUntilStable: return "waitUntilStable"
       case .readRow: return "readRow"
+      case .evictItem: return "evictItem"
       }
     }
 
@@ -26,7 +30,8 @@
       case .signIn(let id, _, _),
         .driveStates(let id),
         .waitUntilStable(let id, _, _),
-        .readRow(let id, _, _):
+        .readRow(let id, _, _),
+        .evictItem(let id, _, _):
         return id
       }
     }
@@ -41,6 +46,8 @@
         return "waitUntilStable(id: \(id.uuidString), account: \(account), timeout: \(timeout))"
       case .readRow(let id, let account, let path):
         return "readRow(id: \(id.uuidString), account: \(account), path: \(path))"
+      case .evictItem(let id, let account, let path):
+        return "evictItem(id: \(id.uuidString), account: \(account), path: \(path))"
       }
     }
 
@@ -133,6 +140,7 @@
     /// The system answered `waitForStabilization`; `elapsed` is its duration.
     case stable(id: UUID, elapsed: TimeInterval)
     case row(id: UUID, row: DebugRow)
+    case evicted(id: UUID)
     case failure(id: UUID, reason: String)
   }
 
@@ -169,6 +177,7 @@
       case driveStates
       case waitUntilStable
       case readRow
+      case evictItem
     }
 
     public init(from decoder: any Decoder) throws {
@@ -191,6 +200,12 @@
         )
       case .readRow:
         self = .readRow(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          path: try container.decode(String.self, forKey: .path)
+        )
+      case .evictItem:
+        self = .evictItem(
           id: id,
           account: try container.decode(String.self, forKey: .account),
           path: try container.decode(String.self, forKey: .path)
@@ -219,6 +234,11 @@
         try container.encode(id, forKey: .id)
         try container.encode(account, forKey: .account)
         try container.encode(path, forKey: .path)
+      case .evictItem(let id, let account, let path):
+        try container.encode(Kind.evictItem, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(path, forKey: .path)
       }
     }
   }
@@ -240,6 +260,7 @@
       case driveStates
       case stable
       case row
+      case evicted
       case failure
     }
 
@@ -262,6 +283,8 @@
         self = .stable(id: id, elapsed: try container.decode(TimeInterval.self, forKey: .elapsed))
       case .row:
         self = .row(id: id, row: try container.decode(DebugRow.self, forKey: .row))
+      case .evicted:
+        self = .evicted(id: id)
       case .failure:
         self = .failure(
           id: id,
@@ -290,6 +313,9 @@
         try container.encode(Kind.row, forKey: .kind)
         try container.encode(id, forKey: .id)
         try container.encode(row, forKey: .row)
+      case .evicted(let id):
+        try container.encode(Kind.evicted, forKey: .kind)
+        try container.encode(id, forKey: .id)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)
         try container.encode(id, forKey: .id)

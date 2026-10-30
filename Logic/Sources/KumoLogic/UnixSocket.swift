@@ -98,10 +98,14 @@ extension UnixSocketClient where Message == SocketMessage {
   }
 }
 
-/// The app side of a Unix-domain socket. The handler runs on a private queue,
-/// one request at a time; its replies are written in order.
+/// The app side of a Unix-domain socket. The handler runs on its own queue per
+/// connection, so a slow request doesn't stop another client from connecting,
+/// and may send progress messages while it works. Its returned messages follow
+/// the sent ones.
 public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sendable {
-  public typealias Handler = @Sendable (Message) -> [Message]
+  /// One request; `send` writes a message before the handler returns, and the
+  /// returned messages end the exchange.
+  public typealias Handler = @Sendable (Message, @escaping @Sendable (Message) -> Void) -> [Message]
   public typealias SentHandler = @Sendable (Message) -> Void
 
   private let path: String
@@ -109,6 +113,8 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
   private let handler: Handler
   private let sent: SentHandler
   private let queue = DispatchQueue(label: "dev.ranokay.kumo.socket-server")
+  private let connections = DispatchQueue(
+    label: "dev.ranokay.kumo.socket-connections", attributes: .concurrent)
   private let lock = NSLock()
   private let descriptor: Int32
   private let wakeRead: Int32
@@ -229,7 +235,7 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
         usleep(50_000)
         continue
       }
-      handle(connection)
+      connections.async { [self] in handle(connection) }
     }
 
     lock.lock()
@@ -238,7 +244,8 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
   }
 
   private func handle(_ connection: Int32) {
-    defer { close(connection) }
+    let peer = Peer(descriptor: connection)
+    defer { peer.close() }
     // A peer that disconnects during the reply must fail the write, not the
     // process.
     guard (try? setNoSigPipe(connection)) != nil else { return }
@@ -247,15 +254,18 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
     else { return }
 
     // Bound the whole request, not each read: a client sending one byte at a
-    // time must not hold the accept loop or stop() forever.
+    // time must not hold the connection forever.
     let deadline =
       DispatchTime.now().uptimeNanoseconds &+ UInt64(max(timeout, 0) * 1_000_000_000)
     var buffer = Data()
     do {
       while true {
         if let message = try SocketFrame<Message>.decode(from: &buffer) {
-          for reply in handler(message) {
-            try writeAll(try SocketFrame.encode(reply), to: connection)
+          let send: @Sendable (Message) -> Void = { reply in
+            peer.send(try? SocketFrame.encode(reply))
+          }
+          for reply in handler(message, send) {
+            peer.send(try? SocketFrame.encode(reply))
             sent(reply)
           }
           return
@@ -273,106 +283,4 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
   }
 
   private static var readPollInterval: TimeInterval { 0.1 }
-}
-
-private func setNoSigPipe(_ descriptor: Int32) throws {
-  var one: Int32 = 1
-  guard
-    setsockopt(
-      descriptor, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)
-    ) == 0
-  else {
-    throw UnixSocketError.optionFailed(errno)
-  }
-}
-
-private func setTimeouts(_ descriptor: Int32, read: TimeInterval, write: TimeInterval) throws {
-  var readTimeout = makeTimeval(read)
-  var writeTimeout = makeTimeval(write)
-  let size = socklen_t(MemoryLayout<timeval>.size)
-  guard
-    setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &readTimeout, size) == 0,
-    setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &writeTimeout, size) == 0
-  else {
-    throw UnixSocketError.optionFailed(errno)
-  }
-}
-
-private func makeTimeval(_ seconds: TimeInterval) -> timeval {
-  timeval(
-    tv_sec: Int(seconds),
-    tv_usec: Int32((seconds - Double(Int(seconds))) * 1_000_000)
-  )
-}
-
-private func makeAddress(_ path: String) throws -> sockaddr_un {
-  var address = sockaddr_un()
-  address.sun_family = sa_family_t(AF_UNIX)
-  let bytes = Array(path.utf8)
-  let capacity = MemoryLayout.size(ofValue: address.sun_path)
-  guard bytes.count < capacity else { throw UnixSocketError.invalidPath }
-  withUnsafeMutablePointer(to: &address.sun_path) { pointer in
-    pointer.withMemoryRebound(to: CChar.self, capacity: capacity) { characters in
-      for (index, byte) in bytes.enumerated() {
-        characters[index] = CChar(bitPattern: byte)
-      }
-      characters[bytes.count] = 0
-    }
-  }
-  return address
-}
-
-private func bindSocket(_ descriptor: Int32, path: String) throws {
-  var address = try makeAddress(path)
-  let size = socklen_t(MemoryLayout<sockaddr_un>.size)
-  let result = withUnsafePointer(to: &address) { pointer in
-    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-      bind(descriptor, $0, size)
-    }
-  }
-  guard result == 0 else { throw UnixSocketError.bindFailed(errno) }
-}
-
-private func connectSocket(_ descriptor: Int32, path: String) throws {
-  var address = try makeAddress(path)
-  let size = socklen_t(MemoryLayout<sockaddr_un>.size)
-  let result = withUnsafePointer(to: &address) { pointer in
-    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-      connect(descriptor, $0, size)
-    }
-  }
-  guard result == 0 else { throw UnixSocketError.connectFailed(errno) }
-}
-
-private func writeAll(_ data: Data, to descriptor: Int32) throws {
-  try data.withUnsafeBytes { raw in
-    guard let base = raw.baseAddress else { return }
-    var offset = 0
-    while offset < raw.count {
-      let written = write(descriptor, base.advanced(by: offset), raw.count - offset)
-      if written > 0 {
-        offset += written
-        continue
-      }
-      if written < 0, errno == EINTR { continue }
-      if written < 0, errno == EAGAIN || errno == EWOULDBLOCK {
-        throw UnixSocketError.timedOut
-      }
-      throw UnixSocketError.writeFailed(errno)
-    }
-  }
-}
-
-private func readChunk(_ descriptor: Int32) throws -> Data {
-  var buffer = [UInt8](repeating: 0, count: 4096)
-  while true {
-    let count = read(descriptor, &buffer, buffer.count)
-    if count > 0 { return Data(buffer.prefix(count)) }
-    if count == 0 { throw UnixSocketError.closed }
-    if errno == EINTR { continue }
-    if errno == EAGAIN || errno == EWOULDBLOCK {
-      throw UnixSocketError.timedOut
-    }
-    throw UnixSocketError.readFailed(errno)
-  }
 }

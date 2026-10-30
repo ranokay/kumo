@@ -209,6 +209,17 @@ final class LiveApp {
     }
   }
 
+  /// Finder's Remove Download, through the app that owns the Drive.
+  func evict(account: String, path: String) throws {
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 60).send(
+      .evictItem(id: UUID(), account: account, path: path)
+    )
+    guard case .evicted = answer else {
+      throw LiveFailure.unexpected("unexpected evict answer \(answer)")
+    }
+    print("live evicted: \(path)")
+  }
+
   func readRow(account: String, path: String) throws -> DebugRow {
     let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 30).send(
       .readRow(id: UUID(), account: account, path: path)
@@ -259,7 +270,14 @@ final class LiveApp {
       process?.interrupt()
     }
     process = nil
+    stopAllCopies()
     try? FileManager.default.removeItem(at: tokenURL)
+  }
+
+  /// Stops every Kumo Dev, including one the extension started after the test
+  /// quit its own copy.
+  func stopAllCopies() {
+    terminateRunningCopies()
   }
 
   private func terminateRunningCopies() {

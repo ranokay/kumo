@@ -1,0 +1,303 @@
+import Foundation
+
+/// What a download hands back: a file holding the downloaded bytes and the
+/// handle of the MEGA version those bytes belong to.
+public struct DownloadedContents: Sendable, Equatable {
+  public let path: URL
+  public let handle: MegaHandle
+
+  public init(path: URL, handle: MegaHandle) {
+    self.path = path
+    self.handle = handle
+  }
+}
+
+public enum DownloadFailure: Error, Equatable, CustomStringConvertible {
+  /// The call made no progress for its idle timeout (ADR-0013).
+  case noProgress
+  case cancelled
+  case notAFolder
+  case itemMissing
+
+  public var description: String {
+    switch self {
+    case .noProgress: return "the download made no progress"
+    case .cancelled: return "cancelled"
+    case .notAFolder: return "the item is not a file"
+    case .itemMissing: return "the item is not in the store"
+    }
+  }
+}
+
+/// Runs an Account's downloads and keeps the paths the File Provider handoff
+/// uses. The engine owns one; nothing here touches the SDK's cache folder.
+///
+/// Staging lifecycle (ADR-0002, `NSFileProviderReplicatedExtension.h:344-356`):
+/// a download writes `<staging>/<identifier>`. A call never receives that file:
+/// it receives an APFS clone in `<staging>/Handoff/<fetch id>`, because the
+/// system clones and unlinks what it is given and Kumo may still need the
+/// source for a second fetch. A completed download with no call waiting keeps
+/// its file so a `requestDownloadForItem` landing can answer from it; the next
+/// fetch clones it and deletes it. A partial file is never offered as content.
+actor AccountDownloads {
+  private struct Waiter {
+    let id: UUID
+    let progress: @Sendable (MegaTransferProgress) -> Void
+    var lastProgress: Date
+    let continuation: CheckedContinuation<URL, any Error>
+  }
+
+  private struct Running {
+    let handle: MegaHandle
+    let path: URL
+    var waiters: [UUID: Waiter]
+  }
+
+  private struct Staged {
+    let handle: MegaHandle
+    let path: URL
+  }
+
+  private let domainIdentifier: String
+  private let storeURL: URL
+  private let stagingURL: URL
+  private let fileProvider: any FileProviderManaging
+  private let clock: any KumoClock
+  private let pending: PendingWork
+  private let idleTimeout: TimeInterval
+
+  private var running: [ItemIdentifier: Running] = [:]
+  private var staged: [ItemIdentifier: Staged] = [:]
+
+  init(
+    domainIdentifier: String,
+    storeURL: URL,
+    stagingURL: URL,
+    fileProvider: any FileProviderManaging,
+    clock: any KumoClock,
+    pending: PendingWork,
+    idleTimeout: TimeInterval = 30
+  ) {
+    self.domainIdentifier = domainIdentifier
+    self.storeURL = storeURL
+    self.stagingURL = stagingURL
+    self.fileProvider = fileProvider
+    self.clock = clock
+    self.pending = pending
+    self.idleTimeout = idleTimeout
+  }
+
+  /// Downloads the file the row names, or attaches to a download already
+  /// running for it. The returned file is a clone; the caller hands it to the
+  /// extension and cannot delete the staged source behind it.
+  func download(
+    item: ItemIdentifier,
+    row: StoredItem,
+    mega: any MegaProtocol,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws -> DownloadedContents {
+    guard row.kind == .file else { throw DownloadFailure.notAFolder }
+
+    if let kept = staged[item] {
+      if kept.handle == row.handle, FileManager.default.fileExists(atPath: kept.path.path) {
+        let handoff = try makeHandoff(from: kept.path)
+        staged[item] = nil
+        try? FileManager.default.removeItem(at: kept.path)
+        return DownloadedContents(path: handoff, handle: kept.handle)
+      }
+      staged[item] = nil
+      try? FileManager.default.removeItem(at: kept.path)
+    }
+
+    if running[item] == nil {
+      start(item: item, row: row, mega: mega)
+    }
+    guard let running = running[item] else { throw DownloadFailure.itemMissing }
+    let handle = running.handle
+
+    let id = UUID()
+    let handoff: URL = try await withCheckedThrowingContinuation { continuation in
+      self.running[item]?.waiters[id] = Waiter(
+        id: id,
+        progress: progress,
+        lastProgress: clock.now,
+        continuation: continuation
+      )
+      Task { [weak self] in await self?.watch(item: item, waiter: id) }
+    }
+    return DownloadedContents(path: handoff, handle: handle)
+  }
+
+  /// Applies the landing rule to a download the SDK resumed by itself after a
+  /// restart (ADR-0013). The file's name is the item identifier.
+  func landResumed(path: URL, handle: MegaHandle) async {
+    guard path.deletingLastPathComponent().standardizedFileURL == stagingURL.standardizedFileURL,
+      let item = ItemIdentifier(hex: path.lastPathComponent)
+    else {
+      return
+    }
+    // A call in this run owns the transfer; its normal completion lands it.
+    guard running[item] == nil else { return }
+    staged[item] = Staged(handle: handle, path: path)
+    await land(item: item, handle: handle, path: path)
+  }
+
+  func cancel(item: ItemIdentifier, mega: any MegaProtocol) async {
+    let stopped = running.removeValue(forKey: item)
+    let kept = staged.removeValue(forKey: item)
+    if let stopped {
+      await mega.cancelDownload(stopped.handle)
+      try? FileManager.default.removeItem(at: stopped.path)
+      for waiter in stopped.waiters.values {
+        waiter.continuation.resume(throwing: DownloadFailure.cancelled)
+      }
+    }
+    if let kept {
+      try? FileManager.default.removeItem(at: kept.path)
+    }
+  }
+
+  /// Deletes what a crash can leave behind: every handoff clone (the system
+  /// unlinks the ones it took) and every staged file whose item left the store.
+  /// A file whose row still exists is kept, because it may be the partial file
+  /// the SDK's transfer cache resumes from.
+  func sweepStaleFiles() {
+    let manager = FileManager.default
+    let handoff = stagingURL.appendingPathComponent("Handoff", isDirectory: true)
+    if let files = try? manager.contentsOfDirectory(at: handoff, includingPropertiesForKeys: nil) {
+      for file in files {
+        try? manager.removeItem(at: file)
+      }
+    }
+    guard
+      let files = try? manager.contentsOfDirectory(
+        at: stagingURL, includingPropertiesForKeys: nil)
+    else {
+      return
+    }
+    let reader = ItemStoreReader(url: storeURL)
+    for file in files where file.lastPathComponent != "Handoff" {
+      let item = ItemIdentifier(hex: file.lastPathComponent)
+      let row = item.flatMap { try? reader.item($0) } ?? nil
+      if row == nil {
+        try? manager.removeItem(at: file)
+      }
+    }
+  }
+
+  private func start(item: ItemIdentifier, row: StoredItem, mega: any MegaProtocol) {
+    let destination = stagingURL.appendingPathComponent(item.hex)
+    running[item] = Running(handle: row.handle, path: destination, waiters: [:])
+    Task { [weak self] in
+      await self?.run(item: item, handle: row.handle, destination: destination, mega: mega)
+    }
+  }
+
+  private func run(
+    item: ItemIdentifier,
+    handle: MegaHandle,
+    destination: URL,
+    mega: any MegaProtocol
+  ) async {
+    await pending.begin()
+    do {
+      try FileManager.default.createDirectory(
+        at: destination.deletingLastPathComponent(),
+        withIntermediateDirectories: true
+      )
+      try await mega.download(handle, to: destination) { [weak self] progress in
+        Task { [weak self] in await self?.noteProgress(item: item, progress: progress) }
+      }
+      await finish(item: item, handle: handle, destination: destination, error: nil)
+    } catch {
+      await finish(item: item, handle: handle, destination: destination, error: error)
+    }
+    await pending.end()
+  }
+
+  private func finish(
+    item: ItemIdentifier,
+    handle: MegaHandle,
+    destination: URL,
+    error: (any Error)?
+  ) async {
+    guard let finished = running.removeValue(forKey: item) else { return }
+    if let error {
+      for waiter in finished.waiters.values {
+        waiter.continuation.resume(throwing: error)
+      }
+      return
+    }
+    if finished.waiters.isEmpty {
+      guard FileManager.default.fileExists(atPath: destination.path) else { return }
+      staged[item] = Staged(handle: handle, path: destination)
+      await land(item: item, handle: handle, path: destination)
+      return
+    }
+    for waiter in finished.waiters.values {
+      do {
+        waiter.continuation.resume(returning: try makeHandoff(from: destination))
+      } catch {
+        waiter.continuation.resume(throwing: error)
+      }
+    }
+    try? FileManager.default.removeItem(at: destination)
+  }
+
+  /// Keeps a finished download only while the row still has its handle, then
+  /// asks the system to fetch it so the file lands on disk (ADR-0013).
+  private func land(item: ItemIdentifier, handle: MegaHandle, path: URL) async {
+    let row = (try? ItemStoreReader(url: storeURL).item(item)) ?? nil
+    guard let row, row.handle == handle else {
+      staged[item] = nil
+      try? FileManager.default.removeItem(at: path)
+      return
+    }
+    await fileProvider.requestDownloadForItem(
+      driveIdentifier: domainIdentifier,
+      itemIdentifier: item.hex
+    )
+  }
+
+  private func noteProgress(item: ItemIdentifier, progress: MegaTransferProgress) {
+    guard var running = running[item] else { return }
+    let now = clock.now
+    for id in running.waiters.keys {
+      running.waiters[id]?.lastProgress = now
+      running.waiters[id]?.progress(progress)
+    }
+    self.running[item] = running
+  }
+
+  private func watch(item: ItemIdentifier, waiter id: UUID) async {
+    while true {
+      guard let waiter = running[item]?.waiters[id] else { return }
+      let remaining =
+        waiter.lastProgress.addingTimeInterval(idleTimeout).timeIntervalSince(clock.now)
+      if remaining <= 0 {
+        timeOut(item: item, waiter: id)
+        return
+      }
+      do {
+        try await clock.sleep(for: remaining)
+      } catch {
+        return
+      }
+    }
+  }
+
+  private func timeOut(item: ItemIdentifier, waiter id: UUID) {
+    guard var running = running[item], let waiter = running.waiters.removeValue(forKey: id) else {
+      return
+    }
+    self.running[item] = running
+    waiter.continuation.resume(throwing: DownloadFailure.noProgress)
+  }
+
+  private func makeHandoff(from source: URL) throws -> URL {
+    let directory = stagingURL.appendingPathComponent("Handoff", isDirectory: true)
+    let destination = directory.appendingPathComponent(UUID().uuidString.lowercased())
+    try FileCloner.clone(from: source, to: destination)
+    return destination
+  }
+}

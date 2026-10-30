@@ -8,19 +8,29 @@ import KumoLogic
 final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   let domain: NSFileProviderDomain
 
-  private let logger: KumoLogger
+  let logger: KumoLogger
   private let variant: Variant?
   private let account: AccountDomain?
   private let isAccountDomain: Bool
+  private let connection: AppConnection?
 
   required convenience init(domain: NSFileProviderDomain) {
     self.init(domain: domain, variant: try? Variant.current())
   }
 
-  init(domain: NSFileProviderDomain, variant: Variant?) {
+  convenience init(domain: NSFileProviderDomain, variant: Variant?) {
+    self.init(
+      domain: domain,
+      variant: variant,
+      connection: variant.map { AppConnection.standard(variant: $0) }
+    )
+  }
+
+  init(domain: NSFileProviderDomain, variant: Variant?, connection: AppConnection?) {
     self.domain = domain
     self.logger = KumoLogger.shared
     self.variant = variant
+    self.connection = connection
     self.account = variant.flatMap { AccountDomain(domain: domain, variant: $0) }
     self.isAccountDomain = UUID(uuidString: domain.identifier.rawValue) != nil
     super.init()
@@ -141,8 +151,32 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
       return Progress()
     }
 
-    completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
-    return Progress()
+    guard isAccountDomain, let account, let connection else {
+      completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
+      return Progress()
+    }
+    guard let item = ItemIdentifier(hex: itemIdentifier.rawValue) else {
+      completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
+      return Progress()
+    }
+    let row: StoredItem
+    do {
+      guard let found = try account.reader.item(item), found.kind == .file else {
+        completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
+        return Progress()
+      }
+      row = found
+    } catch {
+      completionHandler(nil, nil, NSFileProviderError(.serverUnreachable))
+      return Progress()
+    }
+
+    return forwardContents(
+      row: row,
+      item: item,
+      connection: connection,
+      completionHandler: completionHandler
+    )
   }
 
   func createItem(

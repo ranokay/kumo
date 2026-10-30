@@ -39,10 +39,15 @@ public struct FinderItemValue: Sendable, Equatable {
 }
 
 public enum ItemPresentation {
-  /// The content version is the current MEGA handle. The metadata version is a
+  /// The content version is the current MEGA handle, or `contentVersion` when
+  /// the call returned bytes for an older handle: the item then describes the
+  /// bytes File Provider is about to receive. The metadata version is a
   /// deterministic hash, so it is identical in the app, the extension and every
   /// launch; Swift's `Hasher` is seeded per process and cannot be used here.
-  public static func present(_ item: StoredItem) -> FinderItemValue {
+  public static func present(
+    _ item: StoredItem,
+    contentVersion: MegaHandle? = nil
+  ) -> FinderItemValue {
     // MEGA reports no modification date for a folder; Finder shows a date for
     // every item, so a folder uses its creation date.
     let modified = item.modificationDate ?? item.creationDate
@@ -54,7 +59,7 @@ public enum ItemPresentation {
       documentSize: item.kind == .file ? item.size : nil,
       creationDate: item.creationDate,
       contentModificationDate: modified,
-      contentVersion: Data(item.handle.hex.utf8),
+      contentVersion: Data((contentVersion ?? item.handle).hex.utf8),
       metadataVersion: metadataVersion(
         name: item.name,
         parent: item.parent?.hex,

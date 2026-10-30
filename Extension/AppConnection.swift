@@ -1,0 +1,229 @@
+import AppKit
+import Foundation
+import KumoLogic
+
+/// Starts Kumo at most once a minute. The stamp is a file in the app group, so
+/// the limit holds across extension processes, not only in memory (ADR-0002).
+struct AppLaunchLimiter: Sendable {
+  struct Stamp: Codable, Sendable {
+    let lastLaunch: TimeInterval
+  }
+
+  let stampURL: URL
+  let interval: TimeInterval
+
+  init(stampURL: URL, interval: TimeInterval = 60) {
+    self.stampURL = stampURL
+    self.interval = interval
+  }
+
+  func mayLaunch(now: Date) -> Bool {
+    guard
+      let data = try? Data(contentsOf: stampURL),
+      let stamp = try? JSONDecoder().decode(Stamp.self, from: data)
+    else {
+      return true
+    }
+    return now.timeIntervalSince1970 - stamp.lastLaunch >= interval
+  }
+
+  func recordLaunch(now: Date) {
+    try? FileManager.default.createDirectory(
+      at: stampURL.deletingLastPathComponent(),
+      withIntermediateDirectories: true
+    )
+    let stamp = Stamp(lastLaunch: now.timeIntervalSince1970)
+    try? JSONEncoder().encode(stamp).write(to: stampURL, options: .atomic)
+  }
+}
+
+/// How the extension starts Kumo. Tests record launches instead.
+protocol AppLaunching: Sendable {
+  func launchContainingApp(waitingUpTo timeout: TimeInterval) -> Bool
+}
+
+/// Starts the `.app` that contains this `.appex`, by URL. Launching by bundle
+/// identifier could find a stale copy in a build folder, and a test build must
+/// never start the user's Kumo.
+struct WorkspaceAppLauncher: AppLaunching {
+  let appURL: URL
+
+  func launchContainingApp(waitingUpTo timeout: TimeInterval) -> Bool {
+    guard FileManager.default.fileExists(atPath: appURL.path) else { return false }
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = false
+    let box = LaunchResult()
+    let semaphore = DispatchSemaphore(value: 0)
+    NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { _, error in
+      box.store(error == nil)
+      semaphore.signal()
+    }
+    guard semaphore.wait(timeout: .now() + timeout) == .success else { return false }
+    return box.value
+  }
+
+  /// `<...>/Kumo.app/Contents/PlugIns/Kumo.appex` → `<...>/Kumo.app`.
+  static func containingAppURL(bundle: Bundle = .main) -> URL {
+    bundle.bundleURL
+      .deletingLastPathComponent()
+      .deletingLastPathComponent()
+      .deletingLastPathComponent()
+  }
+}
+
+/// The extension's connection to the app over `kumo.sock`. One call fetches a
+/// file; the app's progress messages feed the call's `Progress`. When nothing
+/// listens, it starts Kumo once a minute and waits for its socket.
+struct AppConnection: Sendable {
+  enum Failure: Error, Equatable {
+    case serverUnreachable
+    case cancelled
+    case malformedAnswer
+  }
+
+  /// How long a launched Kumo has to put its socket up. The app's socket comes
+  /// up before its resume, and a cold Kumo Dev starts in about a second on this
+  /// Mac. Staying at 15 seconds leaves the call short of the 30-second
+  /// no-progress rule the app itself enforces (ADR-0013) and inside the
+  /// download time the File Provider header grants.
+  static let defaultLaunchWait: TimeInterval = 15
+
+  let variant: Variant
+  let limiter: AppLaunchLimiter
+  let launcher: any AppLaunching
+  let clock: any KumoClock
+  let launchWait: TimeInterval
+  let downloadTimeout: TimeInterval
+  let logger: KumoLogger
+
+  init(
+    variant: Variant,
+    launcher: any AppLaunching,
+    clock: any KumoClock = SystemKumoClock(),
+    launchWait: TimeInterval = AppConnection.defaultLaunchWait,
+    downloadTimeout: TimeInterval = 40,
+    logger: KumoLogger = .shared
+  ) {
+    self.variant = variant
+    self.launcher = launcher
+    self.clock = clock
+    self.launchWait = launchWait
+    self.downloadTimeout = downloadTimeout
+    self.logger = logger
+    self.limiter = AppLaunchLimiter(stampURL: variant.appLaunchStampURL)
+  }
+
+  static func standard(variant: Variant) -> AppConnection {
+    AppConnection(
+      variant: variant,
+      launcher: WorkspaceAppLauncher(
+        appURL: WorkspaceAppLauncher.containingAppURL()
+      )
+    )
+  }
+
+  /// The staged file's path and the handle of the bytes it holds.
+  func fetchContents(
+    id: UUID,
+    domain: String,
+    item: String,
+    progress: @escaping @Sendable (Int64, Int64) -> Void
+  ) throws -> (path: URL, handle: String) {
+    let request = SocketRequest.fetchContents(id: id, domain: domain, item: item)
+    let answer: SocketAnswer
+    do {
+      answer = try exchange(request, progress: progress)
+    } catch {
+      guard Self.isConnectionFailure(error) else { throw Failure.serverUnreachable }
+      answer = try launchAndRetry(request, progress: progress)
+    }
+
+    switch answer {
+    case .contents(let answerID, let path, let handle):
+      guard answerID == id else { throw Failure.malformedAnswer }
+      return (URL(fileURLWithPath: path), handle)
+    case .cancelled:
+      throw Failure.cancelled
+    case .failure, .appDescription:
+      throw Failure.serverUnreachable
+    }
+  }
+
+  /// Tells the app the system cancelled the call. It is best effort: the open
+  /// fetch answers `.cancelled`, and a lost cancel only leaves the download
+  /// running until the app's next request.
+  func cancel(id: UUID, domain: String, item: String) {
+    let client = ExtensionSocketClient(path: variant.socketURL, timeout: 5)
+    _ = try? client.exchange(.cancelFetch(id: id, domain: domain, item: item))
+  }
+
+  private func launchAndRetry(
+    _ request: SocketRequest,
+    progress: @escaping @Sendable (Int64, Int64) -> Void
+  ) throws -> SocketAnswer {
+    let now = clock.now
+    guard limiter.mayLaunch(now: now) else {
+      logger.info("app launch refused by the one-minute limit")
+      throw Failure.serverUnreachable
+    }
+    limiter.recordLaunch(now: now)
+    let launched = launcher.launchContainingApp(waitingUpTo: 5)
+    logger.info("app launch attempted", .flag(launched))
+    guard launched else {
+      throw Failure.serverUnreachable
+    }
+
+    let deadline = now.addingTimeInterval(launchWait)
+    while clock.now < deadline {
+      Thread.sleep(forTimeInterval: 0.1)
+      do {
+        return try exchange(request, progress: progress)
+      } catch {
+        guard Self.isConnectionFailure(error) else { throw Failure.serverUnreachable }
+      }
+    }
+    throw Failure.serverUnreachable
+  }
+
+  private func exchange(
+    _ request: SocketRequest,
+    progress: @escaping @Sendable (Int64, Int64) -> Void
+  ) throws -> SocketAnswer {
+    let client = ExtensionSocketClient(path: variant.socketURL, timeout: downloadTimeout)
+    return try client.exchange(
+      request,
+      progress: { value in
+        if case .download(_, let transferred, let total) = value {
+          progress(transferred, total)
+        }
+      }
+    )
+  }
+
+  private static func isConnectionFailure(_ error: any Error) -> Bool {
+    guard let socket = error as? UnixSocketError else { return false }
+    switch socket {
+    case .connectFailed, .createFailed, .closed, .timedOut:
+      return true
+    default:
+      return false
+    }
+  }
+}
+
+nonisolated private final class LaunchResult: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored = false
+
+  var value: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return stored
+  }
+
+  func store(_ launched: Bool) {
+    lock.lock()
+    stored = launched
+    lock.unlock()
+  }
+}

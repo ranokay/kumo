@@ -28,6 +28,8 @@
 	<dict>
 		<key>NSExtensionFileProviderDocumentGroup</key>
 		<string>$(KUMO_APP_GROUP)</string>
+		<key>NSExtensionFileProviderDownloadPipelineDepth</key>
+		<integer>8</integer>
 		<key>NSExtensionFileProviderReplicatedExtension</key>
 		<true/>
 		<key>NSExtensionFileProviderSupportsEnumeration</key>

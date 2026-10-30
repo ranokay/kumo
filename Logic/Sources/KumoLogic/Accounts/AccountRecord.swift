@@ -122,6 +122,18 @@ public protocol FileProviderManaging: Sendable {
   /// Waits for the system to catch up with the Drive and the provider. It never
   /// answers for a turned-off Drive, so `timeout` always applies.
   func waitForStabilization(identifier: String, timeout: TimeInterval) async throws
+  /// Asks the system to download the item, which makes it call `fetchContents`.
+  func requestDownloadForItem(driveIdentifier: String, itemIdentifier: String) async
+  /// Clears `error` on every item a Drive failed with it (ADR-0012).
+  func signalErrorResolved(driveIdentifier: String, error: FileProviderResolvedError) async
+  /// Turns a downloaded item back into a Placeholder (Finder's Remove Download).
+  func evictItem(driveIdentifier: String, itemIdentifier: String) async throws
+}
+
+/// The errors `signalErrorResolved` can clear, as the app names them on a
+/// Drive's manager.
+public enum FileProviderResolvedError: Sendable, Equatable {
+  case serverUnreachable
 }
 
 /// Builds one MEGA client per Account. Its cache folder is keyed by the same

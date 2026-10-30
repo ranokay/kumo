@@ -13,6 +13,12 @@ public struct MegaHandle: Hashable, Sendable, Comparable, RawRepresentable, Cust
     self.rawValue = rawValue
   }
 
+  /// Reads the 16 hex characters Kumo writes for a handle.
+  public init?(hex: String) {
+    guard hex.count == 16, let value = UInt64(hex, radix: 16) else { return nil }
+    self.rawValue = value
+  }
+
   public static func < (lhs: MegaHandle, rhs: MegaHandle) -> Bool {
     lhs.rawValue < rhs.rawValue
   }
@@ -106,6 +112,32 @@ public struct MegaFetchProgress: Sendable, Equatable {
   }
 }
 
+/// Bytes a file download has written and the size it is heading for.
+public struct MegaTransferProgress: Sendable, Equatable {
+  public let transferred: Int64
+  public let total: Int64
+
+  public init(transferred: Int64, total: Int64) {
+    self.transferred = transferred
+    self.total = total
+  }
+}
+
+/// A download the SDK finished without Kumo asking in this run: one it resumed
+/// from its transfer cache after a restart (ADR-0013). The path is the file the
+/// SDK wrote, named after the item identifier, so the app can land it.
+public struct MegaDownloadCompletion: Sendable, Equatable {
+  public let path: URL
+  public let handle: MegaHandle
+  public let size: Int64
+
+  public init(path: URL, handle: MegaHandle, size: Int64) {
+    self.path = path
+    self.handle = handle
+    self.size = size
+  }
+}
+
 /// Kumo's typed view of MEGA's failures. Codes come from `megaapi.h`'s `ErrorCodes`,
 /// or from Kumo where the SDK has no code for the state.
 public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
@@ -130,6 +162,8 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
   case missingAccountEmail
   /// A session-list row carried no user agent.
   case missingUserAgent
+  /// A download or upload was cancelled, either by the user or by Kumo.
+  case cancelled
   /// Every other code, kept with MEGA's text so the app can name the cause.
   case mega(code: Int, message: String)
 
@@ -146,6 +180,7 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
     case .sessionRowMissing: return "MEGA's session list has no current row"
     case .missingAccountEmail: return "MEGA has no email for the Account"
     case .missingUserAgent: return "the session row has no user agent"
+    case .cancelled: return "cancelled"
     case .mega(let code, let message): return "MEGA error \(code): \(message)"
     }
   }
@@ -169,6 +204,7 @@ extension MegaError: CustomNSError {
     case .sessionRowMissing: return -1005
     case .missingAccountEmail: return -1006
     case .missingUserAgent: return -1007
+    case .cancelled: return -1008
     case .mega(let code, _): return code
     }
   }
@@ -192,5 +228,20 @@ public protocol MegaProtocol: Sendable {
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode
   /// Deletes a node and its descendants for good. It never moves them to the Rubbish Bin.
   func remove(_ handle: MegaHandle) async throws
+  /// Downloads the file to `url`, reporting the bytes it writes. The bytes land
+  /// in the file the caller names, so a restart can resume from it (ADR-0013).
+  func download(
+    _ handle: MegaHandle,
+    to url: URL,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws
+  /// Stops a download this client started. It does nothing when none runs.
+  func cancelDownload(_ handle: MegaHandle) async
+  /// Downloads that finished without a call in this run, because the SDK
+  /// resumed them from its transfer cache after Kumo restarted.
+  func downloadCompletions() -> AsyncStream<MegaDownloadCompletion>
+  /// Retries MEGA's pending connections. Every extension request does this
+  /// before it answers (#15).
+  func retryPendingConnections() async throws
   func logout() async throws
 }

@@ -33,6 +33,7 @@ struct EvaluatedItem {
   var parentIdentifier: String? { fields["parentItemIdentifier"] }
   var filename: String? { fields["filename"] ?? fields["displayName"] }
   var isFolder: Bool? { fields["isFolder"].map { $0 == "1" } }
+  var isDownloaded: Bool? { fields["isDownloaded"].map { $0 == "1" } }
   var size: Int64? { fields["documentSize"].flatMap(Int64.init) }
   var creationDate: Date? { fields["creationDate"].flatMap(Self.date(from:)) }
   var modificationDate: Date? { fields["contentModificationDate"].flatMap(Self.date(from:)) }

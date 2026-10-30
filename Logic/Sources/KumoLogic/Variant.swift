@@ -37,6 +37,20 @@ public struct Variant: Sendable, Equatable {
     containerURL.appendingPathComponent("ItemStore")
   }
 
+  /// The app's download staging folder. A download writes
+  /// `Downloads/<item identifier>`; the File Provider handoff clones land in
+  /// `Downloads/Handoff/` (ADR-0002). The SDK's own cache stays in
+  /// `MegaSDK/`, outside this folder, so a sweep here never touches it.
+  public var downloadStagingURL: URL {
+    containerURL.appendingPathComponent("Downloads", isDirectory: true)
+  }
+
+  /// The app-group file that holds the last time an extension process started
+  /// Kumo, so the once-a-minute limit survives extension restarts.
+  public var appLaunchStampURL: URL {
+    containerURL.appendingPathComponent("AppLaunch.json")
+  }
+
   /// The store an Account's domain reads, keyed by its random domain identifier
   /// (ADR-0010). The extension finds it from `domain.identifier` alone.
   public func storeURL(forDomain identifier: String) -> URL {
