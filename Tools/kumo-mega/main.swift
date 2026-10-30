@@ -63,7 +63,7 @@ enum KumoMegaCLI {
       try await mega.fetchNodes { _ in }
       let node = try await resolve(path, in: mega)
       let url = URL(fileURLWithPath: destination)
-      try await mega.download(node.handle, to: url) { progress in
+      try await mega.download(node.handle, as: MegaDownloadToken(), to: url) { progress in
         if progress.transferred == progress.total || progress.transferred == 0 {
           print("DOWNLOAD transferred=\(progress.transferred) total=\(progress.total)")
         }

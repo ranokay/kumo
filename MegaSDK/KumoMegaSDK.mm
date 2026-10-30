@@ -11,8 +11,11 @@
 
 struct KumoMegaClientState {
   std::string accountLabel;
-  /// One cancel token per node with a download running in this client.
-  std::map<uint64_t, mega::MegaCancelToken *> downloads;
+  /// One cancel token per download run in this client, keyed by run
+  /// identifier. The mutex guards the map and the token pointers, because the
+  /// caller starts and cancels while the SDK thread finishes.
+  std::mutex downloadsMutex;
+  std::map<std::string, std::shared_ptr<mega::MegaCancelToken>> downloads;
   /// The listener that reports downloads the SDK resumed after a restart.
   /// It must die after the MegaApi joins its worker thread, so `api` is
   /// declared last.
@@ -778,6 +781,7 @@ NSString *KumoUserAgent() {
 }
 
 - (void)startDownloadOfNode:(uint64_t)handle
+                 identifier:(NSString *)identifier
                 destination:(NSString *)destination
                    progress:(void (^)(KumoMegaTransferProgress *))progress
                  completion:(void (^)(KumoMegaFailure *_Nullable))completion {
@@ -794,8 +798,15 @@ NSString *KumoUserAgent() {
   }
 
   KumoMegaClientState *state = _state.get();
-  mega::MegaCancelToken *token = mega::MegaCancelToken::createInstance();
-  state->downloads[handle] = token;
+  const std::string runID(identifier.UTF8String);
+  std::shared_ptr<mega::MegaCancelToken> token(
+      mega::MegaCancelToken::createInstance(), [](mega::MegaCancelToken *value) {
+        delete value;
+      });
+  {
+    std::lock_guard<std::mutex> lock(state->downloadsMutex);
+    state->downloads[runID] = token;
+  }
   auto *listener = new KumoTransferListener(
       ^(long long transferred, long long total) {
         if (progress) {
@@ -804,10 +815,12 @@ NSString *KumoUserAgent() {
         }
       },
       ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
-        auto it = state->downloads.find(handle);
-        if (it != state->downloads.end()) {
-          delete it->second;
-          state->downloads.erase(it);
+        {
+          std::lock_guard<std::mutex> lock(state->downloadsMutex);
+          auto it = state->downloads.find(runID);
+          if (it != state->downloads.end() && it->second == token) {
+            state->downloads.erase(it);
+          }
         }
         KumoMegaFailure *failure = nil;
         if (transfer && transfer->getState() == mega::MegaTransfer::STATE_CANCELLED) {
@@ -817,17 +830,25 @@ NSString *KumoUserAgent() {
         }
         completion(failure);
       });
-  api->startDownload(node.get(), destination.UTF8String, NULL, state->runID.UTF8String, false, token,
-                     mega::MegaTransfer::COLLISION_CHECK_FINGERPRINT,
+  api->startDownload(node.get(), destination.UTF8String, NULL, state->runID.UTF8String, false,
+                     token.get(), mega::MegaTransfer::COLLISION_CHECK_FINGERPRINT,
                      mega::MegaTransfer::COLLISION_RESOLUTION_OVERWRITE, false, listener);
 }
 
-- (void)cancelDownloadOfNode:(uint64_t)handle {
-  auto it = _state->downloads.find(handle);
-  if (it == _state->downloads.end()) {
-    return;
+- (void)cancelDownloadWithIdentifier:(NSString *)identifier {
+  KumoMegaClientState *state = _state.get();
+  std::shared_ptr<mega::MegaCancelToken> token;
+  {
+    std::lock_guard<std::mutex> lock(state->downloadsMutex);
+    auto it = state->downloads.find(identifier.UTF8String);
+    if (it == state->downloads.end()) {
+      return;
+    }
+    token = it->second;
   }
-  it->second->cancel();
+  // The shared_ptr keeps the token alive even if the finish block erases it
+  // before cancel() returns.
+  token->cancel();
 }
 
 - (void)setResumedDownloadHandler:(void (^)(NSString *, uint64_t, long long))handler {

@@ -48,6 +48,7 @@ actor AccountDownloads {
   }
 
   private struct Running {
+    let token: MegaDownloadToken
     let handle: MegaHandle
     let path: URL
     var waiters: [UUID: Waiter]
@@ -146,8 +147,12 @@ actor AccountDownloads {
     let stopped = running.removeValue(forKey: item)
     let kept = staged.removeValue(forKey: item)
     if let stopped {
-      await mega.cancelDownload(stopped.handle)
-      try? FileManager.default.removeItem(at: stopped.path)
+      await mega.cancelDownload(stopped.handle, as: stopped.token)
+      // A fetch that arrived while the cancel was in flight may have started a
+      // new run at the same path; only delete it when the item is still idle.
+      if running[item] == nil {
+        try? FileManager.default.removeItem(at: stopped.path)
+      }
       for waiter in stopped.waiters.values {
         waiter.continuation.resume(throwing: DownloadFailure.cancelled)
       }
@@ -187,14 +192,22 @@ actor AccountDownloads {
 
   private func start(item: ItemIdentifier, row: StoredItem, mega: any MegaProtocol) {
     let destination = stagingURL.appendingPathComponent(item.hex)
-    running[item] = Running(handle: row.handle, path: destination, waiters: [:])
+    let token = MegaDownloadToken()
+    running[item] = Running(token: token, handle: row.handle, path: destination, waiters: [:])
     Task { [weak self] in
-      await self?.run(item: item, handle: row.handle, destination: destination, mega: mega)
+      await self?.run(
+        item: item,
+        token: token,
+        handle: row.handle,
+        destination: destination,
+        mega: mega
+      )
     }
   }
 
   private func run(
     item: ItemIdentifier,
+    token: MegaDownloadToken,
     handle: MegaHandle,
     destination: URL,
     mega: any MegaProtocol
@@ -205,23 +218,31 @@ actor AccountDownloads {
         at: destination.deletingLastPathComponent(),
         withIntermediateDirectories: true
       )
-      try await mega.download(handle, to: destination) { [weak self] progress in
-        Task { [weak self] in await self?.noteProgress(item: item, progress: progress) }
+      try await mega.download(handle, as: token, to: destination) { [weak self] progress in
+        Task { [weak self] in
+          await self?.noteProgress(item: item, token: token, progress: progress)
+        }
       }
-      await finish(item: item, handle: handle, destination: destination, error: nil)
+      await finish(
+        item: item, token: token, handle: handle, destination: destination, error: nil)
     } catch {
-      await finish(item: item, handle: handle, destination: destination, error: error)
+      await finish(
+        item: item, token: token, handle: handle, destination: destination, error: error)
     }
     await pending.end()
   }
 
   private func finish(
     item: ItemIdentifier,
+    token: MegaDownloadToken,
     handle: MegaHandle,
     destination: URL,
     error: (any Error)?
   ) async {
-    guard let finished = running.removeValue(forKey: item) else { return }
+    // A run that a cancel or a newer fetch replaced must not touch the record
+    // that holds the item now, nor the file it is writing.
+    guard let finished = running[item], finished.token == token else { return }
+    running[item] = nil
     if let error {
       for waiter in finished.waiters.values {
         waiter.continuation.resume(throwing: error)
@@ -259,8 +280,12 @@ actor AccountDownloads {
     )
   }
 
-  private func noteProgress(item: ItemIdentifier, progress: MegaTransferProgress) {
-    guard var running = running[item] else { return }
+  private func noteProgress(
+    item: ItemIdentifier,
+    token: MegaDownloadToken,
+    progress: MegaTransferProgress
+  ) {
+    guard var running = running[item], running.token == token else { return }
     let now = clock.now
     for id in running.waiters.keys {
       running.waiters[id]?.lastProgress = now

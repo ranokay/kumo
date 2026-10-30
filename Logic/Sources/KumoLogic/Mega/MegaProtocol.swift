@@ -112,6 +112,20 @@ public struct MegaFetchProgress: Sendable, Equatable {
   }
 }
 
+/// One run of a download. A cancel or a completion carries its run's token, so
+/// a stale event never touches a newer download of the same file.
+public struct MegaDownloadToken: Hashable, Sendable, CustomStringConvertible {
+  public let rawValue: UUID
+
+  public init(rawValue: UUID = UUID()) {
+    self.rawValue = rawValue
+  }
+
+  public var description: String {
+    rawValue.uuidString
+  }
+}
+
 /// Bytes a file download has written and the size it is heading for.
 public struct MegaTransferProgress: Sendable, Equatable {
   public let transferred: Int64
@@ -232,11 +246,13 @@ public protocol MegaProtocol: Sendable {
   /// in the file the caller names, so a restart can resume from it (ADR-0013).
   func download(
     _ handle: MegaHandle,
+    as token: MegaDownloadToken,
     to url: URL,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws
-  /// Stops a download this client started. It does nothing when none runs.
-  func cancelDownload(_ handle: MegaHandle) async
+  /// Stops the download run `token` identifies. It does nothing when that run
+  /// already ended.
+  func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async
   /// Downloads that finished without a call in this run, because the SDK
   /// resumed them from its transfer cache after Kumo restarted.
   func downloadCompletions() -> AsyncStream<MegaDownloadCompletion>

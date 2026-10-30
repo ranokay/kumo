@@ -233,14 +233,15 @@ final class GatedMega: MegaProtocol, @unchecked Sendable {
 
   func download(
     _ handle: MegaHandle,
+    as token: MegaDownloadToken,
     to url: URL,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws {
-    try await inner.download(handle, to: url, progress: progress)
+    try await inner.download(handle, as: token, to: url, progress: progress)
   }
 
-  func cancelDownload(_ handle: MegaHandle) async {
-    await inner.cancelDownload(handle)
+  func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async {
+    await inner.cancelDownload(handle, as: token)
   }
 
   func downloadCompletions() -> AsyncStream<MegaDownloadCompletion> {

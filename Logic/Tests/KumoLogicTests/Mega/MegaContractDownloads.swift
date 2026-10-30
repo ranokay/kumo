@@ -20,7 +20,8 @@ extension MegaContract {
       let destination = directory.appendingPathComponent(node.name)
 
       let recorder = MegaDownloadRecorder()
-      try await mega.download(node.handle, to: destination) { progress in
+      try await mega.download(node.handle, as: MegaDownloadToken(), to: destination) {
+        progress in
         recorder.record(progress)
       }
 
@@ -56,10 +57,11 @@ extension MegaContract {
       defer { try? FileManager.default.removeItem(at: directory) }
       let destination = directory.appendingPathComponent(node.name)
       let recorder = MegaDownloadRecorder()
+      let token = MegaDownloadToken()
 
       let download = Task { () -> String in
         do {
-          try await mega.download(handle, to: destination) { progress in
+          try await mega.download(handle, as: token, to: destination) { progress in
             recorder.record(progress)
           }
           return "finished"
@@ -70,7 +72,7 @@ extension MegaContract {
 
       let started = await waitForProgress(recorder)
       #expect(started, "the download never started")
-      await mega.cancelDownload(handle)
+      await mega.cancelDownload(handle, as: token)
       let result = await download.value
       #expect(result.contains("cancelled"), "the download ended with \(result)")
 

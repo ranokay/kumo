@@ -169,7 +169,7 @@ From [Opening a Placeholder downloads it](https://github.com/ranokay/kumo/issues
 | OPEN-1 | Opening a Placeholder downloads it; `fileproviderctl evaluate` reports `isDownloaded = 1` | Live |
 | OPEN-2 | With Kumo quit, opening a Placeholder starts it and the file downloads | Live |
 | OPEN-3 | Remove Download turns the file back into a Placeholder, and opening it downloads it again | Live |
-| OPEN-4 | Cancelling a fetch cancels the SDK download, deletes its staged bytes and ends the call with `NSUserCancelledError`; the file stays a Placeholder | Logic, Extension, Live (where Finder's progress can be cancelled) |
+| OPEN-4 | Cancelling a fetch cancels the SDK download, deletes its staged bytes and ends the call with `NSUserCancelledError`; the file stays a Placeholder. Live, quitting the reading app cancels its fetch | Logic, Extension, Live |
 | OPEN-5 | A download with no progress for 30 seconds fails its call with `serverUnreachable` while the SDK carries on; one that finishes with no call waiting lands through `requestDownloadForItem`, unless the item changed or left the Drive. The same rule covers a download the SDK resumed after a restart | Logic |
 | OPEN-6 | When the socket doesn't answer, the extension starts the app that contains its `.appex` at most once a minute, across extension processes, and otherwise answers `serverUnreachable`; a launch that brings the app up inside the bounded wait returns the staged file | Extension |
 | OPEN-7 | A call whose row moved on returns the downloaded content version; a second fetch of a landed download answers from the staged file without another download | Logic, Extension |

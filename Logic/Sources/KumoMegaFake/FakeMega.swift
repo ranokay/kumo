@@ -112,6 +112,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
 
   public func download(
     _ handle: MegaHandle,
+    as token: MegaDownloadToken,
     to url: URL,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws {
@@ -119,9 +120,9 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     let node = try server.node(handle, email: email)
     guard node.kind == .file else { throw MegaError.nodeNotFound(handle) }
     let total = node.size ?? 0
-    server.downloads.begin(handle)
+    server.downloads.begin(token)
     progress(MegaTransferProgress(transferred: 0, total: total))
-    if await server.downloads.waitIfStalled(handle) {
+    if await server.downloads.waitIfStalled(handle, token: token) {
       throw MegaError.cancelled
     }
 
@@ -139,7 +140,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       var offset = 0
       let chunk = 1 << 16
       while offset < content.count {
-        if server.downloads.isCancelled(handle) { throw MegaError.cancelled }
+        if server.downloads.isCancelled(token) { throw MegaError.cancelled }
         let end = min(offset + chunk, content.count)
         try file.write(contentsOf: content[offset..<end])
         offset = end
@@ -152,7 +153,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     // cancel to arrive first.
     var written: Int64 = 0
     while written < total {
-      if server.downloads.isCancelled(handle) { throw MegaError.cancelled }
+      if server.downloads.isCancelled(token) { throw MegaError.cancelled }
       let step = min(Int64(1 << 20), total - written)
       try file.write(contentsOf: Data(repeating: 0, count: Int(step)))
       written += step
@@ -163,8 +164,8 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     }
   }
 
-  public func cancelDownload(_ handle: MegaHandle) async {
-    server.downloads.cancel(handle)
+  public func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async {
+    await server.downloads.cancel(handle, token: token)
   }
 
   public func downloadCompletions() -> AsyncStream<MegaDownloadCompletion> {

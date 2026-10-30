@@ -35,10 +35,16 @@ final class AnswerServer: @unchecked Sendable {
           .answer(request.commandName),
           .identifier(request.requestID.uuidString)
         )
+        // Progress written through `send` never reaches `sent`, so log it here:
+        // it is the receipt that Finder's progress follows the byte counts.
+        let logged: @Sendable (SocketMessage) -> Void = { value in
+          logSent(value, logger: logger)
+          send(value)
+        }
         let box = ReplyBox()
         let semaphore = DispatchSemaphore(value: 0)
         Task {
-          box.store(await handler(request, send))
+          box.store(await handler(request, logged))
           semaphore.signal()
         }
         semaphore.wait()

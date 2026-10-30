@@ -45,11 +45,11 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
       : [.allowsReading, .allowsEvicting]
   }
 
-  /// Unkept files stay evictable, so Finder's Remove Download and the system's
-  /// disk-pressure cleanup can free their bytes (ADR-0013).
-  var contentPolicy: NSFileProviderContentPolicy {
-    .downloadLazily
-  }
+  // `contentPolicy` is left at Apple's `.inherited` default: an explicit
+  // policy on every item would override what a marked folder hands down, so
+  // Keep Downloaded on a folder could never reach its files. The root's
+  // default is download-lazily and evictable, which is what unkept files need
+  // (ADR-0013). Eviction is requested by the `allowsEvicting` capability above.
 
   var itemVersion: NSFileProviderItemVersion {
     NSFileProviderItemVersion(

@@ -42,9 +42,10 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 
   private let client: KumoMegaClient
   private let completions: AsyncStream<MegaDownloadCompletion>
-  /// Handles cancelled before their SDK transfer was registered, so a cancel
-  /// that beats the download still stops it.
-  private let cancelledBeforeStart = Mutex<Set<MegaHandle>>([])
+  /// Download runs cancelled before their SDK transfer was registered, so a
+  /// cancel that beats the download still stops it. Keyed by run, so a stale
+  /// cancel never fails a newer download of the same file.
+  private let cancelledBeforeStart = Mutex<Set<MegaDownloadToken>>([])
 
   public init(cacheDirectory: URL, accountLabel: String? = nil) {
     let client = KumoMegaClient(basePath: cacheDirectory.path, accountLabel: accountLabel)
@@ -284,16 +285,18 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 extension MegaSDKAdapter {
   public func download(
     _ handle: MegaHandle,
+    as token: MegaDownloadToken,
     to url: URL,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws {
-    let cancelled = cancelledBeforeStart.withLock { $0.remove(handle) != nil }
+    let cancelled = cancelledBeforeStart.withLock { $0.remove(token) != nil }
     if cancelled {
       throw MegaError.cancelled
     }
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       client.startDownload(
         ofNode: handle.rawValue,
+        identifier: token.rawValue.uuidString,
         destination: url.path,
         progress: { value in
           progress(
@@ -301,7 +304,7 @@ extension MegaSDKAdapter {
           )
         },
         completion: { failure in
-          _ = self.cancelledBeforeStart.withLock { $0.remove(handle) }
+          _ = self.cancelledBeforeStart.withLock { $0.remove(token) }
           if let failure {
             continuation.resume(throwing: Self.generalError(failure, node: handle))
           } else {
@@ -314,9 +317,9 @@ extension MegaSDKAdapter {
 
   // The protocol requires an async call; the SDK cancel is synchronous.
   // swiftlint:disable:next async_without_await
-  public func cancelDownload(_ handle: MegaHandle) async {
-    cancelledBeforeStart.withLock { _ = $0.insert(handle) }
-    client.cancelDownload(ofNode: handle.rawValue)
+  public func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async {
+    cancelledBeforeStart.withLock { _ = $0.insert(token) }
+    client.cancelDownload(withIdentifier: token.rawValue.uuidString)
   }
 
   public func downloadCompletions() -> AsyncStream<MegaDownloadCompletion> {

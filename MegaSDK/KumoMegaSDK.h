@@ -163,13 +163,17 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Downloads the file to `destination`, which is a full file path. The SDK
 /// keeps its own transfer cache, so a later request for the same file resumes
 /// a partial download.
+/// Downloads the file to `destination` for one run `identifier`. Each run has
+/// its own cancel token, so a stale cancel or completion never touches a newer
+/// download of the same node.
 - (void)startDownloadOfNode:(uint64_t)handle
+                 identifier:(NSString *)identifier
                 destination:(NSString *)destination
                    progress:(void (^)(KumoMegaTransferProgress *progress))progress
                  completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
 
-/// Cancels this client's download of the node. It does nothing when none runs.
-- (void)cancelDownloadOfNode:(uint64_t)handle;
+/// Cancels the run `identifier` started. It does nothing when that run ended.
+- (void)cancelDownloadWithIdentifier:(NSString *)identifier;
 
 /// Downloads the SDK resumed from its transfer cache after a restart, and so
 /// finished without a call in this run. Only transfers this client did not
