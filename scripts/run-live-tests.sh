@@ -63,10 +63,15 @@ end_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
 log_file="$results/kumo-window.log"
 # Kumo Dev is selected by its subsystem, not its process name: the user's Kumo
 # runs under the same name and must never appear in a test's results.
+log_status=0
 /usr/bin/log show --info --start "$start_stamp" --end "$end_stamp" \
   --predicate 'subsystem == "dev.ranokay.kumo.dev" OR process == "fileproviderd"' \
-  >"$log_file" || true
+  >"$log_file" || log_status=$?
 chmod 600 "$log_file" 2>/dev/null || true
+if ((log_status != 0)); then
+  echo "live tests: log show failed with status $log_status" >&2
+  status=1
+fi
 
 # The password reaches Kumo Dev in the debug frame and must not be logged. Only
 # Kumo Dev's own subsystem lines count; fileproviderd is not Kumo Dev.
