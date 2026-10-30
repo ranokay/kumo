@@ -10,10 +10,14 @@ let package = Package(
     .library(name: "KumoMegaFake", targets: ["KumoMegaFake"]),
   ],
   targets: [
+    // MEGA's .megaignore regex engine: std::regex behind a plain C interface.
+    // Swift modules never enable C++ interoperability.
+    .target(name: "KumoRegex"),
     // Debug builds carry Kumo Dev's debug socket protocol and switches. Release
     // builds compile them out, so the commands and socket name never ship.
     .target(
       name: "KumoLogic",
+      dependencies: ["KumoRegex"],
       swiftSettings: [
         .swiftLanguageMode(.v6),
         .define("KUMO_DEBUG", .when(configuration: .debug)),
