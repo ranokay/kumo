@@ -1,7 +1,6 @@
 #if KUMO_DEV
   import Foundation
   import KumoLogic
-  import os
 
   @preconcurrency import FileProvider
 
@@ -21,65 +20,66 @@
       NSFileProviderDomain(identifier: probeIdentifier, displayName: probeDisplayName)
     }
 
-    private let logger: Logger
+    private let logger: KumoLogger
 
-    init(logger: Logger) {
+    init(logger: KumoLogger) {
       self.logger = logger
     }
 
     func start(arguments: [String]) async {
-      let pid = ProcessInfo.processInfo.processIdentifier
       let domains = (try? await NSFileProviderManager.domains()) ?? []
 
       if let drive = domains.first(where: { $0.identifier == Self.domainIdentifier }) {
-        logger.info(
-          "debug drive present id=kumo-debug userEnabled=\(drive.userEnabled, privacy: .public) pid=\(pid, privacy: .public)"
-        )
+        logger.info("debug drive present", .flag(drive.userEnabled))
       } else {
         do {
           try await add(Self.debugDomain)
-          logger.info("debug drive added id=kumo-debug pid=\(pid, privacy: .public)")
+          logger.info("debug drive added")
         } catch {
           logger.error(
-            "debug drive add failed pid=\(pid, privacy: .public) error=\(String(describing: error), privacy: .public)"
+            "debug drive add failed",
+            .error(domain: "fileprovider", code: 0, description: String(describing: error))
           )
         }
       }
 
       if arguments.contains("--signal-drive") {
-        await signalDebugDrive(pid: pid)
+        await signalDebugDrive()
       }
 
       if arguments.contains("--probe-domain") {
-        await probe(pid: pid)
+        await probe()
       }
 
       if let index = arguments.firstIndex(of: "--remove-domain"),
         arguments.indices.contains(index + 1)
       {
-        await removeDomain(identifier: arguments[index + 1], pid: pid)
+        await removeDomain(identifier: arguments[index + 1])
       }
     }
 
-    private func removeDomain(identifier: String, pid: Int32) async {
+    private func removeDomain(identifier: String) async {
       let domain = NSFileProviderDomain(
         identifier: NSFileProviderDomainIdentifier(identifier),
         displayName: ""
       )
       do {
         try await remove(domain)
-        logger.info(
-          "remove domain done id=\(identifier, privacy: .public) pid=\(pid, privacy: .public)")
+        logger.info("remove domain done", .identifier(identifier))
       } catch {
         logger.error(
-          "remove domain failed id=\(identifier, privacy: .public) error=\(String(describing: error), privacy: .public) pid=\(pid, privacy: .public)"
+          "remove domain failed",
+          .identifier(identifier),
+          .error(domain: "fileprovider", code: 0, description: String(describing: error))
         )
       }
     }
 
-    private func signalDebugDrive(pid: Int32) async {
+    private func signalDebugDrive() async {
       guard let manager = NSFileProviderManager(for: Self.debugDomain) else {
-        logger.error("debug drive signal failed pid=\(pid, privacy: .public) reason=no manager")
+        logger.error(
+          "debug drive signal failed",
+          .error(domain: "fileprovider", code: 0, description: "no manager"))
         return
       }
       let logger = self.logger
@@ -88,12 +88,12 @@
           manager.signalEnumerator(for: container) { error in
             if let error {
               logger.error(
-                "debug drive signal failed container=\(container.rawValue, privacy: .public) pid=\(pid, privacy: .public) error=\(String(describing: error), privacy: .public)"
+                "debug drive signal failed",
+                .identifier(container.rawValue),
+                .error(domain: "fileprovider", code: 0, description: String(describing: error))
               )
             } else {
-              logger.info(
-                "debug drive signalled container=\(container.rawValue, privacy: .public) pid=\(pid, privacy: .public)"
-              )
+              logger.info("debug drive signalled", .identifier(container.rawValue))
             }
             continuation.resume()
           }
@@ -101,8 +101,8 @@
       }
     }
 
-    private func probe(pid: Int32) async {
-      logger.info("probe requested pid=\(pid, privacy: .public)")
+    private func probe() async {
+      logger.info("probe requested")
 
       if ((try? await NSFileProviderManager.domains()) ?? []).contains(where: {
         $0.identifier == Self.probeIdentifier
@@ -112,10 +112,11 @@
 
       do {
         try await add(Self.probeDomain)
-        logger.info("probe domain added id=kumo-debug-probe pid=\(pid, privacy: .public)")
+        logger.info("probe domain added")
       } catch {
         logger.error(
-          "probe domain add failed pid=\(pid, privacy: .public) error=\(String(describing: error), privacy: .public)"
+          "probe domain add failed",
+          .error(domain: "fileprovider", code: 0, description: String(describing: error))
         )
         return
       }
@@ -124,15 +125,14 @@
         if let probe = ((try? await NSFileProviderManager.domains()) ?? []).first(where: {
           $0.identifier == Self.probeIdentifier
         }) {
-          logger.info(
-            "probe domain present id=kumo-debug-probe userEnabled=\(probe.userEnabled, privacy: .public) pid=\(pid, privacy: .public)"
-          )
+          logger.info("probe domain present", .flag(probe.userEnabled))
           do {
             try await remove(probe)
-            logger.info("probe domain removed pid=\(pid, privacy: .public)")
+            logger.info("probe domain removed")
           } catch {
             logger.error(
-              "probe domain remove failed pid=\(pid, privacy: .public) error=\(String(describing: error), privacy: .public)"
+              "probe domain remove failed",
+              .error(domain: "fileprovider", code: 0, description: String(describing: error))
             )
           }
           return
@@ -140,7 +140,7 @@
         try? await Task.sleep(for: .milliseconds(250))
       }
 
-      logger.error("probe domain did not appear pid=\(pid, privacy: .public)")
+      logger.error("probe domain did not appear")
     }
 
     private func add(_ domain: NSFileProviderDomain) async throws {
@@ -174,24 +174,28 @@
   /// overwrites the same two files on every exchange.
   nonisolated struct ContainerCheck: Sendable {
     let variant: Variant
-    let logger: Logger
+    let logger: KumoLogger
 
     func recordAnswer() {
-      let pid = ProcessInfo.processInfo.processIdentifier
       let receipts = ContainerReceipts(directoryURL: variant.containerCheckURL)
 
       if let request = try? receipts.read(name: "request") {
         logger.info(
-          "app read \(receipts.url(forName: "request").path, privacy: .public) text=\(request, privacy: .public) pid=\(pid, privacy: .public)"
+          "app read the container-check request",
+          .path(receipts.url(forName: "request").path),
+          .answer(request)
         )
       } else {
         logger.error(
-          "app could not read \(receipts.url(forName: "request").path, privacy: .public) pid=\(pid, privacy: .public)"
+          "app could not read the container-check request",
+          .path(receipts.url(forName: "request").path)
         )
       }
 
-      if let url = try? receipts.write("pid \(pid) answered", name: "answer") {
-        logger.info("app wrote \(url.path, privacy: .public) pid=\(pid, privacy: .public)")
+      if let url = try? receipts.write(
+        "pid \(ProcessInfo.processInfo.processIdentifier) answered", name: "answer")
+      {
+        logger.info("app wrote the container-check answer", .path(url.path))
       }
     }
   }

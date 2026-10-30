@@ -13,11 +13,11 @@ final class AccountService {
   private let megaFactory: MegaSDKFactory
   private var engines: [String: AccountEngine] = [:]
 
-  init(variant: Variant) {
+  init(variant: Variant, logger: KumoLogger) {
     self.variant = variant
     registry = AccountRegistry(url: variant.accountRegistryURL)
     sessions = KeychainSessionStore(service: variant.keychainService)
-    fileProvider = KumoFileProviderManager()
+    fileProvider = KumoFileProviderManager(logger: logger)
     megaFactory = MegaSDKFactory(directory: variant.megaSDKDirectoryURL)
   }
 

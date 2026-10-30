@@ -3,9 +3,14 @@
 #include "megaapi.h"
 
 #include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
 
 struct KumoMegaClientState {
   std::unique_ptr<mega::MegaApi> api;
+  std::string accountLabel;
 };
 
 @interface KumoMegaClient () {
@@ -140,6 +145,25 @@ struct KumoMegaClientState {
 
 namespace {
 
+std::mutex g_threadLabelsMutex;
+std::unordered_map<std::thread::id, std::string> g_threadLabels;
+
+/// Remembers that lines logged on the current thread belong to `label`. The
+/// SDK calls `onRequestStart` on the client's worker thread.
+void KumoRegisterLogThread(const std::string &label) {
+  if (label.empty()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(g_threadLabelsMutex);
+  g_threadLabels[std::this_thread::get_id()] = label;
+}
+
+std::string KumoLogLabelForCurrentThread() {
+  std::lock_guard<std::mutex> lock(g_threadLabelsMutex);
+  auto it = g_threadLabels.find(std::this_thread::get_id());
+  return it == g_threadLabels.end() ? std::string() : it->second;
+}
+
 /// A request listener that copies the SDK's values into Objective-C objects
 /// before it deletes itself. The SDK calls these on its own thread.
 class KumoRequestListener : public mega::MegaRequestListener {
@@ -147,10 +171,17 @@ class KumoRequestListener : public mega::MegaRequestListener {
   using Finish = void (^)(mega::MegaRequest *request, mega::MegaError *error);
   using Update = void (^)(mega::MegaRequest *request);
 
-  KumoRequestListener(Finish finish, Update update = nil)
-      : finish_([finish copy]), update_([update copy]) {}
+  KumoRequestListener(Finish finish, Update update = nil, std::string accountLabel = "")
+      : finish_([finish copy]),
+        update_([update copy]),
+        accountLabel_(std::move(accountLabel)) {}
+
+  void onRequestStart(mega::MegaApi *, mega::MegaRequest *) override {
+    KumoRegisterLogThread(accountLabel_);
+  }
 
   void onRequestFinish(mega::MegaApi *, mega::MegaRequest *request, mega::MegaError *error) override {
+    KumoRegisterLogThread(accountLabel_);
     Finish finish = finish_;
     finish_ = nil;
     update_ = nil;
@@ -163,6 +194,7 @@ class KumoRequestListener : public mega::MegaRequestListener {
   }
 
   void onRequestUpdate(mega::MegaApi *, mega::MegaRequest *request) override {
+    KumoRegisterLogThread(accountLabel_);
     Update update = update_;
     if (update) {
       @autoreleasepool {
@@ -174,6 +206,40 @@ class KumoRequestListener : public mega::MegaRequestListener {
  private:
   Finish finish_;
   Update update_;
+  std::string accountLabel_;
+};
+
+void KumoConfigureSDKLogging() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    mega::MegaApi::setLogLevel(mega::MegaApi::LOG_LEVEL_INFO);
+    mega::MegaApi::setLogJSON(0);
+    mega::MegaApi::setLogToConsole(false);
+  });
+}
+
+KumoMegaLogHandler g_logHandler = nil;
+mega::MegaLogger *g_logger = nullptr;
+std::mutex g_loggerMutex;
+
+class KumoMegaLogger : public mega::MegaLogger {
+ public:
+  explicit KumoMegaLogger(KumoMegaLogHandler handler) : handler_([handler copy]) {}
+
+  void log(const char *time, int level, const char *source, const char *message) override {
+    KumoMegaLogHandler handler = handler_;
+    if (!handler) {
+      return;
+    }
+    @autoreleasepool {
+      std::string label = KumoLogLabelForCurrentThread();
+      handler(time ? @(time) : @"", (NSInteger)level, source ? @(source) : @"",
+              message ? @(message) : @"", label.empty() ? nil : @(label.c_str()));
+    }
+  }
+
+ private:
+  KumoMegaLogHandler handler_;
 };
 
 KumoMegaFailure *KumoFailure(NSInteger code, NSString *message) {
@@ -261,12 +327,23 @@ NSString *KumoUserAgent() {
 }
 
 - (instancetype)initWithBasePath:(NSString *)basePath {
+  return [self initWithBasePath:basePath accountLabel:nil];
+}
+
+- (instancetype)initWithBasePath:(NSString *)basePath
+                    accountLabel:(NSString *)accountLabel {
   self = [super init];
   if (self) {
-    mega::MegaApi::setLogLevel(mega::MegaApi::LOG_LEVEL_FATAL);
+    KumoConfigureSDKLogging();
     _state = std::make_unique<KumoMegaClientState>();
+    _state->accountLabel = accountLabel ? accountLabel.UTF8String : "";
     _state->api = std::make_unique<mega::MegaApi>("", basePath.UTF8String,
                                                   [KumoMegaClient userAgent].UTF8String);
+    // The SDK's cURL logging carries the raw session ID; keep it off for good.
+    _state->api->setLogExtraForModules(false, false);
+    if (!_state->accountLabel.empty()) {
+      _state->api->setLoggingName(_state->accountLabel.c_str());
+    }
   }
   return self;
 }
@@ -322,7 +399,7 @@ NSString *KumoUserAgent() {
       return;
     }
     completion(session, account, nil);
-  });
+  }, nil, _state->accountLabel);
   api->login(email.UTF8String, password.UTF8String, listener);
 }
 
@@ -342,7 +419,7 @@ NSString *KumoUserAgent() {
       return;
     }
     completion(handle, nil);
-  });
+  }, nil, _state->accountLabel);
   api->fastLogin(session.UTF8String, listener);
 }
 
@@ -384,7 +461,7 @@ NSString *KumoUserAgent() {
         }
         completion(failure);
       },
-      update);
+      update, _state->accountLabel);
   api->fetchNodes(listener);
 }
 
@@ -492,7 +569,7 @@ NSString *KumoUserAgent() {
       return;
     }
     completion(KumoNode(created.get()), nil);
-  });
+  }, nil, _state->accountLabel);
   api->createFolder(name.UTF8String, parent.get(), listener);
 }
 
@@ -511,7 +588,7 @@ NSString *KumoUserAgent() {
   }
   auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
     completion(KumoFailureFromError(error));
-  });
+  }, nil, _state->accountLabel);
   api->remove(node.get(), listener);
 }
 
@@ -569,7 +646,7 @@ NSString *KumoUserAgent() {
       }
     }
     completion(sessions, nil);
-  });
+  }, nil, _state->accountLabel);
   api->getExtendedAccountDetails(true, false, false, listener);
 }
 
@@ -577,8 +654,40 @@ NSString *KumoUserAgent() {
   mega::MegaApi *api = _state->api.get();
   auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
     completion(KumoFailureFromError(error));
-  });
+  }, nil, _state->accountLabel);
   api->logout(listener);
+}
+
+@end
+
+@implementation KumoMegaLogging
+
++ (void)startWithHandler:(KumoMegaLogHandler)handler {
+  KumoConfigureSDKLogging();
+  std::lock_guard<std::mutex> lock(g_loggerMutex);
+  if (g_logger) {
+    mega::MegaApi::removeLoggerObject(g_logger);
+    // The SDK may already be inside this logger on another thread; leaking it
+    // is cheaper than a use-after-free.
+    g_logger = nullptr;
+  }
+  g_logger = new KumoMegaLogger(handler);
+  mega::MegaApi::addLoggerObject(g_logger);
+}
+
++ (void)stop {
+  std::lock_guard<std::mutex> lock(g_loggerMutex);
+  if (!g_logger) {
+    return;
+  }
+  mega::MegaApi::removeLoggerObject(g_logger);
+  g_logger = nullptr;
+}
+
++ (void)setLevel:(KumoMegaLogLevel)level {
+  mega::MegaApi::setLogLevel(level == KumoMegaLogLevelDebug
+                                 ? mega::MegaApi::LOG_LEVEL_DEBUG
+                                 : mega::MegaApi::LOG_LEVEL_INFO);
 }
 
 @end

@@ -1,7 +1,6 @@
 #if KUMO_DEBUG
   import Foundation
   import KumoLogic
-  import os
 
   /// Kumo Dev's debug socket. It sits beside `kumo.sock` in the app group and
   /// answers the live runner's typed commands. The handler may wait for minutes,
@@ -10,23 +9,27 @@
     typealias Handler = @Sendable (DebugRequest) async -> DebugAnswer
 
     private let server: UnixSocketServer<DebugMessage>
-    private let logger: Logger
+    private let logger: KumoLogger
 
-    init(path: URL, authorizer: DebugAuthorizer, handler: @escaping Handler) throws {
-      let logger = Logger(subsystem: Variant.logSubsystem(), category: "debug-socket")
+    init(
+      path: URL,
+      authorizer: DebugAuthorizer,
+      logger: KumoLogger,
+      handler: @escaping Handler
+    ) throws {
       self.logger = logger
       self.server = try UnixSocketServer<DebugMessage>(path: path, timeout: 30) {
         [logger, authorizer] message in
         guard case .request(let envelope) = message else { return [] }
         let request = envelope.request
         guard authorizer.isAuthorized(envelope) else {
-          logger.error(
-            "debug socket rejected command=\(request.commandName, privacy: .public) reason=unauthorized"
-          )
+          logger.error("debug socket rejected a command", .identifier(request.commandName))
           return [.answer(.failure(id: request.requestID, reason: "unauthorized"))]
         }
         logger.info(
-          "debug socket received command=\(request.commandName, privacy: .public) id=\(request.requestID.uuidString, privacy: .public)"
+          "debug socket received a command",
+          .identifier(request.commandName),
+          .identifier(request.requestID.uuidString)
         )
 
         let box = ReplyBox()
@@ -39,7 +42,9 @@
 
         guard let reply = box.message else { return [] }
         logger.info(
-          "debug socket answered command=\(request.commandName, privacy: .public) id=\(request.requestID.uuidString, privacy: .public)"
+          "debug socket answered a command",
+          .identifier(request.commandName),
+          .identifier(request.requestID.uuidString)
         )
         return [reply]
       }
@@ -71,13 +76,9 @@
     func debugLogPlatformPath(variant: Variant) {
       let forceMacOS26 = DebugSwitches.read(from: variant.debugSwitchesURL).forceMacOS26
       if #available(macOS 27, *), !forceMacOS26 {
-        logger.info(
-          "app macos27Path=true forcedMacOS26=\(forceMacOS26, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-        )
+        logger.info("app uses the macOS 27 path", .flag(forceMacOS26))
       } else {
-        logger.info(
-          "app macos27Path=false forcedMacOS26=\(forceMacOS26, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
-        )
+        logger.info("app uses the macOS 26 path", .flag(forceMacOS26))
       }
     }
 
@@ -112,12 +113,15 @@
           appNap.begin()
         }
         logger.info(
-          "debug sign-in path=\(result.path.rawValue, privacy: .public) domain=\(result.record.domainIdentifier, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "debug sign-in succeeded",
+          .identifier(result.path.rawValue),
+          .identifier(result.record.domainIdentifier)
         )
         return .signedIn(id: id, email: result.record.email, path: result.path)
       } catch {
         logger.error(
-          "debug sign-in failed error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "debug sign-in failed",
+          .error(domain: "debug", code: 0, description: String(describing: error))
         )
         return .failure(id: id, reason: String(describing: error))
       }
@@ -148,12 +152,14 @@
       do {
         let report = try await service.waitUntilStable(email: account, timeout: timeout)
         logger.info(
-          "debug wait until stable elapsed=\(report.elapsed, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "debug wait until stable",
+          .elapsedMilliseconds(Int(report.elapsed * 1000))
         )
         return .stable(id: id, elapsed: report.elapsed)
       } catch {
         logger.error(
-          "debug wait until stable failed error=\(String(describing: error), privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+          "debug wait until stable failed",
+          .error(domain: "debug", code: 0, description: String(describing: error))
         )
         return .failure(id: id, reason: String(describing: error))
       }

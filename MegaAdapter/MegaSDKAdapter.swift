@@ -41,8 +41,8 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 
   private let client: KumoMegaClient
 
-  public init(cacheDirectory: URL) {
-    client = KumoMegaClient(basePath: cacheDirectory.path)
+  public init(cacheDirectory: URL, accountLabel: String? = nil) {
+    client = KumoMegaClient(basePath: cacheDirectory.path, accountLabel: accountLabel)
   }
 
   /// The exact user agent this adapter's client sends, including MEGA's suffix.

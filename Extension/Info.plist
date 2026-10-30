@@ -37,5 +37,23 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>KumoFileProviderExtension</string>
 	</dict>
+#ifdef KUMO_DEV
+	<key>OSLogPreferences</key>
+	<dict>
+		<!-- Kumo Dev's app bundle ID, which is also the logging subsystem. It
+		     is literal because build-setting expansion does not reach a
+		     preprocessed plist key. -->
+		<key>dev.ranokay.kumo.dev</key>
+		<dict>
+			<key>DEFAULT-OPTIONS</key>
+			<dict>
+				<key>Enable-Private-Data</key>
+				<true/>
+				<key>Persist</key>
+				<string>debug</string>
+			</dict>
+		</dict>
+	</dict>
+#endif
 </dict>
 </plist>

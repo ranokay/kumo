@@ -58,6 +58,11 @@ public struct Variant: Sendable, Equatable {
     containerURL.appendingPathComponent("ContainerCheck")
   }
 
+  /// Each process's JSON Lines logs (ADR-0011).
+  public var logsURL: URL {
+    containerURL.appendingPathComponent("logs")
+  }
+
   /// ADR-0010: the Session item's service is `<bundle-id>.session`, where the
   /// bundle ID is the app's.
   public var keychainService: String {

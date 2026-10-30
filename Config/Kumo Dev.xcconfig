@@ -8,3 +8,6 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) KUMO_DEV
 // Debug builds answer the live runner; Kumo Dev's Release build keeps the
 // debug Drive but compiles out the debug socket, its commands and the switch.
 SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug] = $(inherited) KUMO_DEV KUMO_DEBUG
+
+// Only Kumo Dev's Info.plists enable private data and persist debug.
+INFOPLIST_OTHER_PREPROCESSOR_FLAGS = -DKUMO_DEV
