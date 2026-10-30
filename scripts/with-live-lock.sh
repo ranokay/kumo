@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Serialize live runs on this Mac. The holder file names its PID and worktree so
-# a second session can say who it is waiting for.
+# Serialize live runs on this Mac. lockf holds a BSD file lock for the life of
+# the command, so a process that exits releases it and no stale lock can block
+# the next run. A sidecar names the holder's PID and worktree for waiters.
 #
 # Usage: with-live-lock.sh <timeout-seconds> <command> [args...]
 set -euo pipefail
@@ -13,36 +14,39 @@ fi
 timeout="$1"
 shift
 lock="$HOME/Library/Caches/dev.ranokay.kumo/live.lock"
-holder="$lock/holder"
+holder="$lock.holder"
 mkdir -p "$(dirname "$lock")"
 
-deadline=$((SECONDS + timeout))
-announced=0
-while ! mkdir "$lock" 2>/dev/null; do
-  pid="unknown"
-  worktree="unknown"
-  if [[ -f "$holder" ]]; then
-    # PID first, so a worktree path containing spaces stays in one field.
-    read -r pid worktree <"$holder" || true
+if [[ "${KUMO_LIVE_LOCKED:-0}" != "1" ]]; then
+  deadline=$((SECONDS + timeout))
+  while ! /usr/bin/lockf -s -t 0 -k "$lock" true; do
+    pid="$(awk '{print $1}' "$holder" 2>/dev/null || true)"
+    worktree="$(cut -d' ' -f2- "$holder" 2>/dev/null || true)"
+    pid="${pid:-unknown}"
+    worktree="${worktree:-unknown}"
+    if ((SECONDS >= deadline)); then
+      echo "live tests: $worktree (pid $pid) held the live-test lock for $timeout seconds; giving up" >&2
+      exit 1
+    fi
+    echo "live tests: waiting for $worktree (pid $pid) to release $lock"
+    sleep 10
+  done
+  remaining=$((deadline - SECONDS))
+  if ((remaining < 0)); then
+    remaining=0
   fi
-  if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
-    echo "live tests: clearing the lock left by dead pid $pid ($worktree)"
-    rm -rf "$lock"
-    continue
-  fi
-  if ((SECONDS >= deadline)); then
-    echo "live tests: $worktree (pid $pid) held the live-test lock for $timeout seconds; giving up" >&2
+  export KUMO_LIVE_LOCKED=1
+  status=0
+  /usr/bin/lockf -s -t "$remaining" -k "$lock" "$0" "$timeout" "$@" || status=$?
+  if ((status == 75)); then
+    echo "live tests: the live-test lock did not free before the timeout" >&2
     exit 1
   fi
-  if ((announced == 0)); then
-    echo "live tests: waiting for $worktree (pid $pid) to release $lock"
-    announced=1
-  fi
-  sleep 10
-done
+  exit "$status"
+fi
 
 cleanup() {
-  rm -rf "$lock"
+  rm -f "$holder"
 }
 trap cleanup EXIT INT TERM
 

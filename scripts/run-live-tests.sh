@@ -32,9 +32,13 @@ if ((release_gate == 1)); then
 else
   gate_json=false
 fi
-cat >build/live/run.json <<EOF
-{"runID":"$run_id","resultsDirectory":"$PWD/$results","releaseGate":$gate_json,"accountService":"kumo-test-mega"}
-EOF
+jq -n \
+  --arg runID "$run_id" \
+  --arg resultsDirectory "$PWD/$results" \
+  --argjson releaseGate "$gate_json" \
+  --arg accountService "kumo-test-mega" \
+  '{runID: $runID, resultsDirectory: $resultsDirectory, releaseGate: $releaseGate, accountService: $accountService}' \
+  >build/live/run.json
 
 : >build/logs/xcodebuild-kumo-dev.log
 xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
@@ -66,7 +70,7 @@ log_file="$results/kumo-window.log"
 # Kumo Dev's own subsystem lines count; fileproviderd is not Kumo Dev.
 password="$(/usr/bin/security find-generic-password -s kumo-test-mega -w | tr -d '\n')"
 if [[ -n "$password" ]] &&
-  grep -F -- "$password" "$log_file" | grep -Fq "dev.ranokay.kumo.dev:"; then
+  grep -F -f /dev/stdin "$log_file" <<<"$password" | grep -Fq "dev.ranokay.kumo.dev:"; then
   echo "live tests: the test account password appears in Kumo Dev's log lines" >&2
   status=1
 fi
