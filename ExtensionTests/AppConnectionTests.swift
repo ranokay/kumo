@@ -1,7 +1,6 @@
 @preconcurrency import FileProvider
 import Foundation
 import KumoLogic
-import Synchronization
 import Testing
 
 @Suite("Extension downloads")
