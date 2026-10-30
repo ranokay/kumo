@@ -2,7 +2,8 @@
 # One live run: take the lock, build and install Kumo Dev from this worktree,
 # run the live suite once, save its log window beside its results.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+cd "$script_dir/.."
 
 release_gate=0
 for argument in "$@"; do
@@ -17,7 +18,7 @@ done
 
 # The whole run, including the build and the install, is one live run.
 if [[ "${KUMO_LIVE_LOCKED:-0}" != "1" ]]; then
-  exec scripts/with-live-lock.sh 1800 "$0" "$@"
+  exec "$script_dir/with-live-lock.sh" 1800 "$script_dir/run-live-tests.sh" "$@"
 fi
 
 scripts/build-mega-sdk.sh
@@ -69,15 +70,28 @@ chmod 600 "$log_file" 2>/dev/null || true
 
 # The password reaches Kumo Dev in the debug frame and must not be logged. Only
 # Kumo Dev's own subsystem lines count; fileproviderd is not Kumo Dev.
-password="$(/usr/bin/security find-generic-password -s kumo-test-mega -w | tr -d '\n')"
-if [[ -n "$password" ]] &&
-  grep -F -f /dev/stdin "$log_file" <<<"$password" |
+password_file=""
+cleanup_password() {
+  if [[ -n "$password_file" ]]; then
+    rm -f "$password_file"
+  fi
+}
+trap cleanup_password EXIT INT TERM
+password_file="$(mktemp "${TMPDIR:-/tmp}/kumo-live-password.XXXXXX")"
+chmod 600 "$password_file"
+probe="$(/usr/bin/security find-generic-password -s kumo-test-mega -g 2>&1 || true)"
+if [[ "$probe" =~ password:\ 0x([0-9a-fA-F]+) ]]; then
+  printf '%s' "${BASH_REMATCH[1]}" | /usr/bin/xxd -r -p >"$password_file"
+else
+  /usr/bin/security find-generic-password -s kumo-test-mega -w | tr -d '\n' >"$password_file"
+fi
+if [[ -s "$password_file" ]] &&
+  grep -F -f "$password_file" "$log_file" |
   grep -F "dev.ranokay.kumo.dev:" >/dev/null; then
   echo "live tests: the test account password appears in Kumo Dev's log lines" >&2
   rm -f "$log_file"
   status=1
 fi
-unset password
 
 echo "live tests: results $PWD/$results"
 echo "live tests: log $PWD/$log_file"
