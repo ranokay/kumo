@@ -47,7 +47,7 @@
     /// The debug socket sits beside `kumo.sock` in the app group. The extension
     /// never reads it; only the debug app listens.
     public var debugSocketURL: URL {
-      containerURL.appendingPathComponent("kumo-debug.sock")
+      containerURL.appendingPathComponent("kd.sock")
     }
 
     public var debugSwitchesURL: URL {

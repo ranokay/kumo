@@ -73,7 +73,6 @@ final class LiveApp {
     socketURL = variant.debugSocketURL
     token = DebugToken.make()
     tokenURL = variant.debugTokenURL
-    try DebugToken.write(token, to: tokenURL)
 
     try FileManager.default.createDirectory(
       at: config.resultsURL,
@@ -91,6 +90,7 @@ final class LiveApp {
 
   func launch() throws {
     terminateRunningCopies()
+    try DebugToken.write(token, to: tokenURL)
     let executable = appURL.appendingPathComponent("Contents/MacOS/Kumo")
     guard FileManager.default.isExecutableFile(atPath: executable.path) else {
       throw LiveFailure.appMissing(executable.path)
