@@ -17,7 +17,7 @@ done
 
 # The whole run, including the build and the install, is one live run.
 if [[ "${KUMO_LIVE_LOCKED:-0}" != "1" ]]; then
-  KUMO_LIVE_LOCKED=1 exec scripts/with-live-lock.sh 1800 "$0" "$@"
+  exec scripts/with-live-lock.sh 1800 "$0" "$@"
 fi
 
 scripts/build-mega-sdk.sh
@@ -65,13 +65,16 @@ log_file="$results/kumo-window.log"
 /usr/bin/log show --info --start "$start_stamp" --end "$end_stamp" \
   --predicate 'subsystem == "dev.ranokay.kumo.dev" OR process == "fileproviderd"' \
   >"$log_file" || true
+chmod 600 "$log_file" 2>/dev/null || true
 
 # The password reaches Kumo Dev in the debug frame and must not be logged. Only
 # Kumo Dev's own subsystem lines count; fileproviderd is not Kumo Dev.
 password="$(/usr/bin/security find-generic-password -s kumo-test-mega -w | tr -d '\n')"
 if [[ -n "$password" ]] &&
-  grep -F -f /dev/stdin "$log_file" <<<"$password" | grep -Fq "dev.ranokay.kumo.dev:"; then
+  grep -F -f /dev/stdin "$log_file" <<<"$password" |
+  grep -F "dev.ranokay.kumo.dev:" >/dev/null; then
   echo "live tests: the test account password appears in Kumo Dev's log lines" >&2
+  rm -f "$log_file"
   status=1
 fi
 unset password

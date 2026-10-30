@@ -19,7 +19,16 @@ mkdir -p "$(dirname "$lock")"
 
 if [[ "${KUMO_LIVE_LOCKED:-0}" != "1" ]]; then
   deadline=$((SECONDS + timeout))
-  while ! /usr/bin/lockf -s -t 0 -k "$lock" true; do
+  while true; do
+    lock_status=0
+    /usr/bin/lockf -s -t 0 -k "$lock" true || lock_status=$?
+    if ((lock_status == 0)); then
+      break
+    fi
+    if ((lock_status != 75)); then
+      echo "live tests: lockf failed with status $lock_status for $lock" >&2
+      exit 1
+    fi
     pid="$(awk '{print $1}' "$holder" 2>/dev/null || true)"
     worktree="$(cut -d' ' -f2- "$holder" 2>/dev/null || true)"
     pid="${pid:-unknown}"
