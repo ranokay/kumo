@@ -356,7 +356,8 @@ extension AccountEngine {
   }
 
   private func observeDownloads(_ mega: any MegaProtocol) {
-    downloadObserver?.cancel()
+    // The client owns one stream; cancelling its iteration ends it, so reuse it.
+    guard downloadObserver == nil else { return }
     downloadObserver = Task { [weak self] in
       for await completion in mega.downloadCompletions() {
         guard let self else { return }

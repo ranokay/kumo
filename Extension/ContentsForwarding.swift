@@ -16,7 +16,7 @@ extension KumoFileProviderExtension {
     let completion = FetchCompletionBox(completionHandler)
     let domainIdentifier = domain.identifier.rawValue
     let logger = self.logger
-    Task.detached {
+    DispatchQueue.global(qos: .userInitiated).async {
       do {
         let contents = try connection.fetchContents(
           id: callID,
@@ -49,7 +49,7 @@ extension KumoFileProviderExtension {
       }
     }
     progress.cancellationHandler = {
-      Task.detached {
+      DispatchQueue.global(qos: .userInitiated).async {
         connection.cancel(id: callID, domain: domainIdentifier, item: item.hex)
       }
     }

@@ -42,10 +42,17 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 
   private let client: KumoMegaClient
   private let completions: AsyncStream<MegaDownloadCompletion>
-  /// Download runs cancelled before their SDK transfer was registered, so a
-  /// cancel that beats the download still stops it. Keyed by run, so a stale
-  /// cancel never fails a newer download of the same file.
-  private let cancelledBeforeStart = Mutex<Set<MegaDownloadToken>>([])
+  /// One run's start and cancel state. A run is `pendingStart` from the first
+  /// check until the SDK transfer is registered (and until its completion), so
+  /// a cancel that lands in that window is remembered and applied once the
+  /// transfer exists. Keyed by run, so a stale cancel never fails a newer
+  /// download of the same file.
+  private struct DownloadState {
+    var pendingStart: Set<MegaDownloadToken> = []
+    var cancelled: Set<MegaDownloadToken> = []
+  }
+
+  private let downloadState = Mutex(DownloadState())
 
   public init(cacheDirectory: URL, accountLabel: String? = nil) {
     let client = KumoMegaClient(basePath: cacheDirectory.path, accountLabel: accountLabel)
@@ -289,7 +296,13 @@ extension MegaSDKAdapter {
     to url: URL,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws {
-    let cancelled = cancelledBeforeStart.withLock { $0.remove(token) != nil }
+    let cancelled = downloadState.withLock { state -> Bool in
+      if state.cancelled.remove(token) != nil {
+        return true
+      }
+      state.pendingStart.insert(token)
+      return false
+    }
     if cancelled {
       throw MegaError.cancelled
     }
@@ -304,7 +317,10 @@ extension MegaSDKAdapter {
           )
         },
         completion: { failure in
-          _ = self.cancelledBeforeStart.withLock { $0.remove(token) }
+          _ = self.downloadState.withLock {
+            $0.pendingStart.remove(token)
+            $0.cancelled.remove(token)
+          }
           if let failure {
             continuation.resume(throwing: Self.generalError(failure, node: handle))
           } else {
@@ -312,10 +328,14 @@ extension MegaSDKAdapter {
           }
         }
       )
-      // A cancel that arrived between the check above and the SDK registering
-      // the transfer found no run to cancel. Consume its marker and cancel the
-      // transfer now that it exists.
-      if cancelledBeforeStart.withLock({ $0.remove(token) != nil }) {
+      // The transfer is registered now. A cancel that landed while it was
+      // starting is remembered in the state; apply it before anything reads the
+      // staged file.
+      let cancelledDuringStart = downloadState.withLock { state -> Bool in
+        guard state.pendingStart.contains(token) else { return true }
+        return state.cancelled.remove(token) != nil
+      }
+      if cancelledDuringStart {
         client.cancelDownload(withIdentifier: token.rawValue.uuidString)
       }
     }
@@ -324,7 +344,14 @@ extension MegaSDKAdapter {
   // The protocol requires an async call; the SDK cancel is synchronous.
   // swiftlint:disable:next async_without_await
   public func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async {
-    cancelledBeforeStart.withLock { _ = $0.insert(token) }
+    // Remember the cancel only while the run is starting; afterwards the SDK
+    // transfer exists and the identifier cancel reaches it. A cancel after the
+    // run ended leaves no state behind.
+    _ = downloadState.withLock { state in
+      if state.pendingStart.contains(token) {
+        state.cancelled.insert(token)
+      }
+    }
     client.cancelDownload(withIdentifier: token.rawValue.uuidString)
   }
 
