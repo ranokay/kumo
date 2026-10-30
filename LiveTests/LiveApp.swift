@@ -37,6 +37,8 @@ final class LiveApp {
   let config: LiveConfig
   let appURL: URL
   let socketURL: URL
+  let token: String
+  let tokenURL: URL
   let appGroup: String
 
   private var process: Process?
@@ -69,6 +71,9 @@ final class LiveApp {
       containerURL: container
     )
     socketURL = variant.debugSocketURL
+    token = DebugToken.make()
+    tokenURL = variant.debugTokenURL
+    try DebugToken.write(token, to: tokenURL)
 
     try FileManager.default.createDirectory(
       at: config.resultsURL,
@@ -81,6 +86,7 @@ final class LiveApp {
 
   deinit {
     try? logHandle?.close()
+    try? FileManager.default.removeItem(at: tokenURL)
   }
 
   func launch() throws {
@@ -106,7 +112,7 @@ final class LiveApp {
     var last: String?
     while Date() < deadline {
       do {
-        let answer = try DebugSocketClient(path: socketURL, timeout: 5)
+        let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 5)
           .send(.driveStates(id: UUID()))
         if case .driveStates(_, let drives) = answer {
           self.drives = drives
@@ -152,7 +158,7 @@ final class LiveApp {
   @discardableResult
   func signIn(service: String) throws -> (email: String, path: DebugSignInPath) {
     let account = try TestAccountKeychain.read(service: service)
-    let answer = try DebugSocketClient(path: socketURL, timeout: 900).send(
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 900).send(
       .signIn(id: UUID(), email: account.email, password: account.password)
     )
     switch answer {
@@ -167,7 +173,7 @@ final class LiveApp {
   }
 
   func driveStates() throws -> [DebugDriveState] {
-    let answer = try DebugSocketClient(path: socketURL, timeout: 10)
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 10)
       .send(.driveStates(id: UUID()))
     guard case .driveStates(_, let drives) = answer else {
       throw LiveFailure.unexpected("unexpected drive-states answer \(answer)")
@@ -189,7 +195,7 @@ final class LiveApp {
   }
 
   func waitUntilStable(account: String, timeout: TimeInterval) throws -> TimeInterval {
-    let answer = try DebugSocketClient(path: socketURL, timeout: timeout + 60).send(
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: timeout + 60).send(
       .waitUntilStable(id: UUID(), account: account, timeout: timeout)
     )
     switch answer {
@@ -204,7 +210,7 @@ final class LiveApp {
   }
 
   func readRow(account: String, path: String) throws -> DebugRow {
-    let answer = try DebugSocketClient(path: socketURL, timeout: 30).send(
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 30).send(
       .readRow(id: UUID(), account: account, path: path)
     )
     switch answer {
@@ -253,6 +259,7 @@ final class LiveApp {
       process?.interrupt()
     }
     process = nil
+    try? FileManager.default.removeItem(at: tokenURL)
   }
 
   private func terminateRunningCopies() {

@@ -1,3 +1,4 @@
+import Synchronization
 import Testing
 
 @testable import KumoLogic
@@ -32,19 +33,30 @@ struct CompletionRaceTests {
     }
   }
 
-  @Test func aLateCompletionIsResumedOnlyOnce() async throws {
+  @Test func aLateCompletionIsResumedOnlyOnce() async {
+    let late = LateCompletion()
     do {
       try await CompletionRace.wait(timeout: 0.05) { completion in
-        Task {
-          try? await Task.sleep(for: .milliseconds(200))
-          completion(nil)
-        }
+        late.store(completion)
       }
       Issue.record("the deadline did not win the race")
     } catch {
       #expect(error as? CompletionRace.Failure == .timedOut)
     }
-    // Let the late completion arrive. A second resume would trap.
-    try await Task.sleep(for: .milliseconds(300))
+    // The deadline already resumed the caller. The box ignores this resume.
+    late.fire()
+  }
+}
+
+private final class LateCompletion: @unchecked Sendable {
+  private let completion = Mutex<(@Sendable (any Error?) -> Void)?>(nil)
+
+  func store(_ completion: @escaping @Sendable (any Error?) -> Void) {
+    self.completion.withLock { $0 = completion }
+  }
+
+  func fire() {
+    let completion = completion.withLock { $0 }
+    completion?(nil)
   }
 }

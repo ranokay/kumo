@@ -14,8 +14,9 @@ struct DebugProtocolTests {
       .readRow(id: id, account: "kumo@example.com", path: "Photos/a.jpg"),
     ]
     for request in requests {
-      var buffer = try SocketFrame<DebugMessage>.encode(.request(request))
-      #expect(try SocketFrame<DebugMessage>.decode(from: &buffer) == .request(request))
+      let envelope = DebugRequestEnvelope(token: "test-token", request: request)
+      var buffer = try SocketFrame<DebugMessage>.encode(.request(envelope))
+      #expect(try SocketFrame<DebugMessage>.decode(from: &buffer) == .request(envelope))
       #expect(buffer.isEmpty)
     }
 
@@ -68,11 +69,42 @@ struct DebugProtocolTests {
     #expect(request.description.contains("redacted"))
   }
 
+  @Test func theAuthorizerChecksThePerRunToken() {
+    let id = UUID()
+    let request = DebugRequest.driveStates(id: id)
+    let authorizer = DebugAuthorizer(token: "right-token")
+
+    #expect(
+      authorizer.isAuthorized(DebugRequestEnvelope(token: "right-token", request: request)))
+    #expect(
+      !authorizer.isAuthorized(DebugRequestEnvelope(token: "wrong-token", request: request)))
+    #expect(
+      !DebugAuthorizer(token: "").isAuthorized(
+        DebugRequestEnvelope(token: "", request: request)))
+  }
+
+  @Test func theTokenRoundTripsAndIsPrivate() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("kumo-token-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("DebugSocket.token")
+
+    try DebugToken.write("per-run-token", to: url)
+
+    #expect(DebugToken.read(from: url) == "per-run-token")
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+  }
+
   @Test func theClientAndServerExchangeTypedCommands() throws {
     let path = FileManager.default.temporaryDirectory
       .appendingPathComponent("k-\(UUID().uuidString.prefix(8)).sock")
     let server = try UnixSocketServer<DebugMessage>(path: path) { message in
-      guard case .request(.driveStates(let id)) = message else { return [] }
+      guard case .request(let envelope) = message,
+        case .driveStates(let id) = envelope.request
+      else {
+        return []
+      }
       return [
         .answer(
           .driveStates(
@@ -92,7 +124,8 @@ struct DebugProtocolTests {
     server.start()
     defer { server.stop() }
 
-    let answer = try DebugSocketClient(path: path).send(.driveStates(id: UUID()))
+    let answer = try DebugSocketClient(path: path, token: "test-token")
+      .send(.driveStates(id: UUID()))
     guard case .driveStates(_, let drives) = answer else {
       Issue.record("expected drive states, got \(answer)")
       return

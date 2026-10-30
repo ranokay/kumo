@@ -136,9 +136,20 @@
     case failure(id: UUID, reason: String)
   }
 
-  /// One frame on the debug socket: `{"request": {...}}` or `{"answer": {...}}`.
+  /// Every request carries the per-run token the app read before it started
+  /// listening. The app checks it before dispatching anything.
+  public struct DebugRequestEnvelope: Codable, Sendable, Equatable {
+    public let token: String
+    public let request: DebugRequest
+
+    public init(token: String, request: DebugRequest) {
+      self.token = token
+      self.request = request
+    }
+  }
+
   public enum DebugMessage: Sendable, Equatable {
-    case request(DebugRequest)
+    case request(DebugRequestEnvelope)
     case answer(DebugAnswer)
   }
 
@@ -296,7 +307,7 @@
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       if container.contains(.request) {
-        self = .request(try container.decode(DebugRequest.self, forKey: .request))
+        self = .request(try container.decode(DebugRequestEnvelope.self, forKey: .request))
       } else if container.contains(.answer) {
         self = .answer(try container.decode(DebugAnswer.self, forKey: .answer))
       } else {
@@ -324,16 +335,18 @@
   /// caller sets it longer than the request's own deadline.
   public struct DebugSocketClient: Sendable {
     public let path: URL
+    public let token: String
     public let timeout: TimeInterval
 
-    public init(path: URL, timeout: TimeInterval = 30) {
+    public init(path: URL, token: String, timeout: TimeInterval = 30) {
       self.path = path
+      self.token = token
       self.timeout = timeout
     }
 
     public func send(_ request: DebugRequest) throws -> DebugAnswer {
       let reply = try UnixSocketClient<DebugMessage>(path: path, timeout: timeout).exchange(
-        .request(request),
+        .request(DebugRequestEnvelope(token: token, request: request)),
         isAnswer: { message in
           if case .answer = message { true } else { false }
         }
@@ -342,18 +355,6 @@
         throw UnixSocketError.unexpectedMessage
       }
       return answer
-    }
-  }
-
-  extension Variant {
-    /// The debug socket sits beside `kumo.sock` in the app group. The extension
-    /// never reads it; only the debug app listens.
-    public var debugSocketURL: URL {
-      containerURL.appendingPathComponent("kumo-debug.sock")
-    }
-
-    public var debugSwitchesURL: URL {
-      containerURL.appendingPathComponent(DebugSwitches.fileName)
     }
   }
 #endif

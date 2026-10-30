@@ -18,8 +18,17 @@ enum AppDebugHooks {
 
     private static func startDebugSocket(runtime: AppRuntime, variant: Variant) {
       runtime.debugLogPlatformPath(variant: variant)
+      guard let token = DebugToken.read(from: variant.debugTokenURL) else {
+        logger.error(
+          "app has no debug-socket token; the live runner writes \(variant.debugTokenURL.path, privacy: .public) before launch"
+        )
+        return
+      }
       do {
-        socket = try DebugSocketServer(path: variant.debugSocketURL) {
+        socket = try DebugSocketServer(
+          path: variant.debugSocketURL,
+          authorizer: DebugAuthorizer(token: token)
+        ) {
           [weak runtime] request in
           guard let runtime else {
             return .failure(id: UUID(), reason: "the app is shutting down")

@@ -12,12 +12,19 @@
     private let server: UnixSocketServer<DebugMessage>
     private let logger: Logger
 
-    init(path: URL, handler: @escaping Handler) throws {
+    init(path: URL, authorizer: DebugAuthorizer, handler: @escaping Handler) throws {
       let logger = Logger(subsystem: Variant.logSubsystem(), category: "debug-socket")
       self.logger = logger
       self.server = try UnixSocketServer<DebugMessage>(path: path, timeout: 30) {
-        [logger] message in
-        guard case .request(let request) = message else { return [] }
+        [logger, authorizer] message in
+        guard case .request(let envelope) = message else { return [] }
+        let request = envelope.request
+        guard authorizer.isAuthorized(envelope) else {
+          logger.error(
+            "debug socket rejected command=\(request.commandName, privacy: .public) reason=unauthorized"
+          )
+          return [.answer(.failure(id: request.requestID, reason: "unauthorized"))]
+        }
         logger.info(
           "debug socket received command=\(request.commandName, privacy: .public) id=\(request.requestID.uuidString, privacy: .public)"
         )
