@@ -163,10 +163,13 @@ struct AppConnection: Sendable {
   ) throws -> (path: URL, handle: String) {
     let request = SocketRequest.fetchContents(id: id, domain: domain, item: item)
     let answer: SocketAnswer
+    let first = SendFlag()
     do {
-      answer = try exchange(request, progress: progress)
+      answer = try exchange(request, progress: progress, sent: first)
     } catch {
-      guard Self.isConnectionFailure(error) else { throw Failure.serverUnreachable }
+      guard Self.isConnectionFailure(error), !first.sent else {
+        throw Failure.serverUnreachable
+      }
       answer = try launchAndRetry(request, progress: progress)
     }
 
@@ -211,10 +214,15 @@ struct AppConnection: Sendable {
     let deadline = Date().addingTimeInterval(launchWait)
     while Date() < deadline {
       Thread.sleep(forTimeInterval: 0.1)
+      let attempt = SendFlag()
       do {
-        return try exchange(request, progress: progress)
+        return try exchange(request, progress: progress, sent: attempt)
       } catch {
-        guard Self.isConnectionFailure(error) else { throw Failure.serverUnreachable }
+        // A request that was already sent may still be handled by the app;
+        // replaying it would create a second fetch for one call.
+        guard Self.isConnectionFailure(error), !attempt.sent else {
+          throw Failure.serverUnreachable
+        }
       }
     }
     throw Failure.serverUnreachable
@@ -222,11 +230,13 @@ struct AppConnection: Sendable {
 
   private func exchange(
     _ request: SocketRequest,
-    progress: @escaping @Sendable (Int64, Int64) -> Void
+    progress: @escaping @Sendable (Int64, Int64) -> Void,
+    sent: SendFlag
   ) throws -> SocketAnswer {
     let client = ExtensionSocketClient(path: variant.socketURL, timeout: downloadTimeout)
     return try client.exchange(
       request,
+      sent: { sent.mark() },
       progress: { value in
         if case .download(_, let transferred, let total) = value {
           progress(transferred, total)
@@ -243,6 +253,25 @@ struct AppConnection: Sendable {
     default:
       return false
     }
+  }
+}
+
+/// Whether a request frame reached the app. A failure after this point must
+/// not be retried with the same call.
+nonisolated final class SendFlag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored = false
+
+  var sent: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return stored
+  }
+
+  func mark() {
+    lock.lock()
+    stored = true
+    lock.unlock()
   }
 }
 

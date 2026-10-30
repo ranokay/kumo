@@ -104,7 +104,7 @@ extension MegaSDKAdapter {
   // swiftlint:disable:next async_without_await
   public func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async {
     if let joined = joins.withLock({ state in
-      state.first(where: { $0.value.token == token })?.key
+      state.first(where: { $0.value[token] != nil })?.key
     }) {
       _ = client.cancelActiveDownload(ofNode: joined.rawValue)
       return
@@ -125,7 +125,7 @@ extension MegaSDKAdapter {
   ) -> Bool {
     let joined = joins.withLock { state -> Bool in
       guard client.hasActiveDownload(ofNode: handle.rawValue) else { return false }
-      state[handle] = JoinedWaiter(
+      state[handle, default: [:]][token] = JoinedWaiter(
         handle: handle,
         token: token,
         progress: progress,
@@ -149,10 +149,13 @@ extension MegaSDKAdapter {
     transferred: Int64,
     total: Int64
   ) {
-    let progress = joins.withLock { $0[handle]?.progress }
-    progress?(
-      MegaTransferProgress(transferred: transferred, total: total)
-    )
+    let callbacks = joins.withLock { state in
+      Array((state[handle] ?? [:]).values.map(\.progress))
+    }
+    let update = MegaTransferProgress(transferred: transferred, total: total)
+    for callback in callbacks {
+      callback(update)
+    }
   }
 
   func finishActiveDownload(
@@ -182,17 +185,21 @@ extension MegaSDKAdapter {
     cancelled: Bool,
     failure: KumoMegaFailure?
   ) -> Bool {
-    guard let waiter = joins.withLock({ $0.removeValue(forKey: handle) }) else {
+    guard let waiters = joins.withLock({ $0.removeValue(forKey: handle) }),
+      !waiters.isEmpty
+    else {
       return false
     }
-    if cancelled {
-      waiter.continuation.resume(throwing: MegaError.cancelled)
-    } else if let failure {
-      waiter.continuation.resume(
-        throwing: Self.generalError(failure, node: handle)
-      )
-    } else {
-      waiter.continuation.resume()
+    for waiter in waiters.values {
+      if cancelled {
+        waiter.continuation.resume(throwing: MegaError.cancelled)
+      } else if let failure {
+        waiter.continuation.resume(
+          throwing: Self.generalError(failure, node: handle)
+        )
+      } else {
+        waiter.continuation.resume()
+      }
     }
     return true
   }

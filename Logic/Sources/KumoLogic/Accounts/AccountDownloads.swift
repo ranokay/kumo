@@ -16,6 +16,8 @@ public enum DownloadFailure: Error, Equatable, CustomStringConvertible {
   /// The call made no progress for its idle timeout (ADR-0013).
   case noProgress
   case cancelled
+  /// The same socket call arrived twice; the stale one is released.
+  case duplicateCall
   case notAFolder
   case itemMissing
 
@@ -23,6 +25,7 @@ public enum DownloadFailure: Error, Equatable, CustomStringConvertible {
     switch self {
     case .noProgress: return "the download made no progress"
     case .cancelled: return "cancelled"
+    case .duplicateCall: return "the call was retried"
     case .notAFolder: return "the item is not a file"
     case .itemMissing: return "the item is not in the store"
     }
@@ -125,6 +128,11 @@ actor AccountDownloads {
     let handle = running.handle
 
     let handoff: URL = try await withCheckedThrowingContinuation { continuation in
+      // A transport retry can deliver the same call twice. Release the stale
+      // waiter so its socket worker can finish; the newest request wins.
+      if let stale = self.running[item]?.waiters.removeValue(forKey: call) {
+        stale.continuation.resume(throwing: DownloadFailure.duplicateCall)
+      }
       self.running[item]?.waiters[call] = Waiter(
         id: call,
         progress: progress,

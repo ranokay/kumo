@@ -53,7 +53,7 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     let continuation: CheckedContinuation<Void, any Error>
   }
 
-  let joins = Mutex<[MegaHandle: JoinedWaiter]>([:])
+  let joins = Mutex<[MegaHandle: [MegaDownloadToken: JoinedWaiter]]>([:])
   /// One run's start and cancel state. A run is `pendingStart` from the first
   /// check until the SDK transfer is registered (and until its completion), so
   /// a cancel that lands in that window is remembered and applied once the

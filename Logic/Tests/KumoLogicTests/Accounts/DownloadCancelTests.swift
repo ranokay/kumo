@@ -199,6 +199,45 @@ struct DownloadCancelTests {
     #expect(answer == .cancelled(id: call))
   }
 
+  @Test("OPEN-4: a retried fetch releases the stale waiter")
+  func aRetriedFetchReleasesTheStaleWaiter() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let signedIn = try await signIn(harness)
+    harness.server.downloads.stall(signedIn.row.handle)
+    let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
+    let domain = harness.engine.domainIdentifier
+    let item = signedIn.row.identifier.hex
+    let call = UUID()
+
+    let first = Task {
+      await router.handle(
+        .fetchContents(id: call, domain: domain, item: item),
+        send: { _ in }
+      )
+    }
+    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
+
+    let second = Task {
+      await router.handle(
+        .fetchContents(id: call, domain: domain, item: item),
+        send: { _ in }
+      )
+    }
+    if case .failure = await first.value {
+      // The stale waiter was released instead of leaking its socket worker.
+    } else {
+      Issue.record("the retried call's stale waiter was not released")
+    }
+
+    harness.server.downloads.resume(signedIn.row.handle)
+    guard case .contents(let answerID, _, _) = await second.value else {
+      Issue.record("the retried call did not get the file")
+      return
+    }
+    #expect(answerID == call)
+  }
+
   private func signIn(_ harness: Harness) async throws -> (
     record: AccountRecord, row: StoredItem
   ) {
