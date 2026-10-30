@@ -50,7 +50,9 @@ struct LogPipelineTests {
     let overflow = 12
     let total = 8 + overflow
     defer { destination.release.signal() }
-    #expect(enqueue(total, into: pipeline), "enqueue blocked while the writer was stalled")
+    let completed = enqueue(total, into: pipeline)
+    #expect(completed, "enqueue blocked while the writer was stalled")
+    guard completed else { return }
     destination.release.signal()
     pipeline.flush()
 
