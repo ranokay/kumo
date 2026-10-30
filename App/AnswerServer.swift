@@ -50,7 +50,7 @@ final class AnswerServer: @unchecked Sendable {
     )
   }
 
-  private static func logSent(_ message: SocketMessage, logger: KumoLogger) {
+  nonisolated private static func logSent(_ message: SocketMessage, logger: KumoLogger) {
     switch message {
     case .progress(let progress):
       switch progress {
