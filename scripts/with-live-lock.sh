@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Serialize live runs on this Mac. The holder file names its worktree and PID so
+# Serialize live runs on this Mac. The holder file names its PID and worktree so
 # a second session can say who it is waiting for.
 #
 # Usage: with-live-lock.sh <timeout-seconds> <command> [args...]
@@ -19,10 +19,11 @@ mkdir -p "$(dirname "$lock")"
 deadline=$((SECONDS + timeout))
 announced=0
 while ! mkdir "$lock" 2>/dev/null; do
-  worktree="unknown"
   pid="unknown"
+  worktree="unknown"
   if [[ -f "$holder" ]]; then
-    read -r worktree pid <"$holder" || true
+    # PID first, so a worktree path containing spaces stays in one field.
+    read -r pid worktree <"$holder" || true
   fi
   if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
     echo "live tests: clearing the lock left by dead pid $pid ($worktree)"
@@ -45,5 +46,5 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-printf '%s %s\n' "$PWD" "$$" >"$holder"
+printf '%s %s\n' "$$" "$PWD" >"$holder"
 "$@"

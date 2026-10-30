@@ -225,7 +225,9 @@ public actor AccountEngine {
     let deadline = start.addingTimeInterval(max(timeout, 0))
 
     let states = try await fileProvider.domainStates()
-    if let off = states.first(where: { !$0.userEnabled }) {
+    if let off = states.first(where: {
+      $0.identifier == domainIdentifier && !$0.userEnabled
+    }) {
       throw StabilityError.driveTurnedOff(
         displayName: off.displayName,
         finderPath: off.finderPath

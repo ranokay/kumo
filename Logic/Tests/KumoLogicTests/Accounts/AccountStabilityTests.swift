@@ -22,6 +22,29 @@ struct AccountStabilityTests {
     #expect(harness.manager.stabilizationCalls == [harness.engine.domainIdentifier])
   }
 
+  @Test func anotherDriveBeingOffDoesNotBlockThisAccountsWait() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    harness.manager.setStates([
+      FileProviderDomainState(
+        identifier: harness.engine.domainIdentifier,
+        displayName: "kumo@example.com",
+        userEnabled: true,
+        finderPath: nil
+      ),
+      FileProviderDomainState(
+        identifier: "kumo-debug",
+        displayName: "Kumo Dev Debug",
+        userEnabled: false,
+        finderPath: "/Users/test/Library/CloudStorage/Kumo-KumoDevDebug"
+      ),
+    ])
+
+    _ = try await harness.engine.waitUntilStable(timeout: 5)
+
+    #expect(harness.manager.stabilizationCalls == [harness.engine.domainIdentifier])
+  }
+
   @Test func aTurnedOffDriveFailsBeforeWaiting() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -88,5 +111,142 @@ struct AccountStabilityTests {
     let row = try #require(try await harness.engine.readRow(at: "Documents/budget.csv"))
     #expect(row.name == "budget.csv")
     #expect(row.size == 76)
+  }
+
+  @Test func waitingUntilStableWaitsForSignInToFinish() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let gate = FetchGate()
+    let mega = GatedMega(inner: FakeMega(server: harness.server), gate: gate)
+    let engine = AccountEngine(
+      domainIdentifier: "stability-race",
+      megaFactory: SingleMegaFactory(mega: mega),
+      storeDirectory: harness.directory.appendingPathComponent("ItemStore", isDirectory: true),
+      registry: harness.registry,
+      sessions: harness.sessions,
+      fileProvider: harness.manager
+    )
+    harness.manager.setStates([
+      FileProviderDomainState(
+        identifier: engine.domainIdentifier,
+        displayName: "kumo@example.com",
+        userEnabled: true,
+        finderPath: nil
+      )
+    ])
+
+    let signIn = Task {
+      try await engine.signIn(
+        email: harness.fixture.account.email,
+        password: MegaFixtures.fakePassword
+      )
+    }
+    await gate.waitUntilStarted()
+
+    do {
+      _ = try await engine.waitUntilStable(timeout: 0.2)
+      Issue.record("waitUntilStable ignored Kumo's pending sign-in")
+    } catch let error as AccountEngine.StabilityError {
+      #expect(error == .timedOut)
+    }
+
+    await gate.release()
+    _ = try await signIn.value
+    _ = try await engine.waitUntilStable(timeout: 2)
+    #expect(harness.manager.stabilizationCalls.count == 2)
+  }
+}
+
+/// Holds `fetchNodes` until the test releases it.
+actor FetchGate {
+  private var started = false
+  private var startedWaiter: CheckedContinuation<Void, Never>?
+  private var releaseWaiter: CheckedContinuation<Void, Never>?
+  private var released = false
+
+  func waitUntilStarted() async {
+    if started { return }
+    await withCheckedContinuation { startedWaiter = $0 }
+  }
+
+  func startedAndWait() async {
+    started = true
+    startedWaiter?.resume()
+    startedWaiter = nil
+    if released { return }
+    await withCheckedContinuation { releaseWaiter = $0 }
+  }
+
+  func release() {
+    released = true
+    releaseWaiter?.resume()
+    releaseWaiter = nil
+  }
+}
+
+final class GatedMega: MegaProtocol, @unchecked Sendable {
+  private let inner: FakeMega
+  private let gate: FetchGate
+
+  init(inner: FakeMega, gate: FetchGate) {
+    self.inner = inner
+    self.gate = gate
+  }
+
+  func signIn(email: String, password: String) async throws -> MegaSession {
+    try await inner.signIn(email: email, password: password)
+  }
+
+  func resume(_ session: MegaSession) async throws -> MegaHandle {
+    try await inner.resume(session)
+  }
+
+  func fetchNodes(progress: @escaping @Sendable (MegaFetchProgress) -> Void) async throws {
+    await gate.startedAndWait()
+    try await inner.fetchNodes(progress: progress)
+  }
+
+  func rootNode() async throws -> MegaNode {
+    try await inner.rootNode()
+  }
+
+  func children(of folder: MegaHandle) async throws -> [MegaNode] {
+    try await inner.children(of: folder)
+  }
+
+  func node(_ handle: MegaHandle) async throws -> MegaNode {
+    try await inner.node(handle)
+  }
+
+  func account() async throws -> MegaAccount {
+    try await inner.account()
+  }
+
+  func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {
+    try await inner.createFolder(named: name, in: parent)
+  }
+
+  func remove(_ handle: MegaHandle) async throws {
+    try await inner.remove(handle)
+  }
+
+  func logout() async throws {
+    try await inner.logout()
+  }
+}
+
+final class SingleMegaFactory: MegaFactory, @unchecked Sendable {
+  private let mega: any MegaProtocol
+
+  init(mega: any MegaProtocol) {
+    self.mega = mega
+  }
+
+  func makeMega(for domainIdentifier: String) -> any MegaProtocol {
+    mega
+  }
+
+  func discardMega(for domainIdentifier: String) {
+    // The test's client is not cached anywhere.
   }
 }

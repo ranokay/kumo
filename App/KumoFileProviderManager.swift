@@ -71,25 +71,12 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
       throw KumoFileProviderManagerError.domainMissing(identifier)
     }
     let box = ManagerBox(manager)
-    try await withThrowingTaskGroup(of: Void.self) { group in
-      group.addTask {
-        try await withCheckedThrowingContinuation {
-          (continuation: CheckedContinuation<Void, any Error>) in
-          box.manager.waitForStabilization { error in
-            if let error {
-              continuation.resume(throwing: error)
-            } else {
-              continuation.resume()
-            }
-          }
-        }
+    do {
+      try await CompletionRace.wait(timeout: timeout) { completion in
+        box.manager.waitForStabilization(completionHandler: completion)
       }
-      group.addTask {
-        try await Task.sleep(for: .seconds(max(timeout, 0)))
-        throw KumoFileProviderManagerError.stabilizationTimedOut(identifier)
-      }
-      defer { group.cancelAll() }
-      _ = try await group.next()
+    } catch CompletionRace.Failure.timedOut {
+      throw KumoFileProviderManagerError.stabilizationTimedOut(identifier)
     }
     logger.info(
       "drive stabilized id=\(identifier, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"

@@ -56,9 +56,10 @@ xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
 end_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
 
 log_file="$results/kumo-window.log"
-# The run window's Kumo and fileproviderd lines are the failure evidence.
+# Kumo Dev is selected by its subsystem, not its process name: the user's Kumo
+# runs under the same name and must never appear in a test's results.
 /usr/bin/log show --info --start "$start_stamp" --end "$end_stamp" \
-  --predicate 'process == "Kumo" OR process == "fileproviderd"' \
+  --predicate 'subsystem == "dev.ranokay.kumo.dev" OR process == "fileproviderd"' \
   >"$log_file" || true
 
 # The password reaches Kumo Dev in the debug frame and must not be logged. Only
