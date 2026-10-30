@@ -175,11 +175,22 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Cancels the run `identifier` started. It does nothing when that run ended.
 - (void)cancelDownloadWithIdentifier:(NSString *)identifier;
 
-/// Downloads the SDK resumed from its transfer cache after a restart, and so
-/// finished without a call in this run. Only transfers this client did not
-/// start are reported.
-- (void)setResumedDownloadHandler:(void (^)(NSString *path, uint64_t handle,
-                                            long long size))handler;
+/// Reports the SDK's own downloads (resumed from its cache after a restart, or
+/// still active from one): their byte progress and their finish. A new call
+/// joins an active one instead of starting a duplicate, which the SDK refuses
+/// with API_EEXIST.
+- (void)setResumedDownloadHandler:
+            (void (^)(NSString *path, uint64_t handle, long long size, BOOL cancelled,
+                      KumoMegaFailure *_Nullable failure))finish
+                         progress:
+                             (void (^)(uint64_t handle, long long transferred,
+                                       long long total))progress;
+
+/// Whether the SDK is already downloading the node outside this run's calls.
+- (BOOL)hasActiveDownloadOfNode:(uint64_t)handle;
+
+/// Cancels that active download. It does nothing when none runs.
+- (BOOL)cancelActiveDownloadOfNode:(uint64_t)handle;
 
 /// MEGA's `retryPendingConnections`, so an extension request can nudge a
 /// connection MEGA dropped while Kumo was idle (#15).

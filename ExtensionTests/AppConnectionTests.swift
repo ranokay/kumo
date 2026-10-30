@@ -1,6 +1,7 @@
 @preconcurrency import FileProvider
 import Foundation
 import KumoLogic
+import Synchronization
 import Testing
 
 @Suite("Extension downloads")
@@ -127,7 +128,8 @@ struct AppConnectionTests {
     defer { fixture.remove() }
     let staged = try fixture.stagedFile()
     let clock = ManualKumoClock()
-    AppLaunchLimiter(stampURL: fixture.variant.appLaunchStampURL).recordLaunch(now: clock.now)
+    let seeded = AppLaunchLimiter(stampURL: fixture.variant.appLaunchStampURL)
+    #expect(seeded.claimLaunch(now: clock.now))
     let box = AppServerBox()
     let launcher = RecordingAppLauncher {
       box.server = try? FakeExtensionApp(
@@ -208,6 +210,26 @@ struct AppConnectionTests {
     #expect(first.url == staged)
     #expect(second.url == staged)
     #expect(launcher.launchCount == 1, "the second fetch launched Kumo again")
+  }
+
+  @Test("OPEN-6: only one concurrent claim of the launch minute succeeds")
+  func onlyOneConcurrentClaimSucceeds() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let limiter = AppLaunchLimiter(stampURL: fixture.variant.appLaunchStampURL)
+    let now = Date()
+    let results = Mutex<[Bool]>([])
+    let group = DispatchGroup()
+    for _ in 0..<8 {
+      group.enter()
+      DispatchQueue.global().async {
+        let claimed = limiter.claimLaunch(now: now)
+        results.withLock { $0.append(claimed) }
+        group.leave()
+      }
+    }
+    #expect(group.wait(timeout: .now() + 5) == .success)
+    #expect(results.withLock { $0.filter { $0 }.count } == 1)
   }
 
   private func startFetch(

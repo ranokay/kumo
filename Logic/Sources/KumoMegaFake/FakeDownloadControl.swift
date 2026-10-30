@@ -128,11 +128,6 @@ public final class FakeDownloadControl: Sendable {
     return false
   }
 
-  /// A new run starts with a clean token.
-  public func begin(_ token: MegaDownloadToken) {
-    _ = state.withLock { $0.cancelled.remove(token) }
-  }
-
   public func isCancelled(_ token: MegaDownloadToken) -> Bool {
     state.withLock { $0.cancelled.contains(token) }
   }

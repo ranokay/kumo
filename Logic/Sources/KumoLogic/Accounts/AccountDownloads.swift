@@ -161,11 +161,10 @@ actor AccountDownloads {
         self.running[item] = running
       }
       waiter.continuation.resume(throwing: DownloadFailure.cancelled)
-      return
     }
-    if let kept = staged.removeValue(forKey: item) {
-      try? FileManager.default.removeItem(at: kept.path)
-    }
+    // With no run and no waiter there is nothing to cancel. A completed file
+    // waiting for `requestDownloadForItem` is left in place: a delayed cancel
+    // for a call that already timed out must not make the system fetch again.
   }
 
   /// Deletes what a crash can leave behind: every handoff clone (the system

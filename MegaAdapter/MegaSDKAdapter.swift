@@ -40,19 +40,31 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
   /// `mega::INVALID_HANDLE`, which the layer reports for a root without a parent.
   static let megaInvalidHandle = UInt64.max
 
-  private let client: KumoMegaClient
-  private let completions: AsyncStream<MegaDownloadCompletion>
+  let client: KumoMegaClient
+  let completions: AsyncStream<MegaDownloadCompletion>
+  let completionContinuation: AsyncStream<MegaDownloadCompletion>.Continuation
+
+  /// A call that joined a download the SDK was already running. The global
+  /// listener forwards its progress and finish here.
+  struct JoinedWaiter {
+    let handle: MegaHandle
+    let token: MegaDownloadToken
+    let progress: @Sendable (MegaTransferProgress) -> Void
+    let continuation: CheckedContinuation<Void, any Error>
+  }
+
+  let joins = Mutex<[MegaHandle: JoinedWaiter]>([:])
   /// One run's start and cancel state. A run is `pendingStart` from the first
   /// check until the SDK transfer is registered (and until its completion), so
   /// a cancel that lands in that window is remembered and applied once the
   /// transfer exists. Keyed by run, so a stale cancel never fails a newer
   /// download of the same file.
-  private struct DownloadState {
+  struct DownloadState {
     var pendingStart: Set<MegaDownloadToken> = []
     var cancelled: Set<MegaDownloadToken> = []
   }
 
-  private let downloadState = Mutex(DownloadState())
+  let downloadState = Mutex(DownloadState())
 
   public init(cacheDirectory: URL, accountLabel: String? = nil) {
     let client = KumoMegaClient(basePath: cacheDirectory.path, accountLabel: accountLabel)
@@ -62,15 +74,25 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
       bufferingPolicy: .unbounded
     )
     completions = stream
-    client.setResumedDownloadHandler { path, handle, size in
-      continuation.yield(
-        MegaDownloadCompletion(
-          path: URL(fileURLWithPath: path),
+    completionContinuation = continuation
+    client.setResumedDownloadHandler(
+      { [weak self] path, handle, size, cancelled, failure in
+        self?.finishActiveDownload(
+          path: path,
           handle: MegaHandle(handle),
-          size: size
+          size: size,
+          cancelled: cancelled,
+          failure: failure as? KumoMegaFailure
         )
-      )
-    }
+      },
+      progress: { [weak self] handle, transferred, total in
+        self?.reportActiveProgress(
+          handle: MegaHandle(handle),
+          transferred: transferred,
+          total: total
+        )
+      }
+    )
   }
 
   /// The exact user agent this adapter's client sends, including MEGA's suffix.
@@ -283,90 +305,6 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
           )
         }
         continuation.resume(returning: values)
-      }
-    }
-  }
-
-}
-
-extension MegaSDKAdapter {
-  public func download(
-    _ handle: MegaHandle,
-    as token: MegaDownloadToken,
-    to url: URL,
-    progress: @escaping @Sendable (MegaTransferProgress) -> Void
-  ) async throws {
-    let cancelled = downloadState.withLock { state -> Bool in
-      if state.cancelled.remove(token) != nil {
-        return true
-      }
-      state.pendingStart.insert(token)
-      return false
-    }
-    if cancelled {
-      throw MegaError.cancelled
-    }
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      client.startDownload(
-        ofNode: handle.rawValue,
-        identifier: token.rawValue.uuidString,
-        destination: url.path,
-        progress: { value in
-          progress(
-            MegaTransferProgress(transferred: value.transferred, total: value.total)
-          )
-        },
-        completion: { failure in
-          _ = self.downloadState.withLock {
-            $0.pendingStart.remove(token)
-            $0.cancelled.remove(token)
-          }
-          if let failure {
-            continuation.resume(throwing: Self.generalError(failure, node: handle))
-          } else {
-            continuation.resume()
-          }
-        }
-      )
-      // The transfer is registered now. A cancel that landed while it was
-      // starting is remembered in the state; apply it before anything reads the
-      // staged file.
-      let cancelledDuringStart = downloadState.withLock { state -> Bool in
-        guard state.pendingStart.contains(token) else { return true }
-        return state.cancelled.remove(token) != nil
-      }
-      if cancelledDuringStart {
-        client.cancelDownload(withIdentifier: token.rawValue.uuidString)
-      }
-    }
-  }
-
-  // The protocol requires an async call; the SDK cancel is synchronous.
-  // swiftlint:disable:next async_without_await
-  public func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async {
-    // Remember the cancel only while the run is starting; afterwards the SDK
-    // transfer exists and the identifier cancel reaches it. A cancel after the
-    // run ended leaves no state behind.
-    _ = downloadState.withLock { state in
-      if state.pendingStart.contains(token) {
-        state.cancelled.insert(token)
-      }
-    }
-    client.cancelDownload(withIdentifier: token.rawValue.uuidString)
-  }
-
-  public func downloadCompletions() -> AsyncStream<MegaDownloadCompletion> {
-    completions
-  }
-
-  public func retryPendingConnections() async throws {
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-      client.retryPendingConnections { failure in
-        if let failure {
-          continuation.resume(throwing: Self.generalError(failure))
-        } else {
-          continuation.resume()
-        }
       }
     }
   }

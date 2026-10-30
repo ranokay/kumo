@@ -120,7 +120,6 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     let node = try server.node(handle, email: email)
     guard node.kind == .file else { throw MegaError.nodeNotFound(handle) }
     let total = node.size ?? 0
-    server.downloads.begin(token)
     progress(MegaTransferProgress(transferred: 0, total: total))
     if await server.downloads.waitIfStalled(handle, token: token) {
       throw MegaError.cancelled

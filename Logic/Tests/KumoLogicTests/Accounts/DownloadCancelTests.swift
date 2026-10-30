@@ -116,6 +116,65 @@ struct DownloadCancelTests {
     )
   }
 
+  @Test("OPEN-4: a cancel that arrives before the fake run starts is not lost")
+  func aCancelBeforeTheRunStartsIsNotLost() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let server = FakeMegaServer(
+      accounts: [FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)])
+    let mega = FakeMega(server: server)
+    _ = try await mega.signIn(
+      email: fixture.account.email, password: MegaFixtures.fakePassword)
+    try await mega.fetchNodes { _ in }
+    let node = try #require(fixture.fileNode)
+    let token = MegaDownloadToken()
+    await mega.cancelDownload(node.handle, as: token)
+
+    let directory = try makeTemporaryDirectory("fake-cancel")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let destination = directory.appendingPathComponent("file")
+    await #expect(throws: MegaError.cancelled) {
+      try await mega.download(node.handle, as: token, to: destination) { _ in }
+    }
+    #expect(!FileManager.default.fileExists(atPath: destination.path))
+  }
+
+  @Test("OPEN-5: a delayed cancel keeps a landed staged file")
+  func aDelayedCancelKeepsALandedStagedFile() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let signedIn = try await signIn(harness)
+    harness.server.downloads.stall(signedIn.row.handle)
+    let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
+    let domain = harness.engine.domainIdentifier
+    let item = signedIn.row.identifier.hex
+    let recorder = ProgressRecorder()
+
+    let firstID = UUID()
+    let first = Task {
+      await router.handle(
+        .fetchContents(id: firstID, domain: domain, item: item),
+        send: { recorder.record($0) }
+      )
+    }
+    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
+    try await eventually { recorder.events.contains { $0.isDownload } }
+    harness.clock.advance(by: 31)
+    _ = await first.value
+    harness.server.downloads.resume(signedIn.row.handle)
+    try await eventually { harness.manager.downloadRequests == [item] }
+
+    let staged = harness.downloadsDirectory.appendingPathComponent(item)
+    #expect(FileManager.default.fileExists(atPath: staged.path))
+
+    // The timed-out call's cancel arrives late; the completed file is kept for
+    // the system's download request.
+    _ = await router.handle(
+      .cancelFetch(id: firstID, domain: domain, item: item), send: { _ in })
+    #expect(
+      FileManager.default.fileExists(atPath: staged.path),
+      "a delayed cancel deleted the completed staged file")
+  }
+
   private func signIn(_ harness: Harness) async throws -> (
     record: AccountRecord, row: StoredItem
   ) {

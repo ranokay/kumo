@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import KumoLogic
 
@@ -17,23 +18,54 @@ struct AppLaunchLimiter: Sendable {
     self.interval = interval
   }
 
-  func mayLaunch(now: Date) -> Bool {
-    guard
-      let data = try? Data(contentsOf: stampURL),
-      let stamp = try? JSONDecoder().decode(Stamp.self, from: data)
-    else {
-      return true
-    }
-    return now.timeIntervalSince1970 - stamp.lastLaunch >= interval
-  }
-
-  func recordLaunch(now: Date) {
+  /// Checks the limit and records the launch in one exclusive section, so two
+  /// extension processes cannot both launch inside the interval.
+  func claimLaunch(now: Date) -> Bool {
     try? FileManager.default.createDirectory(
       at: stampURL.deletingLastPathComponent(),
       withIntermediateDirectories: true
     )
-    let stamp = Stamp(lastLaunch: now.timeIntervalSince1970)
-    try? JSONEncoder().encode(stamp).write(to: stampURL, options: .atomic)
+    var claimed = false
+    withExclusiveStamp {
+      if let stamp = readStamp(),
+        now.timeIntervalSince1970 - stamp.lastLaunch < interval
+      {
+        return
+      }
+      writeStamp(Stamp(lastLaunch: now.timeIntervalSince1970))
+      claimed = true
+    }
+    return claimed
+  }
+
+  private func withExclusiveStamp(_ body: () -> Void) {
+    let descriptor = open(stampURL.path, O_RDWR | O_CREAT, 0o600)
+    guard descriptor >= 0 else { return }
+    defer { close(descriptor) }
+    guard flock(descriptor, LOCK_EX) == 0 else { return }
+    defer { flock(descriptor, LOCK_UN) }
+    body()
+  }
+
+  private func readStamp() -> Stamp? {
+    guard
+      let data = try? Data(contentsOf: stampURL),
+      let stamp = try? JSONDecoder().decode(Stamp.self, from: data)
+    else {
+      return nil
+    }
+    return stamp
+  }
+
+  private func writeStamp(_ stamp: Stamp) {
+    guard let data = try? JSONEncoder().encode(stamp) else { return }
+    let descriptor = open(stampURL.path, O_WRONLY | O_TRUNC)
+    guard descriptor >= 0 else { return }
+    defer { close(descriptor) }
+    data.withUnsafeBytes { raw in
+      guard let base = raw.baseAddress else { return }
+      _ = write(descriptor, base, raw.count)
+    }
   }
 }
 
@@ -162,8 +194,7 @@ struct AppConnection: Sendable {
     progress: @escaping @Sendable (Int64, Int64) -> Void
   ) throws -> SocketAnswer {
     let now = clock.now
-    if limiter.mayLaunch(now: now) {
-      limiter.recordLaunch(now: now)
+    if limiter.claimLaunch(now: now) {
       let launched = launcher.launchContainingApp(waitingUpTo: 5)
       logger.info("app launch attempted", .flag(launched))
       guard launched else {
