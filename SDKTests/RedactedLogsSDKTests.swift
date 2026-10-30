@@ -118,8 +118,9 @@ struct RedactedLogsSDKTests {
     #expect(decoded.count > 43)
     // The SDK logs the session ID with MEGA's Base64::btoa alphabet, and its
     // cache database name embeds bytes 16 to 42 of it.
-    let sessionID = Self.base64URL(Data(decoded.suffix(43)))
-    let cacheFragment = Self.base64URL(Data(decoded.dropFirst(16).prefix(27)))
+    let rawSessionID = Data(decoded.suffix(43))
+    let sessionID = Self.base64URL(rawSessionID)
+    let cacheFragment = Self.base64URL(Data(rawSessionID.dropFirst(16).prefix(27)))
     #expect(!sessionID.isEmpty)
     #expect(!cacheFragment.isEmpty)
     #expect(!text.contains(sessionID), "the base64url session ID reached the log")
