@@ -163,9 +163,12 @@ actor AccountDownloads {
   }
 
   /// Deletes what a crash can leave behind: every handoff clone (the system
-  /// unlinks the ones it took) and every staged file whose item left the store.
-  /// A file whose row still exists is kept, because it may be the partial file
-  /// the SDK's transfer cache resumes from.
+  /// unlinks the ones it took) and every completed `<identifier>` file whose
+  /// item left the store. The SDK writes an in-flight download to
+  /// `.getxfer.<pid>.<n>.mega` beside the destination and renames it on
+  /// completion (`src/localpath.cpp:619`), so those files are the partial bytes
+  /// the transfer cache resumes from after a restart: the sweep leaves every
+  /// `.getxfer.*.mega` alone.
   func sweepStaleFiles() {
     let manager = FileManager.default
     let handoff = stagingURL.appendingPathComponent("Handoff", isDirectory: true)
@@ -182,6 +185,7 @@ actor AccountDownloads {
     }
     let reader = ItemStoreReader(url: storeURL)
     for file in files where file.lastPathComponent != "Handoff" {
+      if isTransferTemporaryFile(file.lastPathComponent) { continue }
       let item = ItemIdentifier(hex: file.lastPathComponent)
       let row = item.flatMap { try? reader.item($0) } ?? nil
       if row == nil {
@@ -325,4 +329,10 @@ actor AccountDownloads {
     try FileCloner.clone(from: source, to: destination)
     return destination
   }
+}
+
+/// `LocalPath::tmpNameLocal()`: `.getxfer.<pid>.<n>.mega` in the destination's
+/// folder (`src/localpath.cpp:619`). The SDK's transfer cache resumes from it.
+private func isTransferTemporaryFile(_ name: String) -> Bool {
+  name.hasPrefix(".getxfer.") && name.hasSuffix(".mega")
 }

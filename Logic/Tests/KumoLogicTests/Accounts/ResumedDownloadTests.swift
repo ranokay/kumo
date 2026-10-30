@@ -94,6 +94,9 @@ struct ResumedDownloadTests {
     try Data("stale".utf8).write(to: leftover)
     let orphan = harness.downloadsDirectory.appendingPathComponent("00000000000000ff")
     try Data("stale".utf8).write(to: orphan)
+    let transferTemporary = harness.downloadsDirectory.appendingPathComponent(
+      ".getxfer.1.1.mega")
+    try Data("partial".utf8).write(to: transferTemporary)
     let kept = try stageFile(for: signedIn.row, in: harness)
 
     let resumed = try makeHarness(
@@ -107,6 +110,9 @@ struct ResumedDownloadTests {
 
     #expect(!manager.fileExists(atPath: leftover.path))
     #expect(!manager.fileExists(atPath: orphan.path))
+    #expect(
+      manager.fileExists(atPath: transferTemporary.path),
+      "the sweep deleted the SDK's partial download")
     #expect(manager.fileExists(atPath: kept.path))
   }
 
