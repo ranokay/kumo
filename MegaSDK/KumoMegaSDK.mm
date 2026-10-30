@@ -218,7 +218,6 @@ void KumoConfigureSDKLogging() {
   });
 }
 
-KumoMegaLogHandler g_logHandler = nil;
 mega::MegaLogger *g_logger = nullptr;
 std::mutex g_loggerMutex;
 
