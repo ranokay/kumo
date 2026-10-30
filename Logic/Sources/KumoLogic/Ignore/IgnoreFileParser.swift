@@ -1,5 +1,3 @@
-import Foundation
-
 // MARK: - Parsers
 
 extension IgnoreFile {
