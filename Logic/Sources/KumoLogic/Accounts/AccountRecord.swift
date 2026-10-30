@@ -91,11 +91,37 @@ public protocol SessionStore: Sendable {
   func delete(for userHandle: MegaHandle) throws
 }
 
+/// One Drive as the app sees it. `userEnabled` is the switch the user flips in
+/// System Settings or Finder (ADR-0015), and `finderPath` is its folder in
+/// `~/Library/CloudStorage/`.
+public struct FileProviderDomainState: Sendable, Equatable {
+  public let identifier: String
+  public let displayName: String
+  public let userEnabled: Bool
+  public let finderPath: String?
+
+  public init(
+    identifier: String,
+    displayName: String,
+    userEnabled: Bool,
+    finderPath: String?
+  ) {
+    self.identifier = identifier
+    self.displayName = displayName
+    self.userEnabled = userEnabled
+    self.finderPath = finderPath
+  }
+}
+
 /// The File Provider calls the engine makes. The app implements it with
 /// `NSFileProviderManager`; logic tests record the calls.
 public protocol FileProviderManaging: Sendable {
   func addDomain(identifier: String, displayName: String) async throws
   func domainIdentifiers() async throws -> [String]
+  func domainStates() async throws -> [FileProviderDomainState]
+  /// Waits for the system to catch up with the Drive and the provider. It never
+  /// answers for a turned-off Drive, so `timeout` always applies.
+  func waitForStabilization(identifier: String, timeout: TimeInterval) async throws
 }
 
 /// Builds one MEGA client per Account. Its cache folder is keyed by the same

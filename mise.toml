@@ -87,6 +87,14 @@ xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
 exec build/DerivedData/CLI/Build/Products/Debug/kumo-mega "$@"
 """
 
+[tasks.live-tests]
+description = "Run the live suite against Kumo Dev; add -- --release-gate for large tests"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+exec scripts/run-live-tests.sh "$@"
+"""
+
 [tasks.pre-push]
 description = "Debug build of every target, the CLI, the SDK suite, logic tests and swiftlint analyze"
 run = """
@@ -114,6 +122,10 @@ xcodebuild -project Kumo.xcodeproj -scheme KumoSDKTests -configuration Debug \
 xcodebuild -project Kumo.xcodeproj -scheme KumoExtensionTests -configuration Debug \
   -derivedDataPath build/DerivedData/ExtensionTests -destination 'platform=macOS' \
   clean test 2>&1 | tee -a build/logs/xcodebuild-extension-tests.log
+: > build/logs/xcodebuild-live-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
+  -derivedDataPath build/DerivedData/LiveTests -destination 'platform=macOS' \
+  clean build-for-testing 2>&1 | tee -a build/logs/xcodebuild-live-tests.log
 xcrun swift package --package-path Logic clean
 xcrun swift build --package-path Logic --build-tests -v 2>&1 | tee build/logs/swiftpm.log
 xcrun swift test --package-path Logic
@@ -122,5 +134,6 @@ swiftlint analyze --compiler-log-path build/logs/xcodebuild-kumo-dev.log --stric
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-cli.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-sdk-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-extension-tests.log --strict
+swiftlint analyze --compiler-log-path build/logs/xcodebuild-live-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/swiftpm.log --strict
 """

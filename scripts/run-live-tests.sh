@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# One live run: take the lock, build and install Kumo Dev from this worktree,
+# run the live suite once, save its log window beside its results.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+release_gate=0
+for argument in "$@"; do
+  case "$argument" in
+    --release-gate) release_gate=1 ;;
+    *)
+      echo "usage: mise run live-tests [-- --release-gate]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+# The whole run, including the build and the install, is one live run.
+if [[ "${KUMO_LIVE_LOCKED:-0}" != "1" ]]; then
+  KUMO_LIVE_LOCKED=1 exec scripts/with-live-lock.sh 1800 "$0" "$@"
+fi
+
+scripts/build-mega-sdk.sh
+xcodegen generate
+mkdir -p build/logs
+
+run_id="$(date -u +%Y-%m-%dT%H-%M-%SZ)-live"
+results="build/live/$run_id"
+mkdir -p "$results"
+if ((release_gate == 1)); then
+  gate_json=true
+else
+  gate_json=false
+fi
+cat >build/live/run.json <<EOF
+{"runID":"$run_id","resultsDirectory":"$PWD/$results","releaseGate":$gate_json,"accountService":"kumo-test-mega"}
+EOF
+
+: >build/logs/xcodebuild-kumo-dev.log
+xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
+  -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
+
+install_dir="$HOME/Applications/Kumo Dev"
+mkdir -p "$install_dir"
+# Replace only the app under test; the folder's other contents stay.
+rm -rf "$install_dir/Kumo.app"
+ditto build/DerivedData/KumoDev/Build/Products/Debug/Kumo.app "$install_dir/Kumo.app"
+echo "live tests: installed $install_dir/Kumo.app"
+
+start_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
+status=0
+: >build/logs/xcodebuild-live-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
+  -derivedDataPath build/DerivedData/LiveTests -destination 'platform=macOS' \
+  test 2>&1 | tee -a build/logs/xcodebuild-live-tests.log || status=$?
+end_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
+
+log_file="$results/kumo-window.log"
+# The run window's Kumo and fileproviderd lines are the failure evidence.
+/usr/bin/log show --info --start "$start_stamp" --end "$end_stamp" \
+  --predicate 'process == "Kumo" OR process == "fileproviderd"' \
+  >"$log_file" || true
+
+# The password reaches Kumo Dev in the debug frame and must not be logged. Only
+# Kumo Dev's own subsystem lines count; fileproviderd is not Kumo Dev.
+password="$(/usr/bin/security find-generic-password -s kumo-test-mega -w | tr -d '\n')"
+if [[ -n "$password" ]] &&
+  grep -F -- "$password" "$log_file" | grep -Fq "dev.ranokay.kumo.dev:"; then
+  echo "live tests: the test account password appears in Kumo Dev's log lines" >&2
+  status=1
+fi
+unset password
+
+echo "live tests: results $PWD/$results"
+echo "live tests: log $PWD/$log_file"
+if ((status != 0)); then
+  echo "live tests: the live suite failed; no test was retried" >&2
+  exit "$status"
+fi

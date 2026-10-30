@@ -18,13 +18,17 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
   private struct State {
     var adds: [Add] = []
     var domains: [String] = []
+    var states: [FileProviderDomainState] = []
+    var stabilizationCalls: [String] = []
   }
 
   private let storeDirectory: URL
+  private let stabilizationError: (any Error)?
   private let state = Mutex(State())
 
-  init(storeDirectory: URL) {
+  init(storeDirectory: URL, stabilizationError: (any Error)? = nil) {
     self.storeDirectory = storeDirectory
+    self.stabilizationError = stabilizationError
   }
 
   var adds: [Add] {
@@ -49,9 +53,39 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     domains
   }
 
+  var stabilizationCalls: [String] {
+    state.withLock { $0.stabilizationCalls }
+  }
+
+  func setStates(_ states: [FileProviderDomainState]) {
+    state.withLock { $0.states = states }
+  }
+
+  func domainStates() async throws -> [FileProviderDomainState] {
+    state.withLock { state in
+      if state.states.isEmpty {
+        return state.domains.map {
+          FileProviderDomainState(
+            identifier: $0,
+            displayName: $0,
+            userEnabled: true,
+            finderPath: nil
+          )
+        }
+      }
+      return state.states
+    }
+  }
+
+  func waitForStabilization(identifier: String, timeout _: TimeInterval) async throws {
+    state.withLock { $0.stabilizationCalls.append(identifier) }
+    if let stabilizationError { throw stabilizationError }
+  }
+
   func removeDomain(identifier: String) {
     state.withLock { state in
       state.domains.removeAll { $0 == identifier }
+      state.states.removeAll { $0.identifier == identifier }
     }
   }
 }
@@ -74,7 +108,7 @@ final class RecordingSessionStore: SessionStore, @unchecked Sendable {
   }
 
   func delete(for userHandle: MegaHandle) throws {
-    state.withLock { state in
+    _ = state.withLock { state in
       state.tokens.removeValue(forKey: userHandle)
     }
   }

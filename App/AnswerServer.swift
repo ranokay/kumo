@@ -7,7 +7,7 @@ import os
 final class AnswerServer: @unchecked Sendable {
   let socketURL: URL
 
-  private let server: UnixSocketServer
+  private let server: ExtensionSocketServer
   private let answerText: String
   private let logger: Logger
 
@@ -25,17 +25,15 @@ final class AnswerServer: @unchecked Sendable {
     let answer = self.answerText
     let pid = ProcessInfo.processInfo.processIdentifier
 
-    self.server = try UnixSocketServer(
+    self.server = try ExtensionSocketServer(
       path: variant.socketURL,
-      handler: { request in
-        switch request {
-        case .appDescription(let id):
-          logger.info(
-            "app received request id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
-          )
-          onRequest?()
-          return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answer))]
-        }
+      handler: { message in
+        guard case .request(.appDescription(let id)) = message else { return [] }
+        logger.info(
+          "app received request id=\(id.uuidString, privacy: .public) pid=\(pid, privacy: .public)"
+        )
+        onRequest?()
+        return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answer))]
       },
       sent: { message in
         switch message {

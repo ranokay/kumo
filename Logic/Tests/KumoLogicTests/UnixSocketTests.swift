@@ -9,18 +9,18 @@ struct UnixSocketTests {
 
   @Test func exchangeDeliversProgressThenAnswer() throws {
     let path = temporarySocketPath()
-    let server = try UnixSocketServer(path: path) { request in
-      guard case .appDescription(let id) = request else {
+    let server = try ExtensionSocketServer(path: path) { message in
+      guard case .request(.appDescription(let id)) = message else {
         return [.answer(.failure(id: UUID(), reason: "unexpected request"))]
       }
       return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: "Kumo answered"))]
     }
-    try server.start()
+    server.start()
     defer { server.stop() }
 
     var events: [String] = []
     var progress: [SocketProgress] = []
-    let answer = try UnixSocketClient(path: path).exchange(
+    let answer = try ExtensionSocketClient(path: path).exchange(
       .appDescription(id: id),
       connected: { events.append("connected") },
       sent: { events.append("sent") },
@@ -34,7 +34,7 @@ struct UnixSocketTests {
 
   @Test func exchangeFailsWhenNothingListens() {
     let path = temporarySocketPath()
-    let client = UnixSocketClient(path: path)
+    let client = ExtensionSocketClient(path: path)
 
     #expect(throws: UnixSocketError.self) {
       try client.exchange(.appDescription(id: id))
@@ -43,19 +43,19 @@ struct UnixSocketTests {
 
   @Test func exchangeFailsWhenTheServerAnswersNothing() throws {
     let path = temporarySocketPath()
-    let server = try UnixSocketServer(path: path) { _ in [] }
-    try server.start()
+    let server = try ExtensionSocketServer(path: path) { _ in [] }
+    server.start()
     defer { server.stop() }
 
     #expect(throws: UnixSocketError.self) {
-      try UnixSocketClient(path: path, timeout: 0.2).exchange(.appDescription(id: id))
+      try ExtensionSocketClient(path: path, timeout: 0.2).exchange(.appDescription(id: id))
     }
   }
 
   @Test func stopRemovesTheSocketFileAndRefusesClients() throws {
     let path = temporarySocketPath()
-    let server = try UnixSocketServer(path: path) { _ in [] }
-    try server.start()
+    let server = try ExtensionSocketServer(path: path) { _ in [] }
+    server.start()
     #expect(FileManager.default.fileExists(atPath: path.path))
 
     server.stop()
@@ -66,17 +66,17 @@ struct UnixSocketTests {
 
     #expect(!FileManager.default.fileExists(atPath: path.path))
     #expect(throws: UnixSocketError.self) {
-      try UnixSocketClient(path: path, timeout: 0.2).exchange(.appDescription(id: id))
+      try ExtensionSocketClient(path: path, timeout: 0.2).exchange(.appDescription(id: id))
     }
   }
 
   @Test func aDisconnectedPeerDoesNotKillTheServer() throws {
     let path = temporarySocketPath()
     let payload = String(repeating: "x", count: 1 << 18)
-    let server = try UnixSocketServer(path: path) { _ in
+    let server = try ExtensionSocketServer(path: path) { _ in
       [.answer(.appDescription(id: UUID(), text: payload))]
     }
-    try server.start()
+    server.start()
     defer { server.stop() }
 
     // Send one request, then close before reading the answer. Without
@@ -84,7 +84,7 @@ struct UnixSocketTests {
     try sendAndClose(path: path, request: .appDescription(id: id))
     usleep(200_000)
 
-    let answer = try UnixSocketClient(path: path).exchange(.appDescription(id: id))
+    let answer = try ExtensionSocketClient(path: path).exchange(.appDescription(id: id))
     guard case .appDescription(_, let text) = answer else {
       Issue.record("expected an app description answer, got \(answer)")
       return
@@ -94,21 +94,21 @@ struct UnixSocketTests {
 
   @Test func aSlowClientCannotHoldTheServerOpen() throws {
     let path = temporarySocketPath()
-    let server = try UnixSocketServer(path: path, timeout: 0.5) { _ in
+    let server = try ExtensionSocketServer(path: path, timeout: 0.5) { _ in
       [.answer(.appDescription(id: UUID(), text: "ok"))]
     }
-    try server.start()
+    server.start()
     defer { server.stop() }
 
     // Send only part of a frame and keep the connection open. The request
     // deadline, not the per-read timeout, must free the server.
     let slow = try rawConnection(path: path)
     defer { close(slow) }
-    let frame = try SocketFrame.encode(.request(.appDescription(id: id)))
+    let frame = try SocketFrame<SocketMessage>.encode(.request(.appDescription(id: id)))
     _ = frame.prefix(3).withUnsafeBytes { write(slow, $0.baseAddress, 3) }
     usleep(800_000)
 
-    let answer = try UnixSocketClient(path: path, timeout: 1).exchange(.appDescription(id: id))
+    let answer = try ExtensionSocketClient(path: path, timeout: 1).exchange(.appDescription(id: id))
     guard case .appDescription(_, let text) = answer else {
       Issue.record("expected an app description answer, got \(answer)")
       return
@@ -118,12 +118,12 @@ struct UnixSocketTests {
 
   @Test func stopEndsTheServerWithASlowClientConnected() throws {
     let path = temporarySocketPath()
-    let server = try UnixSocketServer(path: path, timeout: 5) { _ in [] }
-    try server.start()
+    let server = try ExtensionSocketServer(path: path, timeout: 5) { _ in [] }
+    server.start()
 
     let slow = try rawConnection(path: path)
     defer { close(slow) }
-    let frame = try SocketFrame.encode(.request(.appDescription(id: id)))
+    let frame = try SocketFrame<SocketMessage>.encode(.request(.appDescription(id: id)))
     _ = frame.prefix(3).withUnsafeBytes { write(slow, $0.baseAddress, 3) }
     usleep(200_000)
 
@@ -139,7 +139,7 @@ struct UnixSocketTests {
     let descriptor = try rawConnection(path: path)
     defer { close(descriptor) }
 
-    let frame = try SocketFrame.encode(.request(request))
+    let frame = try SocketFrame<SocketMessage>.encode(.request(request))
     let written = frame.withUnsafeBytes { raw in
       write(descriptor, raw.baseAddress, frame.count)
     }

@@ -9,7 +9,7 @@ final class AccountService {
 
   private let registry: AccountRegistry
   private let sessions: KeychainSessionStore
-  private let fileProvider: KumoFileProviderManager
+  let fileProvider: KumoFileProviderManager
   private let megaFactory: MegaSDKFactory
   private var engines: [String: AccountEngine] = [:]
 
@@ -51,7 +51,7 @@ final class AccountService {
     return false
   }
 
-  private func engine(for record: AccountRecord) -> AccountEngine {
+  func engine(for record: AccountRecord) -> AccountEngine {
     if let engine = engines[record.domainIdentifier] {
       return engine
     }

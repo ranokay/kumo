@@ -175,7 +175,7 @@ struct DebugDriveExchange {
   }
 
   private func exchange(id: UUID, pid: Int32) throws -> SocketAnswer {
-    try UnixSocketClient(path: variant.socketURL).exchange(
+    try ExtensionSocketClient(path: variant.socketURL).exchange(
       .appDescription(id: id),
       connected: {
         logger.info(

@@ -29,12 +29,42 @@ public actor AccountEngine {
     }
   }
 
+  /// What waiting for stability found when the system answered.
+  public struct StabilityReport: Sendable, Equatable {
+    /// How long the system wait and Kumo's pending work took together.
+    public let elapsed: TimeInterval
+
+    public init(elapsed: TimeInterval) {
+      self.elapsed = elapsed
+    }
+  }
+
+  public enum StabilityError: Error, Equatable, CustomStringConvertible {
+    case driveTurnedOff(displayName: String, finderPath: String?)
+    case systemWaitFailed(String)
+    case timedOut
+
+    public var description: String {
+      switch self {
+      case .driveTurnedOff(let displayName, let finderPath):
+        let folder = finderPath ?? "its Finder window"
+        return
+          "The Drive \"\(displayName)\" is turned off. Click Enable in its Finder window: \(folder)"
+      case .systemWaitFailed(let reason):
+        return "waitForStabilization failed: \(reason)"
+      case .timedOut:
+        return "Kumo's pending work did not finish before the timeout"
+      }
+    }
+  }
+
   public nonisolated let domainIdentifier: String
   private let megaFactory: any MegaFactory
   private let storeDirectory: URL
   private let registry: AccountRegistry
   private let sessions: any SessionStore
   private let fileProvider: any FileProviderManaging
+  private let pending = PendingWork()
   private var mega: (any MegaProtocol)?
   private var record: AccountRecord?
 
@@ -81,6 +111,7 @@ public actor AccountEngine {
       // The caller does not need progress.
     }
   ) async throws -> AccountRecord {
+    await pending.begin()
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     var session: MegaSession?
@@ -113,8 +144,10 @@ public actor AccountEngine {
         displayName: account.email
       )
       self.record = record
+      await pending.end()
       return record
     } catch {
+      await pending.end()
       if session != nil {
         try? await mega.logout()
       }
@@ -152,29 +185,78 @@ public actor AccountEngine {
       token: token,
       account: MegaAccount(userHandle: record.userHandle, email: record.email)
     )
-    let handle = try await mega.resume(session)
-    try await mega.fetchNodes(progress: progress)
+    await pending.begin()
+    do {
+      let handle = try await mega.resume(session)
+      try await mega.fetchNodes(progress: progress)
 
-    let root = try await mega.rootNode()
-    let reader = ItemStoreReader(url: storeURL(for: record.domainIdentifier))
-    guard let storedRoot = try reader.rootHandle() else {
-      throw ItemStoreError.notInitialized(reader.url.path)
-    }
-    guard handle == record.userHandle else {
-      throw Failure.userMismatch(expected: record.userHandle, found: handle)
-    }
-    guard storedRoot == root.handle else {
-      throw Failure.rootMismatch(expected: storedRoot, found: root.handle)
-    }
+      let root = try await mega.rootNode()
+      let reader = ItemStoreReader(url: storeURL(for: record.domainIdentifier))
+      guard let storedRoot = try reader.rootHandle() else {
+        throw ItemStoreError.notInitialized(reader.url.path)
+      }
+      guard handle == record.userHandle else {
+        throw Failure.userMismatch(expected: record.userHandle, found: handle)
+      }
+      guard storedRoot == root.handle else {
+        throw Failure.rootMismatch(expected: storedRoot, found: root.handle)
+      }
 
-    let domains = try await fileProvider.domainIdentifiers()
-    if !domains.contains(record.domainIdentifier) {
-      try await fileProvider.addDomain(
-        identifier: record.domainIdentifier,
-        displayName: record.email
+      let domains = try await fileProvider.domainIdentifiers()
+      if !domains.contains(record.domainIdentifier) {
+        try await fileProvider.addDomain(
+          identifier: record.domainIdentifier,
+          displayName: record.email
+        )
+      }
+      self.record = record
+      await pending.end()
+    } catch {
+      await pending.end()
+      throw error
+    }
+  }
+
+  /// Waits for fileproviderd to catch up with the Drive and then for Kumo's own
+  /// work. A turned-off Drive never answers `waitForStabilization` (ADR-0015),
+  /// so it fails before the call.
+  public func waitUntilStable(timeout: TimeInterval) async throws -> StabilityReport {
+    let start = Date()
+    let deadline = start.addingTimeInterval(max(timeout, 0))
+
+    let states = try await fileProvider.domainStates()
+    if let off = states.first(where: { !$0.userEnabled }) {
+      throw StabilityError.driveTurnedOff(
+        displayName: off.displayName,
+        finderPath: off.finderPath
       )
     }
-    self.record = record
+
+    let systemTimeout = deadline.timeIntervalSinceNow
+    guard systemTimeout > 0 else { throw StabilityError.timedOut }
+    do {
+      try await fileProvider.waitForStabilization(
+        identifier: domainIdentifier,
+        timeout: systemTimeout
+      )
+    } catch {
+      throw StabilityError.systemWaitFailed(String(describing: error))
+    }
+
+    do {
+      try await pending.waitUntilIdle(timeout: max(deadline.timeIntervalSinceNow, 0))
+    } catch {
+      throw StabilityError.timedOut
+    }
+    return StabilityReport(elapsed: Date().timeIntervalSince(start))
+  }
+
+  /// The row at a slash-separated path below the Cloud Drive root. Nothing is
+  /// enumerated from File Provider; the lookup walks the item store.
+  public func readRow(at path: String) throws -> StoredItem? {
+    let components = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+    guard !components.isEmpty else { return nil }
+    return try ItemStoreReader(url: storeURL(for: domainIdentifier)).item(at: components)
   }
 
   /// The Account's current root. Later tickets use the same held client for
