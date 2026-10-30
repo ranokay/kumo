@@ -162,19 +162,23 @@ struct AppConnection: Sendable {
     progress: @escaping @Sendable (Int64, Int64) -> Void
   ) throws -> SocketAnswer {
     let now = clock.now
-    guard limiter.mayLaunch(now: now) else {
+    if limiter.mayLaunch(now: now) {
+      limiter.recordLaunch(now: now)
+      let launched = launcher.launchContainingApp(waitingUpTo: 5)
+      logger.info("app launch attempted", .flag(launched))
+      guard launched else {
+        throw Failure.serverUnreachable
+      }
+    } else {
+      // Another fetch launched Kumo less than a minute ago. Don't launch
+      // again, but give its socket the same bounded time to appear.
       logger.info("app launch refused by the one-minute limit")
-      throw Failure.serverUnreachable
-    }
-    limiter.recordLaunch(now: now)
-    let launched = launcher.launchContainingApp(waitingUpTo: 5)
-    logger.info("app launch attempted", .flag(launched))
-    guard launched else {
-      throw Failure.serverUnreachable
     }
 
-    let deadline = now.addingTimeInterval(launchWait)
-    while clock.now < deadline {
+    // The socket retry is bounded by wall time: the injected clock only governs
+    // the once-a-minute launch limit.
+    let deadline = Date().addingTimeInterval(launchWait)
+    while Date() < deadline {
       Thread.sleep(forTimeInterval: 0.1)
       do {
         return try exchange(request, progress: progress)

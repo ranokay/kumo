@@ -26,7 +26,7 @@ public struct ExtensionRequestRouter: Sendable {
       }
       send(.started(id: id))
       do {
-        let contents = try await engine.download(item: identifier) { progress in
+        let contents = try await engine.download(item: identifier, call: id) { progress in
           send(
             .download(
               id: id,
@@ -44,7 +44,7 @@ public struct ExtensionRequestRouter: Sendable {
       guard let identifier = ItemIdentifier(hex: item) else {
         return .failure(id: id, reason: "not an item identifier")
       }
-      await engine.cancelDownload(item: identifier)
+      await engine.cancelDownload(item: identifier, call: id)
       return .cancelled(id: id)
     }
   }

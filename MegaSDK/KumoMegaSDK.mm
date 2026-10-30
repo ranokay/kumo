@@ -852,6 +852,9 @@ NSString *KumoUserAgent() {
 }
 
 - (void)setResumedDownloadHandler:(void (^)(NSString *, uint64_t, long long))handler {
+  if (_state->resumedDownloads) {
+    _state->api->removeListener(_state->resumedDownloads.get());
+  }
   auto *listener = new KumoResumedDownloadListener(_state->runID, handler);
   _state->resumedDownloads.reset(listener);
   _state->api->addListener(listener);

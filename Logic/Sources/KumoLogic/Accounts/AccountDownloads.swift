@@ -93,6 +93,7 @@ actor AccountDownloads {
   /// extension and cannot delete the staged source behind it.
   func download(
     item: ItemIdentifier,
+    call: UUID,
     row: StoredItem,
     mega: any MegaProtocol,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
@@ -101,7 +102,7 @@ actor AccountDownloads {
 
     if let kept = staged[item] {
       if kept.handle == row.handle, FileManager.default.fileExists(atPath: kept.path.path) {
-        let handoff = try makeHandoff(from: kept.path)
+        let handoff = try makeHandoff(from: kept.path, stagingURL: stagingURL)
         staged[item] = nil
         try? FileManager.default.removeItem(at: kept.path)
         return DownloadedContents(path: handoff, handle: kept.handle)
@@ -116,15 +117,14 @@ actor AccountDownloads {
     guard let running = running[item] else { throw DownloadFailure.itemMissing }
     let handle = running.handle
 
-    let id = UUID()
     let handoff: URL = try await withCheckedThrowingContinuation { continuation in
-      self.running[item]?.waiters[id] = Waiter(
-        id: id,
+      self.running[item]?.waiters[call] = Waiter(
+        id: call,
         progress: progress,
         lastProgress: clock.now,
         continuation: continuation
       )
-      Task { [weak self] in await self?.watch(item: item, waiter: id) }
+      Task { [weak self] in await self?.watch(item: item, waiter: call) }
     }
     return DownloadedContents(path: handoff, handle: handle)
   }
@@ -143,21 +143,27 @@ actor AccountDownloads {
     await land(item: item, handle: handle, path: path)
   }
 
-  func cancel(item: ItemIdentifier, mega: any MegaProtocol) async {
-    let stopped = running.removeValue(forKey: item)
-    let kept = staged.removeValue(forKey: item)
-    if let stopped {
-      await mega.cancelDownload(stopped.handle, as: stopped.token)
-      // A fetch that arrived while the cancel was in flight may have started a
-      // new run at the same path; only delete it when the item is still idle.
-      if running[item] == nil {
-        try? FileManager.default.removeItem(at: stopped.path)
+  /// Fails the call `call` and, once no other call waits on the run, stops the
+  /// SDK download and deletes its bytes. A delayed cancel from an earlier call
+  /// finds no waiter here and leaves a newer call's run alone.
+  func cancel(item: ItemIdentifier, call: UUID, mega: any MegaProtocol) async {
+    if var running = running[item] {
+      guard let waiter = running.waiters.removeValue(forKey: call) else { return }
+      if running.waiters.isEmpty {
+        self.running[item] = nil
+        await mega.cancelDownload(running.handle, as: running.token)
+        // A fetch that arrived while the cancel was in flight may have started
+        // a new run at the same path; only delete it when the item is idle.
+        if self.running[item] == nil {
+          try? FileManager.default.removeItem(at: running.path)
+        }
+      } else {
+        self.running[item] = running
       }
-      for waiter in stopped.waiters.values {
-        waiter.continuation.resume(throwing: DownloadFailure.cancelled)
-      }
+      waiter.continuation.resume(throwing: DownloadFailure.cancelled)
+      return
     }
-    if let kept {
+    if let kept = staged.removeValue(forKey: item) {
       try? FileManager.default.removeItem(at: kept.path)
     }
   }
@@ -261,7 +267,9 @@ actor AccountDownloads {
     }
     for waiter in finished.waiters.values {
       do {
-        waiter.continuation.resume(returning: try makeHandoff(from: destination))
+        waiter.continuation.resume(
+          returning: try makeHandoff(from: destination, stagingURL: stagingURL)
+        )
       } catch {
         waiter.continuation.resume(throwing: error)
       }
@@ -323,12 +331,15 @@ actor AccountDownloads {
     waiter.continuation.resume(throwing: DownloadFailure.noProgress)
   }
 
-  private func makeHandoff(from source: URL) throws -> URL {
-    let directory = stagingURL.appendingPathComponent("Handoff", isDirectory: true)
-    let destination = directory.appendingPathComponent(UUID().uuidString.lowercased())
-    try FileCloner.clone(from: source, to: destination)
-    return destination
-  }
+}
+
+/// A per-call clone of a staged file, because the system clones and unlinks
+/// what it is given and Kumo may still need the source for another fetch.
+private func makeHandoff(from source: URL, stagingURL: URL) throws -> URL {
+  let directory = stagingURL.appendingPathComponent("Handoff", isDirectory: true)
+  let destination = directory.appendingPathComponent(UUID().uuidString.lowercased())
+  try FileCloner.clone(from: source, to: destination)
+  return destination
 }
 
 /// `LocalPath::tmpNameLocal()`: `.getxfer.<pid>.<n>.mega` in the destination's

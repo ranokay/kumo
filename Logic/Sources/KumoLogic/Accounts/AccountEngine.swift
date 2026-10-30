@@ -95,7 +95,11 @@ public actor AccountEngine {
     self.downloads = AccountDownloads(
       domainIdentifier: domainIdentifier,
       storeURL: storeURL,
-      stagingURL: downloadStagingDirectory,
+      // Each Account owns its staging folder, so one Account's launch sweep
+      // never deletes another Account's completed or partial downloads.
+      stagingURL: downloadStagingDirectory.appendingPathComponent(
+        domainIdentifier, isDirectory: true),
+
       fileProvider: fileProvider,
       clock: clock,
       pending: pending
@@ -301,6 +305,7 @@ extension AccountEngine {
   /// SDK carries on (ADR-0013).
   public func download(
     item: ItemIdentifier,
+    call: UUID,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> DownloadedContents {
     guard let mega, record != nil else {
@@ -310,14 +315,20 @@ extension AccountEngine {
     guard let row = try reader.item(item) else {
       throw DownloadFailure.itemMissing
     }
-    return try await downloads.download(item: item, row: row, mega: mega, progress: progress)
+    return try await downloads.download(
+      item: item,
+      call: call,
+      row: row,
+      mega: mega,
+      progress: progress
+    )
   }
 
-  /// Cancels the item's download, throws away its staged bytes and fails its
-  /// waiting call with `DownloadFailure.cancelled` (ADR-0013).
-  public func cancelDownload(item: ItemIdentifier) async {
+  /// Cancels the download the call `call` is waiting on, throws away its staged
+  /// bytes and fails that call with `DownloadFailure.cancelled` (ADR-0013).
+  public func cancelDownload(item: ItemIdentifier, call: UUID) async {
     guard let mega else { return }
-    await downloads.cancel(item: item, mega: mega)
+    await downloads.cancel(item: item, call: call, mega: mega)
   }
 
   /// Retries MEGA's pending connections. Every extension request calls this

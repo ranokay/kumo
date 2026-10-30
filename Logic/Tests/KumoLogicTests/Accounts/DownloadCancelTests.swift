@@ -1,0 +1,129 @@
+import Foundation
+import KumoLogic
+import KumoMegaFake
+import Testing
+
+/// Cancels carry their call's identity: one call's cancel never stops another
+/// call's download, however late it arrives.
+@Suite("Download cancels")
+struct DownloadCancelTests {
+  @Test("OPEN-4: a cancel that races a new fetch of the same item leaves the new run alone")
+  func aCancelThatRacesANewFetchKeepsTheNewRun() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let signedIn = try await signIn(harness)
+    harness.server.downloads.stall(signedIn.row.handle)
+    harness.server.downloads.holdNextCancel()
+    let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
+    let domain = harness.engine.domainIdentifier
+    let item = signedIn.row.identifier.hex
+
+    let firstID = UUID()
+    let first = Task {
+      await router.handle(
+        .fetchContents(id: firstID, domain: domain, item: item),
+        send: { _ in }
+      )
+    }
+    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
+
+    let cancel = Task {
+      await router.handle(
+        .cancelFetch(id: firstID, domain: domain, item: item),
+        send: { _ in }
+      )
+    }
+    #expect(await harness.server.downloads.waitUntilCancelParked())
+
+    // The old run's cancel is still in flight when the new fetch starts.
+    let secondID = UUID()
+    let second = Task {
+      await router.handle(
+        .fetchContents(id: secondID, domain: domain, item: item),
+        send: { _ in }
+      )
+    }
+    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
+
+    harness.server.downloads.releaseCancel()
+    #expect(await cancel.value == .cancelled(id: firstID))
+    #expect(await first.value == .cancelled(id: firstID))
+
+    harness.server.downloads.resume(signedIn.row.handle)
+    guard case .contents(let answerID, let path, let handle) = await second.value else {
+      Issue.record("the new fetch did not return the file")
+      return
+    }
+    #expect(answerID == secondID)
+    #expect(handle == signedIn.row.handle.hex)
+    #expect(
+      FileManager.default.contents(atPath: path)
+        == harness.fixture.fileContents[signedIn.row.handle]
+    )
+  }
+
+  @Test("OPEN-4: a delayed cancel for an earlier call does not stop the newer call")
+  func aDelayedCancelForAnEarlierCallLeavesTheNewerCallAlone() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let signedIn = try await signIn(harness)
+    harness.server.downloads.stall(signedIn.row.handle)
+    let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
+    let domain = harness.engine.domainIdentifier
+    let item = signedIn.row.identifier.hex
+
+    let firstID = UUID()
+    let first = Task {
+      await router.handle(
+        .fetchContents(id: firstID, domain: domain, item: item),
+        send: { _ in }
+      )
+    }
+    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
+    #expect(
+      await router.handle(
+        .cancelFetch(id: firstID, domain: domain, item: item),
+        send: { _ in }
+      ) == .cancelled(id: firstID))
+    #expect(await first.value == .cancelled(id: firstID))
+
+    let secondID = UUID()
+    let second = Task {
+      await router.handle(
+        .fetchContents(id: secondID, domain: domain, item: item),
+        send: { _ in }
+      )
+    }
+    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
+
+    // The earlier call's cancel arrives late, while the newer call runs.
+    #expect(
+      await router.handle(
+        .cancelFetch(id: firstID, domain: domain, item: item),
+        send: { _ in }
+      ) == .cancelled(id: firstID))
+
+    harness.server.downloads.resume(signedIn.row.handle)
+    guard case .contents(let answerID, let path, let handle) = await second.value else {
+      Issue.record("the late cancel stopped the newer call")
+      return
+    }
+    #expect(answerID == secondID)
+    #expect(handle == signedIn.row.handle.hex)
+    #expect(
+      FileManager.default.contents(atPath: path)
+        == harness.fixture.fileContents[signedIn.row.handle]
+    )
+  }
+
+  private func signIn(_ harness: Harness) async throws -> (
+    record: AccountRecord, row: StoredItem
+  ) {
+    let record = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    let row = try #require(try await harness.engine.readRow(at: "Documents/budget.csv"))
+    return (record, row)
+  }
+}

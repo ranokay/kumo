@@ -4,7 +4,9 @@ import Synchronization
 
 /// Holds a download at its first progress tick until a test resumes or cancels
 /// it, so the engine's 30-second rule is deterministic. Cancels carry the run's
-/// token, so an old run's cancel never stops a newer run.
+/// token, so an old run's cancel never stops a newer run. Every transition and
+/// continuation registration happens under one lock, so a resume or cancel
+/// cannot slip between a check and the park.
 public final class FakeDownloadControl: Sendable {
   private struct Waiter {
     let handle: MegaHandle
@@ -61,7 +63,9 @@ public final class FakeDownloadControl: Sendable {
   public func releaseCancel() {
     let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
       state.cancelParked = false
-      return state.cancelWaiters
+      let pending = state.cancelWaiters
+      state.cancelWaiters.removeAll()
+      return pending
     }
     for waiter in waiters {
       waiter.resume()
@@ -70,32 +74,43 @@ public final class FakeDownloadControl: Sendable {
 
   public func cancel(_ handle: MegaHandle, token: MegaDownloadToken) async {
     _ = handle
-    let park = state.withLock { state -> Bool in
-      state.cancelled.insert(token)
-      if let waiter = state.waiters.removeValue(forKey: token) {
-        waiter.continuation.resume(returning: true)
-      }
-      let hold = state.holdNextCancel
-      state.holdNextCancel = false
-      state.cancelParked = hold
-      return hold
-    }
-    guard park else { return }
     await withCheckedContinuation { continuation in
-      state.withLock { $0.cancelWaiters.append(continuation) }
+      var stallWaiter: CheckedContinuation<Bool, Never>?
+      var parked = false
+      state.withLock { state in
+        state.cancelled.insert(token)
+        stallWaiter = state.waiters.removeValue(forKey: token)?.continuation
+        if state.holdNextCancel {
+          state.holdNextCancel = false
+          state.cancelParked = true
+          state.cancelWaiters.append(continuation)
+          parked = true
+        }
+      }
+      stallWaiter?.resume(returning: true)
+      if !parked {
+        continuation.resume()
+      }
     }
     state.withLock { $0.cancelParked = false }
   }
 
-  /// True when the run should stop.
+  /// True when the run should stop. The decision and the park are one atomic
+  /// step against `resume` and `cancel`.
   func waitIfStalled(_ handle: MegaHandle, token: MegaDownloadToken) async -> Bool {
-    let stalled = state.withLock { $0.stalled.contains(handle) }
-    guard stalled else {
-      return state.withLock { $0.cancelled.contains(token) }
-    }
-    return await withCheckedContinuation { continuation in
-      state.withLock {
-        $0.waiters[token] = Waiter(handle: handle, continuation: continuation)
+    await withCheckedContinuation { continuation in
+      var immediate: Bool?
+      state.withLock { state in
+        if state.cancelled.contains(token) {
+          immediate = true
+        } else if state.stalled.contains(handle) {
+          state.waiters[token] = Waiter(handle: handle, continuation: continuation)
+        } else {
+          immediate = false
+        }
+      }
+      if let immediate {
+        continuation.resume(returning: immediate)
       }
     }
   }

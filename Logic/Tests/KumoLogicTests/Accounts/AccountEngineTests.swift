@@ -239,6 +239,7 @@ struct Harness {
   let engine: AccountEngine
   let clock: ManualKumoClock
   let downloadsDirectory: URL
+  let downloadsBase: URL
   let storeDirectory: URL
 }
 
@@ -261,7 +262,7 @@ func makeHarness(
       ])
   let factory = RecordingMegaFactory(server: server, fetchError: fetchError)
   let storeDirectory = root.appendingPathComponent("ItemStore", isDirectory: true)
-  let downloadsDirectory = root.appendingPathComponent("Downloads", isDirectory: true)
+  let downloadsBase = root.appendingPathComponent("Downloads", isDirectory: true)
   let manager = manager ?? RecordingFileProviderManager(storeDirectory: storeDirectory)
   let sessions = sessions ?? RecordingSessionStore()
   let registry = AccountRegistry(url: root.appendingPathComponent("Accounts.json"))
@@ -270,7 +271,7 @@ func makeHarness(
     domainIdentifier: domainIdentifier,
     megaFactory: factory,
     storeDirectory: storeDirectory,
-    downloadStagingDirectory: downloadsDirectory,
+    downloadStagingDirectory: downloadsBase,
     registry: registry,
     sessions: sessions,
     fileProvider: manager,
@@ -286,7 +287,9 @@ func makeHarness(
     registry: registry,
     engine: engine,
     clock: clock,
-    downloadsDirectory: downloadsDirectory,
+    downloadsDirectory: downloadsBase.appendingPathComponent(
+      engine.domainIdentifier, isDirectory: true),
+    downloadsBase: downloadsBase,
     storeDirectory: storeDirectory
   )
 }

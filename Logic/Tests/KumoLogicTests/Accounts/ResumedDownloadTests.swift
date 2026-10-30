@@ -133,60 +133,38 @@ struct ResumedDownloadTests {
     #expect(harness.server.retryCount(for: signedIn.record.email) == 2)
   }
 
-  @Test("OPEN-4: a cancel that races a new fetch of the same item leaves the new run alone")
-  func aCancelThatRacesANewFetchKeepsTheNewRun() async throws {
+  @Test("OPEN-5: one Account's launch sweep leaves another Account's staging alone")
+  func aSweepLeavesAnotherAccountsStagingAlone() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
     let signedIn = try await signIn(harness)
-    harness.server.downloads.stall(signedIn.row.handle)
-    harness.server.downloads.holdNextCancel()
-    let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
-    let domain = harness.engine.domainIdentifier
-    let item = signedIn.row.identifier.hex
+    let manager = FileManager.default
 
-    let firstID = UUID()
-    let first = Task {
-      await router.handle(
-        .fetchContents(id: firstID, domain: domain, item: item),
-        send: { _ in }
-      )
-    }
-    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
+    // Another Account's folder sits beside this one and must survive.
+    let other = harness.downloadsBase.appendingPathComponent(
+      "11111111-1111-1111-1111-111111111111", isDirectory: true)
+    try manager.createDirectory(at: other, withIntermediateDirectories: true)
+    let otherFile = other.appendingPathComponent("00000000000000ff")
+    try Data("staged".utf8).write(to: otherFile)
 
-    let cancelID = UUID()
-    let cancel = Task {
-      await router.handle(
-        .cancelFetch(id: cancelID, domain: domain, item: item),
-        send: { _ in }
-      )
-    }
-    #expect(await harness.server.downloads.waitUntilCancelParked())
+    try manager.createDirectory(
+      at: harness.downloadsDirectory, withIntermediateDirectories: true)
+    let ownOrphan = harness.downloadsDirectory.appendingPathComponent("00000000000000fe")
+    try Data("stale".utf8).write(to: ownOrphan)
 
-    // The old run's cancel is still in flight when the new fetch starts.
-    let secondID = UUID()
-    let second = Task {
-      await router.handle(
-        .fetchContents(id: secondID, domain: domain, item: item),
-        send: { _ in }
-      )
-    }
-    #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
-
-    harness.server.downloads.releaseCancel()
-    #expect(await cancel.value == .cancelled(id: cancelID))
-    #expect(await first.value == .cancelled(id: firstID))
-
-    harness.server.downloads.resume(signedIn.row.handle)
-    guard case .contents(let answerID, let path, let handle) = await second.value else {
-      Issue.record("the new fetch did not return the file")
-      return
-    }
-    #expect(answerID == secondID)
-    #expect(handle == signedIn.row.handle.hex)
-    #expect(
-      FileManager.default.contents(atPath: path)
-        == harness.fixture.fileContents[signedIn.row.handle]
+    let resumed = try makeHarness(
+      directory: harness.directory,
+      server: harness.server,
+      sessions: harness.sessions,
+      manager: harness.manager,
+      domainIdentifier: signedIn.record.domainIdentifier
     )
+    try await resumed.engine.resume(signedIn.record)
+
+    #expect(!manager.fileExists(atPath: ownOrphan.path))
+    #expect(
+      manager.fileExists(atPath: otherFile.path),
+      "one Account's sweep deleted another Account's staged file")
   }
 
   private func signIn(_ harness: Harness) async throws -> (

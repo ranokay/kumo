@@ -224,13 +224,12 @@ struct AccountDownloadTests {
     }
     #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
 
-    let cancelID = UUID()
     let cancel = await router.handle(
       .cancelFetch(
-        id: cancelID, domain: harness.engine.domainIdentifier, item: signedIn.row.identifier.hex),
+        id: fetchID, domain: harness.engine.domainIdentifier, item: signedIn.row.identifier.hex),
       send: { _ in }
     )
-    #expect(cancel == .cancelled(id: cancelID))
+    #expect(cancel == .cancelled(id: fetchID))
     #expect(await call.value == .cancelled(id: fetchID))
     #expect(
       !FileManager.default.fileExists(
