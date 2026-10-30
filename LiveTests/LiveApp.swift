@@ -1,0 +1,278 @@
+import AppKit
+import Foundation
+import KumoLogic
+
+enum LiveFailure: Error, CustomStringConvertible {
+  case appMissing(String)
+  case appGroupMissing(String)
+  case appDidNotStart(String)
+  case driveTurnedOff([String])
+  case unexpected(String)
+  case commandFailed(String)
+
+  var description: String {
+    switch self {
+    case .appMissing(let path):
+      return "Kumo Dev is not installed at \(path); run `mise run live-tests`"
+    case .appGroupMissing(let group):
+      return "Kumo Dev's app group \(group) has no container"
+    case .appDidNotStart(let reason):
+      return "Kumo Dev did not answer its debug socket: \(reason)"
+    case .driveTurnedOff(let lines):
+      return (["A Kumo Dev Drive is turned off. Click Enable in its Finder window."] + lines)
+        .joined(separator: "\n")
+    case .unexpected(let reason):
+      return reason
+    case .commandFailed(let reason):
+      return reason
+    }
+  }
+}
+
+/// One installed Kumo Dev, launched normally and driven through its debug
+/// socket. The runner never passes launch arguments; every command is typed.
+final class LiveApp {
+  static let bundleIdentifier = "dev.ranokay.kumo.dev"
+
+  let config: LiveConfig
+  let appURL: URL
+  let socketURL: URL
+  let token: String
+  let tokenURL: URL
+  let appGroup: String
+
+  private var process: Process?
+  private var drives: [DebugDriveState] = []
+  private let logHandle: FileHandle?
+
+  init(config: LiveConfig) throws {
+    self.config = config
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    appURL = home.appendingPathComponent("Applications/Kumo Dev/Kumo.app", isDirectory: true)
+    guard FileManager.default.fileExists(atPath: appURL.path) else {
+      throw LiveFailure.appMissing(appURL.path)
+    }
+    guard let bundle = Bundle(url: appURL),
+      let group = bundle.object(forInfoDictionaryKey: "KumoAppGroup") as? String
+    else {
+      throw LiveFailure.appGroupMissing("Info.plist")
+    }
+    appGroup = group
+    guard
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: group
+      )
+    else {
+      throw LiveFailure.appGroupMissing(group)
+    }
+    let variant = Variant(
+      appBundleID: LiveApp.bundleIdentifier,
+      appGroup: group,
+      containerURL: container
+    )
+    socketURL = variant.debugSocketURL
+    token = DebugToken.make()
+    tokenURL = variant.debugTokenURL
+
+    try FileManager.default.createDirectory(
+      at: config.resultsURL,
+      withIntermediateDirectories: true
+    )
+    let logURL = config.resultsURL.appendingPathComponent("kumo-dev.log")
+    FileManager.default.createFile(atPath: logURL.path, contents: nil)
+    logHandle = try FileHandle(forWritingTo: logURL)
+  }
+
+  deinit {
+    try? logHandle?.close()
+    try? FileManager.default.removeItem(at: tokenURL)
+  }
+
+  func launch() throws {
+    terminateRunningCopies()
+    try DebugToken.write(token, to: tokenURL)
+    let executable = appURL.appendingPathComponent("Contents/MacOS/Kumo")
+    guard FileManager.default.isExecutableFile(atPath: executable.path) else {
+      throw LiveFailure.appMissing(executable.path)
+    }
+    let process = Process()
+    process.executableURL = executable
+    process.arguments = []
+    process.environment = ProcessInfo.processInfo.environment
+    if let logHandle {
+      process.standardOutput = logHandle
+      process.standardError = logHandle
+    }
+    try process.run()
+    self.process = process
+  }
+
+  func waitForDebugSocket(timeout: TimeInterval = 60) throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    var last: String?
+    while Date() < deadline {
+      do {
+        let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 5)
+          .send(.driveStates(id: UUID()))
+        if case .driveStates(_, let drives) = answer {
+          self.drives = drives
+          return
+        }
+        last = "unexpected answer \(answer)"
+      } catch {
+        last = String(describing: error)
+      }
+      Thread.sleep(forTimeInterval: 0.25)
+    }
+    throw LiveFailure.appDidNotStart(last ?? "no socket")
+  }
+
+  /// Every Kumo Dev Drive must be on before any scenario work. `kumo-debug` is
+  /// added at launch, so wait for it before judging the list.
+  func checkDrives() throws {
+    let deadline = Date().addingTimeInterval(30)
+    while Date() < deadline {
+      let states = try driveStates()
+      if states.contains(where: { $0.identifier == KumoDev.driveIdentifier }) {
+        try requireAllOn(states)
+        return
+      }
+      Thread.sleep(forTimeInterval: 0.25)
+    }
+    throw LiveFailure.unexpected("Kumo Dev never added its debug Drive")
+  }
+
+  func requireAllOn(_ states: [DebugDriveState]) throws {
+    drives = states
+    let off = states.filter { !$0.userEnabled }
+    guard off.isEmpty else {
+      throw LiveFailure.driveTurnedOff(
+        off.map { drive in
+          let folder = drive.finderPath ?? "~/Library/CloudStorage/Kumo-\(drive.displayName)"
+          return "  \(drive.displayName): \(folder)"
+        }
+      )
+    }
+  }
+
+  @discardableResult
+  func signIn(service: String) throws -> (email: String, path: DebugSignInPath) {
+    let account = try TestAccountKeychain.read(service: service)
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 900).send(
+      .signIn(id: UUID(), email: account.email, password: account.password)
+    )
+    switch answer {
+    case .signedIn(_, let email, let path):
+      print("live sign-in: \(path.rawValue) \(email)")
+      return (email, path)
+    case .failure(_, let reason):
+      throw LiveFailure.unexpected("sign-in failed: \(reason)")
+    default:
+      throw LiveFailure.unexpected("unexpected sign-in answer \(answer)")
+    }
+  }
+
+  func driveStates() throws -> [DebugDriveState] {
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 10)
+      .send(.driveStates(id: UUID()))
+    guard case .driveStates(_, let drives) = answer else {
+      throw LiveFailure.unexpected("unexpected drive-states answer \(answer)")
+    }
+    return drives
+  }
+
+  /// The Account's Drive folder, from the app's user-visible URL.
+  func driveFolder(for email: String) throws -> URL {
+    let states = try driveStates()
+    try requireAllOn(states)
+    guard
+      let state = states.first(where: { $0.displayName == email }),
+      let path = state.finderPath
+    else {
+      throw LiveFailure.unexpected("no Drive folder for \(email)")
+    }
+    return URL(fileURLWithPath: path, isDirectory: true)
+  }
+
+  func waitUntilStable(account: String, timeout: TimeInterval) throws -> TimeInterval {
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: timeout + 60).send(
+      .waitUntilStable(id: UUID(), account: account, timeout: timeout)
+    )
+    switch answer {
+    case .stable(_, let elapsed):
+      print("live waitForStabilization: answered in \(elapsed)s")
+      return elapsed
+    case .failure(_, let reason):
+      throw LiveFailure.unexpected("waiting until stable failed: \(reason)")
+    default:
+      throw LiveFailure.unexpected("unexpected stable answer \(answer)")
+    }
+  }
+
+  func readRow(account: String, path: String) throws -> DebugRow {
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 30).send(
+      .readRow(id: UUID(), account: account, path: path)
+    )
+    switch answer {
+    case .row(_, let row):
+      return row
+    case .failure(_, let reason):
+      throw LiveFailure.unexpected("read row failed: \(reason)")
+    default:
+      throw LiveFailure.unexpected("unexpected row answer \(answer)")
+    }
+  }
+
+  /// `fileproviderctl evaluate` on the item's path. The command is the
+  /// unsandboxed runner's view of the same item fileproviderd sees.
+  func evaluate(path: URL) throws -> EvaluatedItem {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/fileproviderctl")
+    process.arguments = ["evaluate", path.path]
+    let output = Pipe()
+    let errors = Pipe()
+    process.standardOutput = output
+    process.standardError = errors
+    try process.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    let errorData = errors.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    let text = String(data: data, encoding: .utf8) ?? ""
+    let errorText = String(data: errorData, encoding: .utf8) ?? ""
+    try Data(text.utf8).write(
+      to: config.resultsURL.appendingPathComponent("evaluate.txt"), options: .atomic)
+    guard process.terminationStatus == 0 else {
+      throw LiveFailure.commandFailed(
+        "fileproviderctl evaluate failed for \(path.path): \(errorText.trimmingCharacters(in: .whitespacesAndNewlines))"
+      )
+    }
+    return try EvaluatedItem(text: text)
+  }
+
+  func stop() {
+    process?.terminate()
+    let deadline = Date().addingTimeInterval(10)
+    while process?.isRunning == true, Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    if process?.isRunning == true {
+      process?.interrupt()
+    }
+    process = nil
+    try? FileManager.default.removeItem(at: tokenURL)
+  }
+
+  private func terminateRunningCopies() {
+    for app in NSRunningApplication.runningApplications(
+      withBundleIdentifier: LiveApp.bundleIdentifier
+    ) {
+      app.terminate()
+    }
+    let deadline = Date().addingTimeInterval(10)
+    while !NSRunningApplication.runningApplications(withBundleIdentifier: LiveApp.bundleIdentifier)
+      .isEmpty, Date() < deadline
+    {
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+  }
+}

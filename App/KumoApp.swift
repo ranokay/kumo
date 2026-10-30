@@ -67,19 +67,20 @@ final class AppRuntime: ObservableObject {
   let displayName =
     (Bundle.main.object(forInfoDictionaryKey: "KumoDisplayName") as? String) ?? "Kumo"
 
-  @Published private(set) var status = "Starting"
-  @Published private(set) var accounts: [AccountRecord] = []
+  @Published var status = "Starting"
+  @Published var accounts: [AccountRecord] = []
   @Published var signInEmail = ""
   @Published var signInPassword = ""
   @Published private(set) var signInError: String?
   @Published private(set) var isSigningIn = false
   @Published private(set) var progressText: String?
 
-  private let logger = Logger(subsystem: Variant.logSubsystem(), category: "app")
-  private let appNap = AppNap()
+  let logger = Logger(subsystem: Variant.logSubsystem(), category: "app")
+  let appNap = AppNap()
   private var answerServer: AnswerServer?
-  private var service: AccountService?
-  private var signInWindow: SignInWindowController?
+  var service: AccountService?
+  var signInWindow: SignInWindowController?
+  var startupTask: Task<Void, Never>?
 
   func start() {
     let process = ProcessInfo.processInfo
@@ -103,10 +104,14 @@ final class AppRuntime: ObservableObject {
 
       if accounts.isEmpty {
         status = "No Account yet"
-        showSignInWindow()
       } else {
         status = "Resuming \(accounts.count) Account(s)"
-        Task { await resumeAccounts() }
+        startupTask = Task { await resumeAccounts() }
+      }
+
+      AppDebugHooks.start(runtime: self, variant: variant)
+      if accounts.isEmpty {
+        showSignInWindow()
       }
     } catch {
       status = "Setup failed: \(error)"

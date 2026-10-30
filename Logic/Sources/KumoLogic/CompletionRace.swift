@@ -1,0 +1,49 @@
+import Foundation
+
+/// Races an operation that may never call back against a deadline. The caller
+/// is resumed exactly once, whichever happens first; a completion that arrives
+/// after the deadline is ignored.
+public enum CompletionRace {
+  public enum Failure: Error, Equatable {
+    case timedOut
+  }
+
+  public static func wait(
+    timeout: TimeInterval,
+    _ start: @escaping @Sendable (@escaping @Sendable (any Error?) -> Void) -> Void
+  ) async throws {
+    try await withCheckedThrowingContinuation { continuation in
+      let box = ContinuationBox(continuation)
+      start { error in
+        if let error {
+          box.resume(.failure(error))
+        } else {
+          box.resume(.success(()))
+        }
+      }
+      DispatchQueue.global().asyncAfter(deadline: .now() + max(timeout, 0)) {
+        box.resume(.failure(Failure.timedOut))
+      }
+    }
+  }
+}
+
+private final class ContinuationBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<Void, any Error>?
+
+  init(_ continuation: CheckedContinuation<Void, any Error>) {
+    self.continuation = continuation
+  }
+
+  func resume(_ result: Result<Void, any Error>) {
+    lock.lock()
+    guard let continuation else {
+      lock.unlock()
+      return
+    }
+    self.continuation = nil
+    lock.unlock()
+    continuation.resume(with: result)
+  }
+}

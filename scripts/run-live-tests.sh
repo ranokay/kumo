@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# One live run: take the lock, build and install Kumo Dev from this worktree,
+# run the live suite once, save its log window beside its results.
+set -euo pipefail
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+cd "$script_dir/.."
+
+release_gate=0
+for argument in "$@"; do
+  case "$argument" in
+    --release-gate) release_gate=1 ;;
+    *)
+      echo "usage: mise run live-tests [-- --release-gate]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+# The whole run, including the build and the install, is one live run.
+if [[ "${KUMO_LIVE_LOCKED:-0}" != "1" ]]; then
+  exec "$script_dir/with-live-lock.sh" 1800 "$script_dir/run-live-tests.sh" "$@"
+fi
+
+scripts/build-mega-sdk.sh
+xcodegen generate
+mkdir -p build/logs
+
+run_id="$(date -u +%Y-%m-%dT%H-%M-%SZ)-live"
+results="build/live/$run_id"
+mkdir -p "$results"
+if ((release_gate == 1)); then
+  gate_json=true
+else
+  gate_json=false
+fi
+jq -n \
+  --arg runID "$run_id" \
+  --arg resultsDirectory "$PWD/$results" \
+  --argjson releaseGate "$gate_json" \
+  --arg accountService "kumo-test-mega" \
+  '{runID: $runID, resultsDirectory: $resultsDirectory, releaseGate: $releaseGate, accountService: $accountService}' \
+  >build/live/run.json
+
+: >build/logs/xcodebuild-kumo-dev.log
+xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
+  -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
+
+install_dir="$HOME/Applications/Kumo Dev"
+mkdir -p "$install_dir"
+# Replace only the app under test; the folder's other contents stay.
+rm -rf "$install_dir/Kumo.app"
+ditto build/DerivedData/KumoDev/Build/Products/Debug/Kumo.app "$install_dir/Kumo.app"
+echo "live tests: installed $install_dir/Kumo.app"
+
+start_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
+status=0
+: >build/logs/xcodebuild-live-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
+  -derivedDataPath build/DerivedData/LiveTests -destination 'platform=macOS' \
+  test 2>&1 | tee -a build/logs/xcodebuild-live-tests.log || status=$?
+end_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
+
+log_file="$results/kumo-window.log"
+# Kumo Dev is selected by its subsystem, not its process name: the user's Kumo
+# runs under the same name and must never appear in a test's results.
+log_status=0
+/usr/bin/log show --info --start "$start_stamp" --end "$end_stamp" \
+  --predicate 'subsystem == "dev.ranokay.kumo.dev" OR process == "fileproviderd"' \
+  >"$log_file" || log_status=$?
+chmod 600 "$log_file" 2>/dev/null || true
+if ((log_status != 0)); then
+  echo "live tests: log show failed with status $log_status" >&2
+  status=1
+fi
+
+# The password reaches Kumo Dev in the debug frame and must not be logged. Only
+# Kumo Dev's own subsystem lines count; fileproviderd is not Kumo Dev.
+password_file=""
+cleanup_password() {
+  if [[ -n "$password_file" ]]; then
+    rm -f "$password_file"
+  fi
+}
+trap cleanup_password EXIT INT TERM
+password_file="$(mktemp "${TMPDIR:-/tmp}/kumo-live-password.XXXXXX")"
+chmod 600 "$password_file"
+probe="$(/usr/bin/security find-generic-password -s kumo-test-mega -g 2>&1 || true)"
+if [[ "$probe" =~ password:\ 0x([0-9a-fA-F]+) ]]; then
+  printf '%s' "${BASH_REMATCH[1]}" | /usr/bin/xxd -r -p >"$password_file"
+else
+  /usr/bin/security find-generic-password -s kumo-test-mega -w | tr -d '\n' >"$password_file"
+fi
+if [[ -s "$password_file" ]] &&
+  grep -F -f "$password_file" "$log_file" |
+  grep -F "dev.ranokay.kumo.dev:" >/dev/null; then
+  echo "live tests: the test account password appears in Kumo Dev's log lines" >&2
+  rm -f "$log_file"
+  status=1
+fi
+
+echo "live tests: results $PWD/$results"
+echo "live tests: log $PWD/$log_file"
+if ((status != 0)); then
+  echo "live tests: the live suite failed; no test was retried" >&2
+  exit "$status"
+fi

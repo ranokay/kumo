@@ -43,6 +43,11 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
           "extension has no Account store domain=\(domain.identifier.rawValue, privacy: .public) pid=\(pid, privacy: .public)"
         )
       }
+      #if KUMO_DEBUG
+        logger.info(
+          "extension macos27Path=\(self.usesMacOS27Path(), privacy: .public) pid=\(pid, privacy: .public)"
+        )
+      #endif
     } else {
       logger.error("extension has no app-group container pid=\(pid, privacy: .public)")
     }
@@ -51,6 +56,20 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
   func invalidate() {
     // The extension keeps no enumerator state to release.
   }
+
+  #if KUMO_DEBUG
+    /// The switch is read per call, so a running extension sees a runner's
+    /// change without being relaunched. The branch keeps the compiler's
+    /// availability refinement at the branch site.
+    func usesMacOS27Path() -> Bool {
+      let forceMacOS26 =
+        variant.map { DebugSwitches.read(from: $0.debugSwitchesURL).forceMacOS26 } ?? false
+      if #available(macOS 27, *), !forceMacOS26 {
+        return true
+      }
+      return false
+    }
+  #endif
 
   func item(
     for identifier: NSFileProviderItemIdentifier,

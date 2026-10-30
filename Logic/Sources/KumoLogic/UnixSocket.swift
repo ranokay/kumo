@@ -15,9 +15,10 @@ public enum UnixSocketError: Error, Equatable {
   case unexpectedMessage
 }
 
-/// The client side of the app-group socket. One request per connection; the
-/// server sends zero or more progress messages and then one answer.
-public struct UnixSocketClient: Sendable {
+/// The client side of a Unix-domain socket. One request per connection; the
+/// server sends zero or more messages and then one answer. The `isAnswer`
+/// closure tells the client which message ends the exchange.
+public struct UnixSocketClient<Message: Codable & Sendable>: Sendable {
   public let path: String
   public let timeout: TimeInterval
 
@@ -27,29 +28,26 @@ public struct UnixSocketClient: Sendable {
   }
 
   public func exchange(
-    _ request: SocketRequest,
+    _ request: Message,
     connected: () -> Void = {},
     sent: () -> Void = {},
-    progress: (SocketProgress) -> Void = { _ in }
-  ) throws -> SocketAnswer {
+    progress: (Message) -> Void = { _ in },
+    isAnswer: (Message) -> Bool
+  ) throws -> Message {
     let descriptor = try openConnection()
     defer { close(descriptor) }
     connected()
 
-    try writeAll(try SocketFrame.encode(.request(request)), to: descriptor)
+    try writeAll(try SocketFrame.encode(request), to: descriptor)
     sent()
 
     var buffer = Data()
     while true {
-      if let message = try SocketFrame.decode(from: &buffer) {
-        switch message {
-        case .progress(let value):
-          progress(value)
-        case .answer(let value):
-          return value
-        case .request:
-          throw UnixSocketError.unexpectedMessage
+      if let message = try SocketFrame<Message>.decode(from: &buffer) {
+        if isAnswer(message) {
+          return message
         }
+        progress(message)
       } else {
         buffer.append(try readChunk(descriptor))
       }
@@ -71,11 +69,40 @@ public struct UnixSocketClient: Sendable {
   }
 }
 
-/// The app side of the app-group socket. The handler runs on a private queue,
+/// The extension's app-group protocol: a typed request, progress messages and
+/// an answer.
+extension UnixSocketClient where Message == SocketMessage {
+  public func exchange(
+    _ request: SocketRequest,
+    connected: () -> Void = {},
+    sent: () -> Void = {},
+    progress: (SocketProgress) -> Void = { _ in }
+  ) throws -> SocketAnswer {
+    let reply = try exchange(
+      .request(request),
+      connected: connected,
+      sent: sent,
+      progress: { message in
+        if case .progress(let value) = message {
+          progress(value)
+        }
+      },
+      isAnswer: { message in
+        if case .answer = message { true } else { false }
+      }
+    )
+    guard case .answer(let answer) = reply else {
+      throw UnixSocketError.unexpectedMessage
+    }
+    return answer
+  }
+}
+
+/// The app side of a Unix-domain socket. The handler runs on a private queue,
 /// one request at a time; its replies are written in order.
-public final class UnixSocketServer: @unchecked Sendable {
-  public typealias Handler = @Sendable (SocketRequest) -> [SocketMessage]
-  public typealias SentHandler = @Sendable (SocketMessage) -> Void
+public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sendable {
+  public typealias Handler = @Sendable (Message) -> [Message]
+  public typealias SentHandler = @Sendable (Message) -> Void
 
   private let path: String
   private let timeout: TimeInterval
@@ -226,9 +253,8 @@ public final class UnixSocketServer: @unchecked Sendable {
     var buffer = Data()
     do {
       while true {
-        if let message = try SocketFrame.decode(from: &buffer) {
-          guard case .request(let request) = message else { return }
-          for reply in handler(request) {
+        if let message = try SocketFrame<Message>.decode(from: &buffer) {
+          for reply in handler(message) {
             try writeAll(try SocketFrame.encode(reply), to: connection)
             sent(reply)
           }
@@ -246,7 +272,7 @@ public final class UnixSocketServer: @unchecked Sendable {
     }
   }
 
-  private static let readPollInterval: TimeInterval = 0.1
+  private static var readPollInterval: TimeInterval { 0.1 }
 }
 
 private func setNoSigPipe(_ descriptor: Int32) throws {

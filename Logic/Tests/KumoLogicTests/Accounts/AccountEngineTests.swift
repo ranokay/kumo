@@ -222,60 +222,60 @@ struct AccountEngineTests {
     }
   }
 
-  private struct Harness {
-    let directory: URL
-    let fixture: MegaFixture
-    let server: FakeMegaServer
-    let factory: RecordingMegaFactory
-    let manager: RecordingFileProviderManager
-    let sessions: RecordingSessionStore
-    let registry: AccountRegistry
-    let engine: AccountEngine
-  }
-
-  private func makeHarness(
-    directory: URL? = nil,
-    server: FakeMegaServer? = nil,
-    fetchError: MegaError? = nil,
-    sessions: RecordingSessionStore? = nil,
-    manager: RecordingFileProviderManager? = nil,
-    domainIdentifier: String? = nil
-  ) throws -> Harness {
-    let fixture = MegaFixtures.firstAccount
-    let root = try directory ?? makeTemporaryDirectory("engine")
-    let server =
-      try server
-      ?? FakeMegaServer(
-        accounts: [
-          FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)
-        ])
-    let factory = RecordingMegaFactory(server: server, fetchError: fetchError)
-    let storeDirectory = root.appendingPathComponent("ItemStore", isDirectory: true)
-    let manager = manager ?? RecordingFileProviderManager(storeDirectory: storeDirectory)
-    let sessions = sessions ?? RecordingSessionStore()
-    let registry = AccountRegistry(url: root.appendingPathComponent("Accounts.json"))
-    let engine = AccountEngine(
-      domainIdentifier: domainIdentifier,
-      megaFactory: factory,
-      storeDirectory: storeDirectory,
-      registry: registry,
-      sessions: sessions,
-      fileProvider: manager
-    )
-    return Harness(
-      directory: root,
-      fixture: fixture,
-      server: server,
-      factory: factory,
-      manager: manager,
-      sessions: sessions,
-      registry: registry,
-      engine: engine
-    )
-  }
-
   private func storeFiles(in directory: URL) throws -> [String] {
     guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
     return try FileManager.default.contentsOfDirectory(atPath: directory.path)
   }
+}
+
+struct Harness {
+  let directory: URL
+  let fixture: MegaFixture
+  let server: FakeMegaServer
+  let factory: RecordingMegaFactory
+  let manager: RecordingFileProviderManager
+  let sessions: RecordingSessionStore
+  let registry: AccountRegistry
+  let engine: AccountEngine
+}
+
+func makeHarness(
+  directory: URL? = nil,
+  server: FakeMegaServer? = nil,
+  fetchError: MegaError? = nil,
+  sessions: RecordingSessionStore? = nil,
+  manager: RecordingFileProviderManager? = nil,
+  domainIdentifier: String? = nil
+) throws -> Harness {
+  let fixture = MegaFixtures.firstAccount
+  let root = try directory ?? makeTemporaryDirectory("engine")
+  let server =
+    server
+    ?? FakeMegaServer(
+      accounts: [
+        FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)
+      ])
+  let factory = RecordingMegaFactory(server: server, fetchError: fetchError)
+  let storeDirectory = root.appendingPathComponent("ItemStore", isDirectory: true)
+  let manager = manager ?? RecordingFileProviderManager(storeDirectory: storeDirectory)
+  let sessions = sessions ?? RecordingSessionStore()
+  let registry = AccountRegistry(url: root.appendingPathComponent("Accounts.json"))
+  let engine = AccountEngine(
+    domainIdentifier: domainIdentifier,
+    megaFactory: factory,
+    storeDirectory: storeDirectory,
+    registry: registry,
+    sessions: sessions,
+    fileProvider: manager
+  )
+  return Harness(
+    directory: root,
+    fixture: fixture,
+    server: server,
+    factory: factory,
+    manager: manager,
+    sessions: sessions,
+    registry: registry,
+    engine: engine
+  )
 }

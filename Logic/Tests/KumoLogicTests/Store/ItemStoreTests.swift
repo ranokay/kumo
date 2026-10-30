@@ -46,6 +46,36 @@ struct ItemStoreTests {
     #expect(try reader.rootHandle() == root)
   }
 
+  @Test func aPathLookupWalksTheStoreWithoutEnumerating() throws {
+    let directory = try makeTemporaryDirectory("store-path")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+
+    let root = MegaHandle(0xA600)
+    let folder = node(0xB600, parent: root, name: "Photos", kind: .folder)
+    let trip = node(0xB601, parent: folder.handle, name: "Trip", kind: .folder)
+    let photo = node(
+      0xC600,
+      parent: trip.handle,
+      name: "IMG_0001.jpg",
+      kind: .file,
+      size: 174_186,
+      modified: 1_792_118_555,
+      fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"
+    )
+    let writer = try ItemStoreWriter(url: url)
+    try writer.writeFullDrive(root: root, items: [folder, trip, photo])
+    let reader = ItemStoreReader(url: url)
+
+    let stored = try #require(try reader.item(at: ["Photos", "Trip", "IMG_0001.jpg"]))
+    #expect(stored.name == "IMG_0001.jpg")
+    #expect(stored.handle == photo.handle)
+    #expect(stored.size == 174_186)
+    #expect(try reader.item(at: ["Photos", "Trip"])?.name == "Trip")
+    #expect(try reader.item(at: ["Photos", "Missing", "IMG_0001.jpg"]) == nil)
+    #expect(try reader.item(at: []) == nil)
+  }
+
   @Test func keysetPagesAreStableAndComplete() throws {
     let directory = try makeTemporaryDirectory("store-pages")
     defer { try? FileManager.default.removeItem(at: directory) }

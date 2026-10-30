@@ -19,6 +19,7 @@ targets:
     platform: macOS
     sources:
       - App
+      - AppStub
       - MegaAdapter
       - assets/brand/Kumo.xcassets
       - assets/brand/Kumo.icon
@@ -49,6 +50,7 @@ targets:
     platform: macOS
     sources:
       - App
+      - AppDebug
       - MegaAdapter
       - assets/brand/Kumo.xcassets
       - assets/brand/Kumo.icon
@@ -168,6 +170,31 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ranokay.kumo.extension.tests
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) KUMO_DEBUG
+
+  # The live suite: Kumo Dev installed, with the real fileproviderd. It talks to
+  # the app's debug socket and uses the test accounts' keychain items.
+  KumoLiveTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - LiveTests
+      - MegaAdapter
+      - Tools/Support
+      - Logic/Tests/KumoLogicTests/Mega/MegaTestRun.swift
+    dependencies:
+      - target: KumoMega
+        embed: false
+      - package: KumoLogic
+    configFiles:
+      Debug: Config/MegaSDK.xcconfig
+      Release: Config/MegaSDK.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ranokay.kumo.live.tests
+        GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @loader_path/../../.. @executable_path
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) KUMO_DEBUG
 
   # The test CLI: signs in as its own session and lists a folder by path.
   kumo-mega:
@@ -251,3 +278,11 @@ schemes:
       config: Debug
       targets:
         - KumoExtensionTests
+  KumoLiveTests:
+    build:
+      targets:
+        KumoLiveTests: test
+    test:
+      config: Debug
+      targets:
+        - KumoLiveTests

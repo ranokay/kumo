@@ -8,32 +8,32 @@ struct SocketFrameTests {
 
   @Test func frameRoundTripsOneMessage() throws {
     let message = SocketMessage.answer(.appDescription(id: id, text: "Kumo answered"))
-    var buffer = try SocketFrame.encode(message)
+    var buffer = try SocketFrame<SocketMessage>.encode(message)
 
     #expect(buffer.count > 4)
-    #expect(try SocketFrame.decode(from: &buffer) == message)
+    #expect(try SocketFrame<SocketMessage>.decode(from: &buffer) == message)
     #expect(buffer.isEmpty)
   }
 
   @Test func incompleteFrameWaits() throws {
-    var buffer = try SocketFrame.encode(.request(.appDescription(id: id)))
+    var buffer = try SocketFrame<SocketMessage>.encode(.request(.appDescription(id: id)))
     buffer.removeLast()
 
-    #expect(try SocketFrame.decode(from: &buffer) == nil)
+    #expect(try SocketFrame<SocketMessage>.decode(from: &buffer) == nil)
     #expect(!buffer.isEmpty)
   }
 
   @Test func partialHeaderWaits() throws {
     var buffer = Data([0, 0, 0])
 
-    #expect(try SocketFrame.decode(from: &buffer) == nil)
+    #expect(try SocketFrame<SocketMessage>.decode(from: &buffer) == nil)
   }
 
   @Test func oversizedFrameThrows() throws {
     var buffer = Data([0xFF, 0xFF, 0xFF, 0xFF])
 
     #expect(throws: SocketFrameError.self) {
-      try SocketFrame.decode(from: &buffer)
+      try SocketFrame<SocketMessage>.decode(from: &buffer)
     }
   }
 
@@ -41,7 +41,7 @@ struct SocketFrameTests {
     var buffer = Data([0, 0, 0, 2, 0x7B, 0x7D])
 
     #expect(throws: SocketFrameError.self) {
-      try SocketFrame.decode(from: &buffer)
+      try SocketFrame<SocketMessage>.decode(from: &buffer)
     }
   }
 }

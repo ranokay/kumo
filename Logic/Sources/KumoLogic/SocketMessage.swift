@@ -1,5 +1,10 @@
 import Foundation
 
+/// The extension's app-group socket uses one `SocketMessage` type for requests,
+/// progress and answers.
+public typealias ExtensionSocketServer = UnixSocketServer<SocketMessage>
+public typealias ExtensionSocketClient = UnixSocketClient<SocketMessage>
+
 /// A message the extension sends to the app.
 public enum SocketRequest: Sendable, Equatable {
   /// The debug Drive asks the app to describe itself.
@@ -169,10 +174,10 @@ extension SocketMessage: Codable {
 }
 
 /// Length-prefixed JSON frames: a 4-byte big-endian length, then the body.
-public enum SocketFrame {
-  public static let maximumLength = 1 << 20
+public enum SocketFrame<Message: Codable> {
+  public static var maximumLength: Int { 1 << 20 }
 
-  public static func encode(_ message: SocketMessage) throws -> Data {
+  public static func encode(_ message: Message) throws -> Data {
     let body = try JSONEncoder().encode(message)
     guard body.count <= maximumLength else {
       throw SocketFrameError.oversizedFrame(body.count)
@@ -190,7 +195,7 @@ public enum SocketFrame {
 
   /// Decodes one frame from the front of `buffer`. Returns `nil` and consumes
   /// nothing while the frame is incomplete.
-  public static func decode(from buffer: inout Data) throws -> SocketMessage? {
+  public static func decode(from buffer: inout Data) throws -> Message? {
     guard buffer.count >= 4 else { return nil }
     let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
     guard length <= maximumLength else {
@@ -200,7 +205,7 @@ public enum SocketFrame {
     let body = buffer.subdata(in: 4..<(4 + length))
     buffer.removeSubrange(0..<(4 + length))
     do {
-      return try JSONDecoder().decode(SocketMessage.self, from: body)
+      return try JSONDecoder().decode(Message.self, from: body)
     } catch {
       throw SocketFrameError.malformedFrame
     }

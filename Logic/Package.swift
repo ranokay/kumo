@@ -10,7 +10,15 @@ let package = Package(
     .library(name: "KumoMegaFake", targets: ["KumoMegaFake"]),
   ],
   targets: [
-    .target(name: "KumoLogic", swiftSettings: [.swiftLanguageMode(.v6)]),
+    // Debug builds carry Kumo Dev's debug socket protocol and switches. Release
+    // builds compile them out, so the commands and socket name never ship.
+    .target(
+      name: "KumoLogic",
+      swiftSettings: [
+        .swiftLanguageMode(.v6),
+        .define("KUMO_DEBUG", .when(configuration: .debug)),
+      ]
+    ),
     .target(
       name: "KumoMegaFake",
       dependencies: ["KumoLogic"],

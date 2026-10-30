@@ -3,6 +3,20 @@ import Foundation
 import KumoLogic
 import os
 
+enum KumoFileProviderManagerError: Error, CustomStringConvertible {
+  case domainMissing(String)
+  case stabilizationTimedOut(String)
+
+  var description: String {
+    switch self {
+    case .domainMissing(let identifier):
+      return "Kumo Dev has no Drive with identifier \(identifier)"
+    case .stabilizationTimedOut(let identifier):
+      return "waitForStabilization did not answer for \(identifier) before its timeout"
+    }
+  }
+}
+
 /// The File Provider manager as the Account engine sees it.
 nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecked Sendable {
   private let logger = Logger(subsystem: Variant.logSubsystem(), category: "fileprovider")
@@ -20,7 +34,7 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
           continuation.resume(throwing: error)
         } else {
           logger.info(
-            "domain added id=\(identifier, privacy: .public) displayName=\(displayName, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+            "domain added id=\(identifier, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
           )
           continuation.resume()
         }
@@ -30,5 +44,60 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
 
   func domainIdentifiers() async throws -> [String] {
     try await NSFileProviderManager.domains().map(\.identifier.rawValue)
+  }
+
+  func domainStates() async throws -> [FileProviderDomainState] {
+    let domains = try await NSFileProviderManager.domains()
+    var states: [FileProviderDomainState] = []
+    states.reserveCapacity(domains.count)
+    for domain in domains {
+      states.append(
+        FileProviderDomainState(
+          identifier: domain.identifier.rawValue,
+          displayName: domain.displayName,
+          userEnabled: domain.userEnabled,
+          finderPath: await Self.userVisiblePath(for: domain)
+        )
+      )
+    }
+    return states
+  }
+
+  func waitForStabilization(identifier: String, timeout: TimeInterval) async throws {
+    let domains = try await NSFileProviderManager.domains()
+    guard let domain = domains.first(where: { $0.identifier.rawValue == identifier }),
+      let manager = NSFileProviderManager(for: domain)
+    else {
+      throw KumoFileProviderManagerError.domainMissing(identifier)
+    }
+    let box = ManagerBox(manager)
+    do {
+      try await CompletionRace.wait(timeout: timeout) { completion in
+        box.manager.waitForStabilization(completionHandler: completion)
+      }
+    } catch CompletionRace.Failure.timedOut {
+      throw KumoFileProviderManagerError.stabilizationTimedOut(identifier)
+    }
+    logger.info(
+      "drive stabilized id=\(identifier, privacy: .public) pid=\(ProcessInfo.processInfo.processIdentifier, privacy: .public)"
+    )
+  }
+
+  private static func userVisiblePath(for domain: NSFileProviderDomain) async -> String? {
+    guard let manager = NSFileProviderManager(for: domain) else { return nil }
+    let box = ManagerBox(manager)
+    return await withCheckedContinuation { continuation in
+      box.manager.getUserVisibleURL(for: .rootContainer) { url, _ in
+        continuation.resume(returning: url?.path)
+      }
+    }
+  }
+}
+
+nonisolated private final class ManagerBox: @unchecked Sendable {
+  let manager: NSFileProviderManager
+
+  init(_ manager: NSFileProviderManager) {
+    self.manager = manager
   }
 }

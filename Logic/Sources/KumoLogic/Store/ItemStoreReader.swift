@@ -24,6 +24,34 @@ public struct ItemStoreReader: Sendable {
     return try Self.item(from: statement)
   }
 
+  /// One row by its parent and name. A nil parent is the Cloud Drive root.
+  public func item(named name: String, parent: ItemIdentifier?) throws -> StoredItem? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    let statement = try ItemStoreDatabase.prepare(
+      handle,
+      "SELECT \(Self.columns) FROM items WHERE name = ? AND parent_identifier IS ?"
+    )
+    defer { sqlite3_finalize(statement) }
+    ItemStoreDatabase.bind(statement, 1, name)
+    bindParent(parent, to: statement, at: 2)
+    guard try ItemStoreDatabase.step(statement, in: handle) else { return nil }
+    return try Self.item(from: statement)
+  }
+
+  /// The row at a slash-separated path below the root, walked one name at a
+  /// time so a never-opened folder needs no File Provider enumeration.
+  public func item(at path: [String]) throws -> StoredItem? {
+    var parent: ItemIdentifier?
+    var found: StoredItem?
+    for component in path {
+      guard let row = try item(named: component, parent: parent) else { return nil }
+      found = row
+      parent = row.identifier
+    }
+    return found
+  }
+
   public func itemCount() throws -> Int {
     let handle = try open()
     defer { sqlite3_close(handle) }
