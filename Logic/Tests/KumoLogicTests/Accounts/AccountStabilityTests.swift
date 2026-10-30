@@ -122,6 +122,7 @@ struct AccountStabilityTests {
       domainIdentifier: "stability-race",
       megaFactory: SingleMegaFactory(mega: mega),
       storeDirectory: harness.directory.appendingPathComponent("ItemStore", isDirectory: true),
+      downloadStagingDirectory: harness.downloadsDirectory,
       registry: harness.registry,
       sessions: harness.sessions,
       fileProvider: harness.manager
@@ -228,6 +229,27 @@ final class GatedMega: MegaProtocol, @unchecked Sendable {
 
   func remove(_ handle: MegaHandle) async throws {
     try await inner.remove(handle)
+  }
+
+  func download(
+    _ handle: MegaHandle,
+    as token: MegaDownloadToken,
+    to url: URL,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws {
+    try await inner.download(handle, as: token, to: url, progress: progress)
+  }
+
+  func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async {
+    await inner.cancelDownload(handle, as: token)
+  }
+
+  func downloadCompletions() -> AsyncStream<MegaDownloadCompletion> {
+    inner.downloadCompletions()
+  }
+
+  func retryPendingConnections() async throws {
+    try await inner.retryPendingConnections()
   }
 
   func logout() async throws {

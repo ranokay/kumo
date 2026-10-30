@@ -1,10 +1,11 @@
 import Foundation
 import KumoLogic
 import KumoMega
+import Synchronization
 
 /// The MEGA error codes this layer maps, from `include/megaapi.h`'s
 /// `ErrorCodes` enum at the pinned SDK (v10.21.0).
-private nonisolated enum MegaAPIError {
+nonisolated enum MegaAPIError {
   /// API_ENOENT: resource does not exist.
   static let notFound = -9
   /// API_EEXIST: resource already exists.
@@ -37,12 +38,61 @@ public nonisolated struct MegaSDKSession: Sendable, Equatable {
 /// adapter is one Account's `MegaApi`, which the layer constructs itself.
 public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
   /// `mega::INVALID_HANDLE`, which the layer reports for a root without a parent.
-  private static let megaInvalidHandle = UInt64.max
+  static let megaInvalidHandle = UInt64.max
 
-  private let client: KumoMegaClient
+  let client: KumoMegaClient
+  let completions: AsyncStream<MegaDownloadCompletion>
+  let completionContinuation: AsyncStream<MegaDownloadCompletion>.Continuation
+
+  /// A call that joined a download the SDK was already running. The global
+  /// listener forwards its progress and finish here.
+  struct JoinedWaiter {
+    let handle: MegaHandle
+    let token: MegaDownloadToken
+    let progress: @Sendable (MegaTransferProgress) -> Void
+    let continuation: CheckedContinuation<Void, any Error>
+  }
+
+  let joins = Mutex<[MegaHandle: [MegaDownloadToken: JoinedWaiter]]>([:])
+  /// One run's start and cancel state. A run is `pendingStart` from the first
+  /// check until the SDK transfer is registered (and until its completion), so
+  /// a cancel that lands in that window is remembered and applied once the
+  /// transfer exists. Keyed by run, so a stale cancel never fails a newer
+  /// download of the same file.
+  struct DownloadState {
+    var pendingStart: Set<MegaDownloadToken> = []
+    var cancelled: Set<MegaDownloadToken> = []
+  }
+
+  let downloadState = Mutex(DownloadState())
 
   public init(cacheDirectory: URL, accountLabel: String? = nil) {
-    client = KumoMegaClient(basePath: cacheDirectory.path, accountLabel: accountLabel)
+    let client = KumoMegaClient(basePath: cacheDirectory.path, accountLabel: accountLabel)
+    self.client = client
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: MegaDownloadCompletion.self,
+      bufferingPolicy: .unbounded
+    )
+    completions = stream
+    completionContinuation = continuation
+    client.setResumedDownloadHandler(
+      { [weak self] path, handle, size, cancelled, failure in
+        self?.finishActiveDownload(
+          path: path,
+          handle: MegaHandle(handle),
+          size: size,
+          cancelled: cancelled,
+          failure: failure as? KumoMegaFailure
+        )
+      },
+      progress: { [weak self] handle, transferred, total in
+        self?.reportActiveProgress(
+          handle: MegaHandle(handle),
+          transferred: transferred,
+          total: total
+        )
+      }
+    )
   }
 
   /// The exact user agent this adapter's client sends, including MEGA's suffix.
@@ -259,59 +309,4 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     }
   }
 
-}
-
-extension MegaSDKAdapter {
-  private static func account(_ account: KumoMegaAccount) -> MegaAccount {
-    MegaAccount(userHandle: MegaHandle(account.userHandle), email: account.email)
-  }
-
-  private static func node(_ node: KumoMegaNode) -> MegaNode {
-    let kind: MegaNodeKind = node.kind == .folder ? .folder : .file
-    return MegaNode(
-      handle: MegaHandle(node.handle),
-      parent: node.parentHandle == Self.megaInvalidHandle ? nil : MegaHandle(node.parentHandle),
-      name: node.name,
-      kind: kind,
-      size: kind == .folder ? nil : node.size,
-      creationDate: node.creationDate,
-      modificationDate: kind == .folder ? nil : node.modificationDate,
-      fingerprint: node.fingerprint
-    )
-  }
-
-  private static func signInError(_ failure: KumoMegaFailure) -> MegaError {
-    switch failure.code {
-    case MegaAPIError.key, MegaAPIError.notFound: return .invalidCredentials
-    case MegaAPIError.session: return .sessionExpired
-    default: return generalError(failure)
-    }
-  }
-
-  private static func generalError(_ failure: KumoMegaFailure, node: MegaHandle? = nil) -> MegaError
-  {
-    if failure.code == MegaAPIError.session {
-      return .sessionExpired
-    }
-    if let code = KumoMegaClientCode(rawValue: failure.code),
-      let error = localError(code, node: node)
-    {
-      return error
-    }
-    return .mega(code: failure.code, message: failure.message)
-  }
-
-  private static func localError(_ code: KumoMegaClientCode, node: MegaHandle?) -> MegaError? {
-    switch code {
-    case .notSignedIn: return .notSignedIn
-    case .nodesNotFetched: return .nodesNotFetched
-    case .nodeNotFound: return node.map { .nodeNotFound($0) }
-    case .missingSessionKey: return .missingSessionKey
-    case .missingUserHandle: return .missingUserHandle
-    case .sessionRowMissing: return .sessionRowMissing
-    case .missingAccountEmail: return .missingAccountEmail
-    case .missingUserAgent: return .missingUserAgent
-    @unknown default: return nil
-    }
-  }
 }

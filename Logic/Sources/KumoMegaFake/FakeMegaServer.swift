@@ -1,0 +1,260 @@
+import Foundation
+import KumoLogic
+import Synchronization
+
+/// One Account the fake MEGA knows: its tree, its user handle and the password
+/// its sign-in checks. Test data only; no app or extension links this target.
+public struct FakeMegaAccount: Sendable {
+  public let fixture: MegaFixture
+  public let password: String
+
+  public init(fixture: MegaFixture, password: String) {
+    self.fixture = fixture
+    self.password = password
+  }
+}
+
+/// The fake MEGA's server side: accounts, Sessions and the node tree. Every
+/// `FakeMega` client talks to one server, so a Session minted on one client can
+/// be resumed on another, as it can on MEGA.
+public final class FakeMegaServer: Sendable {
+  private struct Account {
+    let password: String
+    let userHandle: MegaHandle
+    var nodes: [MegaHandle: MegaNode]
+    var contents: [MegaHandle: Data]
+    var rubbishBin: Set<MegaHandle>
+    var nextHandle: UInt64
+  }
+
+  private struct State {
+    var accounts: [String: Account]
+    /// Session token to the email it belongs to, until logout.
+    var sessions: [String: String]
+    var retries: [String: Int] = [:]
+    var completionStreams: [UUID: AsyncStream<MegaDownloadCompletion>.Continuation] = [:]
+  }
+
+  private let state: Mutex<State>
+
+  /// Downloads a test can hold, resume or cancel.
+  public let downloads = FakeDownloadControl()
+
+  public init(accounts: [FakeMegaAccount]) {
+    var accountsByEmail: [String: Account] = [:]
+    for account in accounts {
+      let fixture = account.fixture
+      var nodes: [MegaHandle: MegaNode] = [:]
+      for node in fixture.nodes {
+        nodes[node.handle] = node
+      }
+      let highestHandle = max(
+        fixture.nodes.map(\.handle.rawValue).max() ?? 0,
+        fixture.account.userHandle.rawValue
+      )
+      accountsByEmail[fixture.account.email] = Account(
+        password: account.password,
+        userHandle: fixture.account.userHandle,
+        nodes: nodes,
+        contents: fixture.fileContents,
+        rubbishBin: [],
+        nextHandle: highestHandle + 1
+      )
+    }
+    state = Mutex(State(accounts: accountsByEmail, sessions: [:]))
+  }
+
+  /// The handles in the Account's Rubbish Bin. `remove` never adds one.
+  public func rubbishBinHandles(for email: String) -> [MegaHandle] {
+    state.withLock { state in
+      state.accounts[email].map { Array($0.rubbishBin) } ?? []
+    }
+  }
+
+  /// How many Sessions MEGA still accepts. A failed sign-in must leave none.
+  public func sessionCount() -> Int {
+    state.withLock { $0.sessions.count }
+  }
+
+  /// How many times the Account retried its pending connections (#15).
+  public func retryCount(for email: String) -> Int {
+    state.withLock { $0.retries[email] ?? 0 }
+  }
+
+  /// Delivers a download completion to every live client, as the SDK does for a
+  /// transfer it resumed from its cache after a restart.
+  public func emitDownloadCompletion(path: URL, handle: MegaHandle, size: Int64) {
+    let completion = MegaDownloadCompletion(path: path, handle: handle, size: size)
+    let streams = state.withLock { Array($0.completionStreams.values) }
+    for stream in streams {
+      stream.yield(completion)
+    }
+  }
+
+  func addCompletionStream(
+    _ id: UUID,
+    _ continuation: AsyncStream<MegaDownloadCompletion>.Continuation
+  ) {
+    state.withLock { $0.completionStreams[id] = continuation }
+  }
+
+  func removeCompletionStream(_ id: UUID) {
+    state.withLock { _ = $0.completionStreams.removeValue(forKey: id) }
+  }
+
+  func recordRetry(email: String) {
+    state.withLock { state in
+      state.retries[email, default: 0] += 1
+    }
+  }
+
+  func signIn(email: String, password: String) throws -> MegaSession {
+    try state.withLock { state in
+      guard let account = state.accounts[email], account.password == password else {
+        throw MegaError.invalidCredentials
+      }
+      let token = UUID().uuidString
+      state.sessions[token] = email
+      return MegaSession(token: token, account: Self.account(email: email, account: account))
+    }
+  }
+
+  func resume(token: String) throws -> MegaAccount {
+    try state.withLock { state in
+      guard let email = state.sessions[token], let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      return Self.account(email: email, account: account)
+    }
+  }
+
+  @discardableResult
+  func logout(token: String) -> Bool {
+    state.withLock { state in
+      state.sessions.removeValue(forKey: token) != nil
+    }
+  }
+
+  /// A server read of the whole tree, authorized by the Session token.
+  func nodes(token: String) throws -> [MegaNode] {
+    try state.withLock { state in
+      guard let email = state.sessions[token], let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      return Array(account.nodes.values)
+    }
+  }
+
+  func rootNode(email: String) throws -> MegaNode {
+    try state.withLock { state in
+      guard let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard let root = account.nodes.values.first(where: { $0.parent == nil }) else {
+        throw MegaError.nodesNotFetched
+      }
+      return root
+    }
+  }
+
+  func node(_ handle: MegaHandle, email: String) throws -> MegaNode {
+    try state.withLock { state in
+      guard let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard let node = account.nodes[handle] else {
+        throw MegaError.nodeNotFound(handle)
+      }
+      return node
+    }
+  }
+
+  /// The bytes the fake serves for a file, or nil for a file the fixture has no
+  /// content for (a large sample the tests only cancel).
+  func content(for handle: MegaHandle, email: String) -> Data? {
+    state.withLock { state in
+      state.accounts[email]?.contents[handle]
+    }
+  }
+
+  func children(of folder: MegaHandle, email: String) throws -> [MegaNode] {
+    try state.withLock { state in
+      guard let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard let parent = account.nodes[folder] else {
+        throw MegaError.nodeNotFound(folder)
+      }
+      guard parent.kind == .folder else {
+        return []
+      }
+      return account.nodes.values
+        .filter { $0.parent == folder }
+        .sorted { $0.name < $1.name }
+    }
+  }
+
+  func createFolder(named name: String, in parent: MegaHandle, token: String) throws -> MegaNode {
+    try state.withLock { state in
+      guard let email = state.sessions[token], var account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard let parentNode = account.nodes[parent] else {
+        throw MegaError.nodeNotFound(parent)
+      }
+      guard parentNode.kind == .folder else {
+        throw MegaError.nodeNotFound(parent)
+      }
+      if account.nodes.values.contains(where: { $0.parent == parent && $0.name == name }) {
+        throw MegaError.alreadyExists(name)
+      }
+      var handle = account.nextHandle
+      while handle == account.userHandle.rawValue || account.nodes[MegaHandle(handle)] != nil {
+        handle += 1
+      }
+      account.nextHandle = handle + 1
+      let node = MegaNode(
+        handle: MegaHandle(handle),
+        parent: parent,
+        name: name,
+        kind: .folder,
+        size: nil,
+        creationDate: Date(),
+        modificationDate: nil,
+        fingerprint: nil
+      )
+      account.nodes[node.handle] = node
+      state.accounts[email] = account
+      return node
+    }
+  }
+
+  func remove(_ handle: MegaHandle, token: String) throws {
+    try state.withLock { state in
+      guard let email = state.sessions[token], var account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard account.nodes[handle] != nil else {
+        throw MegaError.nodeNotFound(handle)
+      }
+      var removed: Set<MegaHandle> = [handle]
+      var pending: [MegaHandle] = [handle]
+      while let next = pending.popLast() {
+        for node in account.nodes.values where node.parent == next && !removed.contains(node.handle)
+        {
+          removed.insert(node.handle)
+          pending.append(node.handle)
+        }
+      }
+      for handle in removed {
+        account.nodes.removeValue(forKey: handle)
+        account.contents.removeValue(forKey: handle)
+      }
+      state.accounts[email] = account
+    }
+  }
+
+  private static func account(email: String, account: Account) -> MegaAccount {
+    MegaAccount(userHandle: account.userHandle, email: email)
+  }
+}

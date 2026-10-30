@@ -99,7 +99,7 @@ struct DebugProtocolTests {
   @Test func theClientAndServerExchangeTypedCommands() throws {
     let path = FileManager.default.temporaryDirectory
       .appendingPathComponent("k-\(UUID().uuidString.prefix(8)).sock")
-    let server = try UnixSocketServer<DebugMessage>(path: path) { message in
+    let server = try UnixSocketServer<DebugMessage>(path: path) { message, _ in
       guard case .request(let envelope) = message,
         case .driveStates(let id) = envelope.request
       else {

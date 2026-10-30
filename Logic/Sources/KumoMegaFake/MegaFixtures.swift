@@ -10,19 +10,29 @@ public struct MegaFixture: Sendable, Equatable {
   public let folderHandle: MegaHandle
   public let fileHandle: MegaHandle
   public let nodes: [MegaNode]
+  /// The bytes the test accounts hold for a file, where a contract scenario
+  /// compares the downloaded content. A large sample can have none.
+  public let fileContents: [MegaHandle: Data]
+  /// A file large enough that a download is still running when a test cancels
+  /// it, or nil when the Account has none.
+  public let cancelFileHandle: MegaHandle?
 
   public init(
     account: MegaAccount,
     rootHandle: MegaHandle,
     folderHandle: MegaHandle,
     fileHandle: MegaHandle,
-    nodes: [MegaNode]
+    nodes: [MegaNode],
+    fileContents: [MegaHandle: Data] = [:],
+    cancelFileHandle: MegaHandle? = nil
   ) {
+    self.cancelFileHandle = cancelFileHandle
     self.account = account
     self.rootHandle = rootHandle
     self.folderHandle = folderHandle
     self.fileHandle = fileHandle
     self.nodes = nodes
+    self.fileContents = fileContents
   }
 
   public var rootNode: MegaNode? {
@@ -96,7 +106,16 @@ public enum MegaFixtures {
         handle: 0x1a3a_8c60_aaf3, parent: 0x99b4_8940_3c57, name: "versioned.txt", size: 57,
         created: 1_792_118_654, modified: 1_792_118_654,
         fingerprint: "DATk1eouThUyRCn-saI53UpymAR-j9Fq"),
-    ]
+      file(
+        handle: 0x4838_9832_ae43, parent: 0x999a_0c10_ae16,
+        name: "large-test-pattern.mp4", size: 602_422_957,
+        created: 1_792_118_647, modified: 1_792_118_566,
+        fingerprint: "HBK0-6CMb_NoIc8T1URi4eqp_3urWQQmj9Fq"),
+    ],
+    fileContents: [
+      MegaHandle(0x53b2_c176_ee42): MegaFixtureContent.budgetCSV
+    ],
+    cancelFileHandle: MegaHandle(0x4838_9832_ae43)
   )
 
   /// The second account's Cloud Drive root and its `Shared Read-only` folder,
@@ -127,10 +146,26 @@ public enum MegaFixtures {
         handle: 0x49ba_4167_2e0c, parent: 0x4092_cc15_ec89, name: "budget.csv", size: 76,
         created: 1_792_118_696, modified: 1_792_118_555,
         fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"),
+    ],
+    fileContents: [
+      MegaHandle(0x49ba_4167_2e0c): MegaFixtureContent.budgetCSV
     ]
   )
 
   public static let all = [firstAccount, secondAccount]
+
+  /// The bytes the test accounts hold, where a scenario compares a downloaded
+  /// file's content. `/Documents/budget.csv` is the same file in both accounts
+  /// (its MEGA fingerprint matches), so one value serves both fixtures.
+  public enum MegaFixtureContent {
+    /// `/Documents/budget.csv`, read from the test account on 2026-10-30.
+    public static let budgetCSV = Data(
+      ("month,income,expenses\n"
+        + "2026-01,4200,3100\n"
+        + "2026-02,4300,2900\n"
+        + "2026-03,4100,3500\n").utf8
+    )
+  }
 
   private static func folder(
     handle: UInt64,

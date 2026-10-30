@@ -82,6 +82,93 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     logger.info("drive stabilized", .identifier(identifier))
   }
 
+  /// Asks the system to download the item, which makes it call `fetchContents`.
+  func requestDownloadForItem(driveIdentifier: String, itemIdentifier: String) async {
+    guard let manager = await manager(for: driveIdentifier) else { return }
+    let box = ManagerBox(manager)
+    let logger = self.logger
+    await withCheckedContinuation { continuation in
+      box.manager.requestDownloadForItem(
+        withIdentifier: NSFileProviderItemIdentifier(itemIdentifier)
+      ) { error in
+        if let error {
+          logger.error(
+            "download request failed",
+            .identifier(itemIdentifier),
+            .error(error)
+          )
+        } else {
+          logger.info("download requested", .identifier(itemIdentifier))
+        }
+        continuation.resume()
+      }
+    }
+  }
+
+  /// Clears `error` on the Drive's items, so the system retries them.
+  func signalErrorResolved(
+    driveIdentifier: String,
+    error: FileProviderResolvedError
+  ) async {
+    guard let manager = await manager(for: driveIdentifier) else { return }
+    let box = ManagerBox(manager)
+    let logger = self.logger
+    let resolved: NSError
+    switch error {
+    case .serverUnreachable:
+      resolved = NSError(
+        domain: NSFileProviderErrorDomain,
+        code: NSFileProviderError.serverUnreachable.rawValue
+      )
+    }
+    await withCheckedContinuation { continuation in
+      box.manager.signalErrorResolved(resolved) { failure in
+        if let failure {
+          logger.error(
+            "error-resolved signal failed",
+            .identifier(driveIdentifier),
+            .error(failure)
+          )
+        } else {
+          logger.info("signalled error resolved", .identifier(driveIdentifier))
+        }
+        continuation.resume()
+      }
+    }
+  }
+
+  /// Turns a downloaded item back into a Placeholder (Finder's Remove Download).
+  func evictItem(driveIdentifier: String, itemIdentifier: String) async throws {
+    guard let manager = await manager(for: driveIdentifier) else {
+      throw KumoFileProviderManagerError.domainMissing(driveIdentifier)
+    }
+    let box = ManagerBox(manager)
+    let logger = self.logger
+    try await withCheckedThrowingContinuation {
+      (continuation: CheckedContinuation<Void, any Error>) in
+      box.manager.evictItem(identifier: NSFileProviderItemIdentifier(itemIdentifier)) { error in
+        if let error {
+          continuation.resume(throwing: error)
+        } else {
+          logger.info("download evicted", .identifier(itemIdentifier))
+          continuation.resume()
+        }
+      }
+    }
+  }
+
+  private func manager(for identifier: String) async -> NSFileProviderManager? {
+    guard
+      let domain = try? await NSFileProviderManager.domains().first(where: {
+        $0.identifier.rawValue == identifier
+      })
+    else {
+      logger.error("no Drive for the File Provider call", .identifier(identifier))
+      return nil
+    }
+    return NSFileProviderManager(for: domain)
+  }
+
   private static func userVisiblePath(for domain: NSFileProviderDomain) async -> String? {
     guard let manager = NSFileProviderManager(for: domain) else { return nil }
     let box = ManagerBox(manager)

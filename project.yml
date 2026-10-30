@@ -227,6 +227,7 @@ targets:
       - MegaAdapter
       - Tools/Support
       - Logic/Tests/KumoLogicTests/Mega/MegaContract.swift
+      - Logic/Tests/KumoLogicTests/Mega/MegaContractDownloads.swift
       - Logic/Tests/KumoLogicTests/Mega/MegaTestRun.swift
     dependencies:
       - target: KumoMega

@@ -54,6 +54,20 @@ struct MegaSDKContractTests {
     await MegaContract.runFolderLifecycle(context)
   }
 
+  @Test(arguments: TestAccount.all)
+  func downloadsBytesAndProgress(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.downloadsBytesAndProgress(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func downloadCancels(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.downloadCancels(context)
+  }
+
   private func context(for account: TestAccount) throws -> (MegaContractContext, TemporaryDirectory)
   {
     let credentials = try account.credentials()

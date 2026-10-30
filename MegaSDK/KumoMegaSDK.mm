@@ -2,6 +2,7 @@
 
 #include "megaapi.h"
 
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -9,8 +10,26 @@
 #include <unordered_map>
 
 struct KumoMegaClientState {
-  std::unique_ptr<mega::MegaApi> api;
   std::string accountLabel;
+  /// One cancel token per download run in this client, keyed by run
+  /// identifier. The mutex guards the map and the token pointers, because the
+  /// caller starts and cancels while the SDK thread finishes.
+  std::mutex downloadsMutex;
+  std::map<std::string, std::shared_ptr<mega::MegaCancelToken>> downloads;
+  /// The listener that reports downloads the SDK resumed after a restart.
+  /// It must die after the MegaApi joins its worker thread, so `api` is
+  /// declared last.
+  std::unique_ptr<mega::MegaListener> resumedDownloads;
+  /// Downloads the SDK runs without a per-call listener in this process,
+  /// keyed by node. Guarded by `activeMutex`.
+  std::mutex activeMutex;
+  std::map<uint64_t, int> activeDownloadTags;
+  void (^activeProgress)(uint64_t, long long, long long);
+  void (^activeFinish)(NSString *, uint64_t, long long, BOOL, KumoMegaFailure *);
+  /// Every transfer this client starts carries this in its app data, so the
+  /// global listener can tell its own downloads from a resumed one.
+  NSString *__strong runID;
+  std::unique_ptr<mega::MegaApi> api;
 };
 
 @interface KumoMegaClient () {
@@ -47,6 +66,12 @@ struct KumoMegaClientState {
 @property (nonatomic, readwrite) long long loaded;
 @property (nonatomic, readwrite) long long total;
 - (instancetype)initWithLoaded:(long long)loaded total:(long long)total;
+@end
+
+@interface KumoMegaTransferProgress ()
+@property (nonatomic, readwrite) long long transferred;
+@property (nonatomic, readwrite) long long total;
+- (instancetype)initWithTransferred:(long long)transferred total:(long long)total;
 @end
 
 @interface KumoMegaSession ()
@@ -106,6 +131,17 @@ struct KumoMegaClientState {
   self = [super init];
   if (self) {
     _loaded = loaded;
+    _total = total;
+  }
+  return self;
+}
+@end
+
+@implementation KumoMegaTransferProgress
+- (instancetype)initWithTransferred:(long long)transferred total:(long long)total {
+  self = [super init];
+  if (self) {
+    _transferred = transferred;
     _total = total;
   }
   return self;
@@ -224,6 +260,134 @@ class KumoRequestListener : public mega::MegaRequestListener {
   Finish finish_;
   Update update_;
   std::string accountLabel_;
+};
+
+/// Copies a transfer's progress and finish into blocks, then deletes itself.
+class KumoTransferListener : public mega::MegaTransferListener {
+ public:
+  using Start = void (^)(int tag);
+  using Progress = void (^)(long long transferred, long long total);
+  using Finish = void (^)(mega::MegaTransfer *transfer, mega::MegaError *error);
+
+  KumoTransferListener(Start start, Progress progress, Finish finish)
+      : start_([start copy]), progress_([progress copy]), finish_([finish copy]) {}
+
+  void onTransferStart(mega::MegaApi *, mega::MegaTransfer *transfer) override {
+    Start start = start_;
+    if (start) {
+      @autoreleasepool {
+        start(transfer->getTag());
+      }
+    }
+  }
+
+  void onTransferUpdate(mega::MegaApi *, mega::MegaTransfer *transfer) override {
+    Progress progress = progress_;
+    if (!progress) {
+      return;
+    }
+    @autoreleasepool {
+      progress(transfer->getTransferredBytes(), transfer->getTotalBytes());
+    }
+  }
+
+  void onTransferFinish(mega::MegaApi *, mega::MegaTransfer *transfer,
+                        mega::MegaError *error) override {
+    Finish finish = finish_;
+    start_ = nil;
+    progress_ = nil;
+    finish_ = nil;
+    if (finish) {
+      @autoreleasepool {
+        finish(transfer, error);
+      }
+    }
+    delete this;
+  }
+
+ private:
+  Start start_;
+  Progress progress_;
+  Finish finish_;
+};
+
+KumoMegaFailure *KumoFailureFromError(mega::MegaError *error);
+
+/// Downloads the SDK runs on its own: resumed from its transfer cache after a
+/// restart, or one a new call joins. They have no per-transfer listener, so a
+/// global one reports their progress and finish (ADR-0013).
+class KumoResumedDownloadListener : public mega::MegaListener {
+ public:
+  explicit KumoResumedDownloadListener(KumoMegaClientState *state) : state_(state) {}
+
+  void onTransferStart(mega::MegaApi *, mega::MegaTransfer *transfer) override {
+    if (!KumoIsOurs(transfer)) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(state_->activeMutex);
+    state_->activeDownloadTags[transfer->getNodeHandle()] = transfer->getTag();
+  }
+
+  void onTransferUpdate(mega::MegaApi *, mega::MegaTransfer *transfer) override {
+    if (!KumoIsOurs(transfer)) {
+      return;
+    }
+    auto progress = KumoActiveProgress();
+    if (!progress) {
+      return;
+    }
+    @autoreleasepool {
+      progress(transfer->getNodeHandle(), transfer->getTransferredBytes(),
+               transfer->getTotalBytes());
+    }
+  }
+
+  void onTransferFinish(mega::MegaApi *, mega::MegaTransfer *transfer,
+                        mega::MegaError *error) override {
+    if (!KumoIsOurs(transfer)) {
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(state_->activeMutex);
+      state_->activeDownloadTags.erase(transfer->getNodeHandle());
+    }
+    auto finish = KumoActiveFinish();
+    if (!finish) {
+      return;
+    }
+    const char *path = transfer->getPath();
+    NSString *localPath = path ? @(path) : @"";
+    BOOL cancelled =
+        transfer->getState() == mega::MegaTransfer::STATE_CANCELLED;
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    @autoreleasepool {
+      finish(localPath, transfer->getNodeHandle(), transfer->getTotalBytes(),
+             cancelled, failure);
+    }
+  }
+
+ private:
+  bool KumoIsOurs(mega::MegaTransfer *transfer) {
+    if (transfer->getType() != mega::MegaTransfer::TYPE_DOWNLOAD) {
+      return false;
+    }
+    const char *appData = transfer->getAppData();
+    return !(appData && state_->runID &&
+             [@(appData) isEqualToString:state_->runID]);
+  }
+
+  void (^KumoActiveProgress())(uint64_t, long long, long long) {
+    std::lock_guard<std::mutex> lock(state_->activeMutex);
+    return state_->activeProgress;
+  }
+
+  void (^KumoActiveFinish())(NSString *, uint64_t, long long, BOOL,
+                             KumoMegaFailure *) {
+    std::lock_guard<std::mutex> lock(state_->activeMutex);
+    return state_->activeFinish;
+  }
+
+  KumoMegaClientState *state_;
 };
 
 void KumoConfigureSDKLogging() {
@@ -353,6 +517,7 @@ NSString *KumoUserAgent() {
     KumoConfigureSDKLogging();
     _state = std::make_unique<KumoMegaClientState>();
     _state->accountLabel = accountLabel ? accountLabel.UTF8String : "";
+    _state->runID = [[NSUUID UUID] UUIDString];
     _state->api = std::make_unique<mega::MegaApi>("", basePath.UTF8String,
                                                   [KumoMegaClient userAgent].UTF8String);
     // The SDK's cURL logging carries the raw session ID; keep it off for good.
@@ -669,6 +834,137 @@ NSString *KumoUserAgent() {
     completion(sessions, nil);
   }, nil, _state->accountLabel);
   api->getExtendedAccountDetails(true, false, false, listener);
+}
+
+- (void)startDownloadOfNode:(uint64_t)handle
+                 identifier:(NSString *)identifier
+                destination:(NSString *)destination
+                   progress:(void (^)(KumoMegaTransferProgress *))progress
+                 completion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoReadFailure(api);
+  if (notReady) {
+    completion(notReady);
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node || node->isFolder()) {
+    completion(KumoFailure(KumoMegaClientCodeNodeNotFound, @"The file is not in the tree"));
+    return;
+  }
+
+  KumoMegaClientState *state = _state.get();
+  const std::string runID(identifier.UTF8String);
+  std::shared_ptr<mega::MegaCancelToken> token(
+      mega::MegaCancelToken::createInstance(), [](mega::MegaCancelToken *value) {
+        delete value;
+      });
+  {
+    std::lock_guard<std::mutex> lock(state->downloadsMutex);
+    state->downloads[runID] = token;
+  }
+  __block int transferTag = 0;
+  auto *listener = new KumoTransferListener(
+      ^(int tag) {
+        transferTag = tag;
+        std::lock_guard<std::mutex> lock(state->activeMutex);
+        // Keep the first active transfer for the node; a duplicate start that
+        // comes later must not replace it.
+        state->activeDownloadTags.emplace(handle, tag);
+      },
+      ^(long long transferred, long long total) {
+        if (progress) {
+          progress([[KumoMegaTransferProgress alloc] initWithTransferred:transferred
+                                                                   total:total]);
+        }
+      },
+      ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
+        {
+          std::lock_guard<std::mutex> lock(state->activeMutex);
+          auto it = state->activeDownloadTags.find(handle);
+          if (it != state->activeDownloadTags.end() && it->second == transferTag) {
+            state->activeDownloadTags.erase(it);
+          }
+        }
+        {
+          std::lock_guard<std::mutex> lock(state->downloadsMutex);
+          auto it = state->downloads.find(runID);
+          if (it != state->downloads.end() && it->second == token) {
+            state->downloads.erase(it);
+          }
+        }
+        KumoMegaFailure *failure = nil;
+        if (transfer && transfer->getState() == mega::MegaTransfer::STATE_CANCELLED) {
+          failure = KumoFailure(KumoMegaClientCodeCancelled, @"Download cancelled");
+        } else {
+          failure = KumoFailureFromError(error);
+        }
+        completion(failure);
+      });
+  api->startDownload(node.get(), destination.UTF8String, NULL, state->runID.UTF8String, false,
+                     token.get(), mega::MegaTransfer::COLLISION_CHECK_FINGERPRINT,
+                     mega::MegaTransfer::COLLISION_RESOLUTION_OVERWRITE, false, listener);
+}
+
+- (void)cancelDownloadWithIdentifier:(NSString *)identifier {
+  KumoMegaClientState *state = _state.get();
+  std::shared_ptr<mega::MegaCancelToken> token;
+  {
+    std::lock_guard<std::mutex> lock(state->downloadsMutex);
+    auto it = state->downloads.find(identifier.UTF8String);
+    if (it == state->downloads.end()) {
+      return;
+    }
+    token = it->second;
+  }
+  // The shared_ptr keeps the token alive even if the finish block erases it
+  // before cancel() returns.
+  token->cancel();
+}
+
+- (void)setResumedDownloadHandler:
+            (void (^)(NSString *, uint64_t, long long, BOOL, KumoMegaFailure *))finish
+                         progress:
+                             (void (^)(uint64_t, long long, long long))progress {
+  {
+    std::lock_guard<std::mutex> lock(_state->activeMutex);
+    _state->activeFinish = finish;
+    _state->activeProgress = progress;
+  }
+  if (!_state->resumedDownloads) {
+    auto *listener = new KumoResumedDownloadListener(_state.get());
+    _state->resumedDownloads.reset(listener);
+    _state->api->addListener(listener);
+  }
+}
+
+- (BOOL)hasActiveDownloadOfNode:(uint64_t)handle {
+  std::lock_guard<std::mutex> lock(_state->activeMutex);
+  return _state->activeDownloadTags.find(handle) !=
+         _state->activeDownloadTags.end();
+}
+
+- (BOOL)cancelActiveDownloadOfNode:(uint64_t)handle {
+  int tag = -1;
+  {
+    std::lock_guard<std::mutex> lock(_state->activeMutex);
+    auto it = _state->activeDownloadTags.find(handle);
+    if (it == _state->activeDownloadTags.end()) {
+      return NO;
+    }
+    tag = it->second;
+  }
+  _state->api->cancelTransferByTag(tag);
+  return YES;
+}
+
+- (void)retryPendingConnectionsWithCompletion:
+    (void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  });
+  api->retryPendingConnections(false, false, listener);
 }
 
 - (void)logoutWithCompletion:(void (^)(KumoMegaFailure *_Nullable))completion {

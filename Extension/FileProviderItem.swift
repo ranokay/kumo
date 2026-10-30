@@ -37,10 +37,19 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
   }
 
   var capabilities: NSFileProviderItemCapabilities {
+    // AllowsEvicting is deprecated in favour of `contentPolicy`, but the header
+    // still says an item without it "will never be evicted", so it stays for
+    // Finder's Remove Download and eviction under disk pressure (ADR-0013).
     value.kind == .folder
-      ? [.allowsReading, .allowsContentEnumerating]
-      : [.allowsReading]
+      ? [.allowsReading, .allowsContentEnumerating, .allowsEvicting]
+      : [.allowsReading, .allowsEvicting]
   }
+
+  // `contentPolicy` is left at Apple's `.inherited` default: an explicit
+  // policy on every item would override what a marked folder hands down, so
+  // Keep Downloaded on a folder could never reach its files. The root's
+  // default is download-lazily and evictable, which is what unkept files need
+  // (ADR-0013). Eviction is requested by the `allowsEvicting` capability above.
 
   var itemVersion: NSFileProviderItemVersion {
     NSFileProviderItemVersion(

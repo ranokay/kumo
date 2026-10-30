@@ -41,6 +41,16 @@ struct FakeMegaContractTests {
     await MegaContract.runFolderLifecycle(context(for: fixture))
   }
 
+  @Test(arguments: MegaFixtures.all)
+  func downloadsBytesAndProgress(fixture: MegaFixture) async {
+    await MegaContract.downloadsBytesAndProgress(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func downloadCancels(fixture: MegaFixture) async {
+    await MegaContract.downloadCancels(context(for: fixture))
+  }
+
   private func context(for fixture: MegaFixture) -> MegaContractContext {
     let server = FakeMegaServer(
       accounts: [FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)]

@@ -19,7 +19,7 @@
     ) throws {
       self.logger = logger
       self.server = try UnixSocketServer<DebugMessage>(path: path, timeout: 30) {
-        [logger, authorizer] message in
+        [logger, authorizer] message, _ in
         guard case .request(let envelope) = message else { return [] }
         let request = envelope.request
         guard authorizer.isAuthorized(envelope) else {
@@ -93,6 +93,8 @@
         return await handleWait(id: id, account: account, timeout: timeout)
       case .readRow(let id, let account, let path):
         return await handleReadRow(id: id, account: account, path: path)
+      case .evictItem(let id, let account, let path):
+        return await handleEvictItem(id: id, account: account, path: path)
       }
     }
 
@@ -176,19 +178,49 @@
         return .failure(id: id, reason: String(describing: error))
       }
     }
+
+    private func handleEvictItem(id: UUID, account: String, path: String) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.evictItem(email: account, path: path)
+        return .evicted(id: id)
+      } catch {
+        logger.error(
+          "debug evict failed",
+          .path(path),
+          .error(error)
+        )
+        return .failure(id: id, reason: String(describing: error))
+      }
+    }
   }
 
   enum AccountLookupError: Error, CustomStringConvertible {
     case missing(String)
+    case missingItem(String)
 
     var description: String {
       switch self {
       case .missing(let email): return "no Account for \(email)"
+      case .missingItem(let path): return "no item at \(path)"
       }
     }
   }
 
   extension AccountService {
+    /// Finder's Remove Download, driven by a live test through the debug
+    /// socket. Release Kumo never asks: the system evicts on its own.
+    func evictItem(email: String, path: String) async throws {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      let engine = engine(for: record)
+      guard let row = try await engine.readRow(at: path) else {
+        throw AccountLookupError.missingItem(path)
+      }
+      try await engine.evictItem(row.identifier)
+    }
+
     func account(email: String) -> AccountRecord? {
       accounts().first { $0.email == email }
     }

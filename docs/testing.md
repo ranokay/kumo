@@ -39,7 +39,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - Kumo Dev is the build under test. It has its own bundle ID, app group, socket, item stores, keychain service name and Drives, and signs in only to the two test accounts in the login keychain (`kumo-test-mega`, `kumo-test-mega-2`). A test build never replaces the user's Kumo or sees their Account (ADR-0007, ADR-0010).
 - The user turns Kumo Dev on once, with the Enable button in its first Drive's Finder window. From then on every Drive it adds arrives enabled, even after a reinstall, so live tests add and remove Kumo Dev Drives, and sign-in and Remove Account run live. A test deletes any folder a removal preserves in `~/Library/CloudStorage/` (ADR-0007, `docs/research/drive-labels.md`).
 - Debug builds answer test commands on a second socket in the app group: wait until the Drive is stable, read an item's row, go offline, force an SDK reload or a catch-up, stop at a named point such as just before an upload commits, sign an Account in again, and save a Diagnostics export with names included. Release builds leave them out. Waiting uses `waitForStabilization`, then Kumo's own queue (ADR-0007, ADR-0011). For signing in again, the unsandboxed test runner reads the password from the login keychain.
-- The socket is `<app group>/kd.sock`, beside `kumo.sock`, and its typed protocol lives in `KumoLogic`. This ticket's commands are `signIn`, `driveStates`, `waitUntilStable` and `readRow`; later tickets add the rest. A debug build reads `DebugSwitches.json` in the app group, and each macOS 27 branch keeps `if #available(macOS 27, *), !forceMacOS26` at the branch site so the compiler's availability refinement stays.
+- The socket is `<app group>/kd.sock`, beside `kumo.sock`, and its typed protocol lives in `KumoLogic`. This ticket's commands are `signIn`, `driveStates`, `waitUntilStable`, `readRow` and `evictItem` (Finder's Remove Download for the download scenarios); later tickets add the rest. A debug build reads `DebugSwitches.json` in the app group, and each macOS 27 branch keeps `if #available(macOS 27, *), !forceMacOS26` at the branch site so the compiler's availability refinement stays.
 - Two-writer scenarios use a test CLI built on Kumo's SDK adapter, signed in as its own session to either test account. MEGAcmd stays for seeding and inspecting by hand. The MEGA web app is for manual checks only.
 - Each `if #available(macOS 27, *)` branch gets a debug switch that forces the macOS 26 path, so tests cover both paths on this Mac, which runs macOS 27. System behaviour that differs on macOS 26 stays unobserved.
 
@@ -160,6 +160,20 @@ From ADR-0013.
 |---|---|---|
 | TRANSFER-1 | Ending a system-requested fetch with `NSUserCancelledError` leaves no error badge on the item | Live |
 
+### OPEN: opening and downloading a file
+
+From [Opening a Placeholder downloads it](https://github.com/ranokay/kumo/issues/59), ADR-0002, ADR-0012 and ADR-0013. A download writes `<app group>/Downloads/<item identifier>`; the extension gets an APFS clone in `Downloads/Handoff/<fetch id>` and fileproviderd clones and unlinks that, so Kumo keeps the source for a second fetch (`NSFileProviderReplicatedExtension.h:344-356`).
+
+| ID | Scenario | Layers |
+|---|---|---|
+| OPEN-1 | Opening a Placeholder downloads it; `fileproviderctl evaluate` reports `isDownloaded = 1` | Live |
+| OPEN-2 | With Kumo quit, opening a Placeholder starts it and the file downloads | Live |
+| OPEN-3 | Remove Download turns the file back into a Placeholder, and opening it downloads it again | Live |
+| OPEN-4 | Cancelling a fetch cancels the SDK download, deletes its staged bytes and ends the call with `NSUserCancelledError`; the file stays a Placeholder. Live, quitting the reading app cancels its fetch | Logic, Extension, Live |
+| OPEN-5 | A download with no progress for 30 seconds fails its call with `serverUnreachable` while the SDK carries on; one that finishes with no call waiting lands through `requestDownloadForItem`, unless the item changed or left the Drive. The same rule covers a download the SDK resumed after a restart | Logic |
+| OPEN-6 | When the socket doesn't answer, the extension starts the app that contains its `.appex` at most once a minute, across extension processes, and otherwise answers `serverUnreachable`; a launch that brings the app up inside the bounded wait returns the staged file | Extension |
+| OPEN-7 | A call whose row moved on returns the downloaded content version; a second fetch of a landed download answers from the staged file without another download | Logic, Extension |
+
 ### ACCOUNT: signing in and out
 
 From [How do agents test Kumo without File Provider Testing Mode?](https://github.com/ranokay/kumo/issues/20), whose manual checklist ADR-0007 moved to live runs once Kumo Dev's Drives arrive enabled, and ADR-0010.
@@ -257,6 +271,8 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-6 | `createFolder` puts a folder under its parent, and permanent `remove` deletes it from the parent; the fake keeps it out of the Rubbish Bin | Logic (remove and the bin), SDK (parent) |
 | MEGA-7 | A test run deletes run folders older than a day, creates `/Kumo tests/<run id>/`, keeps a fresh run folder, and deletes its own run folder for good | Logic, SDK |
 | MEGA-8 | The current session reads `Kumo/<version> (macOS <version>)` in MEGA's session list | SDK |
+| MEGA-9 | A download writes the file's bytes and reports monotonic progress that ends complete | Logic, SDK |
+| MEGA-10 | A cancelled download stops and leaves no complete file | Logic, SDK |
 
 ## Measured once
 
@@ -284,4 +300,5 @@ The user runs it at the release gate.
 - The extension class runs in a test process outside fileproviderd (measured 2026-10-29). `KumoExtensionTests` instantiates `KumoFileProviderExtension` under `xctest`, lists a folder and looks up an item from a temporary store, so the Extension layer stays and its suite runs in the pre-push gate.
 - Kumo Dev's bundle ID is `dev.ranokay.kumo.dev`. Its app group is `2W2K6387KJ.group.dev.ranokay.kumo.dev`; the socket and item store live in that group, and its keychain service is `dev.ranokay.kumo.dev.session`.
 - `.swiftlint.yml` turns off the layout rules swift-format owns (`closing_brace`, `closure_parameter_position`, `colon`, `comma`, `control_statement`, `empty_enum_arguments`, `empty_parameters`, `empty_parentheses_with_trailing_closure`, `leading_whitespace`, `line_length`, `opening_brace`, `return_arrow_whitespace`, `statement_position`, `trailing_comma`, `trailing_semicolon`, `trailing_whitespace`, `vertical_parameter_alignment`, `vertical_whitespace`), adds the seven opt-in rules above, and runs `unused_import` and `unused_declaration` from the pre-push compiler log. It keeps SwiftLint's default metrics: `file_length` 400/1000, `function_body_length` 50/100, `type_body_length` 250/350, `cyclomatic_complexity` 10/20, `function_parameter_count` 5/8, `nesting` 1/2 and `large_tuple` 2/3.
+- MEGA-10 cancels the first test account's 602 MB `/Videos/large-test-pattern.mp4`, because a cancel needs a download still running. `kumo-test-mega-2` has no file large enough (its largest sample is 183,681 bytes), so the SDK suite runs MEGA-10 against the first account only, and the fake suite runs it against the first account's fixture. MEGA-9 runs against both accounts.
 - `mise run check` runs only the platform-independent steps, and the Check workflow calls it on Linux. `mise.toml` marks the macOS-only tools with `os = ["macos"]`, so the Linux install skips them; the macOS gate is `mise run pre-push`.

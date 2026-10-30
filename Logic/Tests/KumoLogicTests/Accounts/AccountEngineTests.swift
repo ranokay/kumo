@@ -237,6 +237,10 @@ struct Harness {
   let sessions: RecordingSessionStore
   let registry: AccountRegistry
   let engine: AccountEngine
+  let clock: ManualKumoClock
+  let downloadsDirectory: URL
+  let downloadsBase: URL
+  let storeDirectory: URL
 }
 
 func makeHarness(
@@ -245,7 +249,8 @@ func makeHarness(
   fetchError: MegaError? = nil,
   sessions: RecordingSessionStore? = nil,
   manager: RecordingFileProviderManager? = nil,
-  domainIdentifier: String? = nil
+  domainIdentifier: String? = nil,
+  clock: ManualKumoClock? = nil
 ) throws -> Harness {
   let fixture = MegaFixtures.firstAccount
   let root = try directory ?? makeTemporaryDirectory("engine")
@@ -257,16 +262,20 @@ func makeHarness(
       ])
   let factory = RecordingMegaFactory(server: server, fetchError: fetchError)
   let storeDirectory = root.appendingPathComponent("ItemStore", isDirectory: true)
+  let downloadsBase = root.appendingPathComponent("Downloads", isDirectory: true)
   let manager = manager ?? RecordingFileProviderManager(storeDirectory: storeDirectory)
   let sessions = sessions ?? RecordingSessionStore()
   let registry = AccountRegistry(url: root.appendingPathComponent("Accounts.json"))
+  let clock = clock ?? ManualKumoClock()
   let engine = AccountEngine(
     domainIdentifier: domainIdentifier,
     megaFactory: factory,
     storeDirectory: storeDirectory,
+    downloadStagingDirectory: downloadsBase,
     registry: registry,
     sessions: sessions,
-    fileProvider: manager
+    fileProvider: manager,
+    clock: clock
   )
   return Harness(
     directory: root,
@@ -276,6 +285,11 @@ func makeHarness(
     manager: manager,
     sessions: sessions,
     registry: registry,
-    engine: engine
+    engine: engine,
+    clock: clock,
+    downloadsDirectory: downloadsBase.appendingPathComponent(
+      engine.domainIdentifier, isDirectory: true),
+    downloadsBase: downloadsBase,
+    storeDirectory: storeDirectory
   )
 }

@@ -60,11 +60,25 @@ final class AccountService {
     return engine
   }
 
+  /// The router for a Drive, or nil when the app knows no such Account.
+  func router(forDomain identifier: String, appDescription: String) -> ExtensionRequestRouter? {
+    guard
+      let record = accounts().first(where: { $0.domainIdentifier == identifier })
+    else {
+      return nil
+    }
+    return ExtensionRequestRouter(
+      engine: engine(for: record),
+      appDescription: appDescription
+    )
+  }
+
   private func makeEngine(domainIdentifier: String? = nil) -> AccountEngine {
     AccountEngine(
       domainIdentifier: domainIdentifier,
       megaFactory: megaFactory,
       storeDirectory: variant.itemStoreURL,
+      downloadStagingDirectory: variant.downloadStagingURL,
       registry: registry,
       sessions: sessions,
       fileProvider: fileProvider

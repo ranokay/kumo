@@ -274,7 +274,7 @@ public enum MegaContract {
     }
   }
 
-  private static func withMega(
+  static func withMega(
     _ context: MegaContractContext,
     _ body: (any MegaProtocol) async throws -> Void
   ) async {

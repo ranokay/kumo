@@ -65,7 +65,19 @@ struct ExtensionFixture {
   }
 
   func extensionInstance() -> KumoFileProviderExtension {
-    KumoFileProviderExtension(domain: domain, variant: variant)
+    KumoFileProviderExtension(
+      domain: domain,
+      variant: variant,
+      connection: AppConnection(
+        variant: variant,
+        launcher: RefusingAppLauncher(),
+        launchWait: 0.2
+      )
+    )
+  }
+
+  func extensionInstance(connection: AppConnection?) -> KumoFileProviderExtension {
+    KumoFileProviderExtension(domain: domain, variant: variant, connection: connection)
   }
 
   func lookup(_ identifier: NSFileProviderItemIdentifier) async throws -> any NSFileProviderItem {
@@ -131,6 +143,13 @@ struct ExtensionFixture {
     try? FileManager.default.removeItem(at: directory)
   }
 
+  /// A file the fake app hands back, standing in for the app's staged download.
+  func stagedFile() throws -> URL {
+    let url = directory.appendingPathComponent("staged-\(UUID().uuidString)")
+    try Data(repeating: 0x41, count: 76).write(to: url)
+    return url
+  }
+
 }
 
 final class EnumerationRecorder: NSObject, NSFileProviderEnumerationObserver {
@@ -187,10 +206,46 @@ final class ChangeRecorder: NSObject, NSFileProviderChangeObserver {
 }
 
 func makeExtensionTemporaryDirectory() throws -> URL {
+  // AF_UNIX paths are limited to 104 bytes, and these tests put `kumo.sock`
+  // inside this folder.
   let url = FileManager.default.temporaryDirectory
-    .appendingPathComponent("kumo-extension-\(UUID().uuidString)", isDirectory: true)
+    .appendingPathComponent("k-\(UUID().uuidString.prefix(8))", isDirectory: true)
   try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
   return url
+}
+
+/// Records how many times the extension asked to start Kumo, and optionally
+/// starts a fake app on the socket.
+final class RecordingAppLauncher: AppLaunching, @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+  private let onLaunch: (@Sendable () -> Void)?
+
+  init(onLaunch: (@Sendable () -> Void)? = nil) {
+    self.onLaunch = onLaunch
+  }
+
+  var launchCount: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return count
+  }
+
+  func launchContainingApp(waitingUpTo _: TimeInterval) -> Bool {
+    lock.lock()
+    count += 1
+    lock.unlock()
+    onLaunch?()
+    return true
+  }
+}
+
+/// A launcher that never starts anything, for tests about a socket that stays
+/// down.
+struct RefusingAppLauncher: AppLaunching {
+  func launchContainingApp(waitingUpTo _: TimeInterval) -> Bool {
+    false
+  }
 }
 
 func makeNode(

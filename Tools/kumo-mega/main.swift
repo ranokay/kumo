@@ -11,6 +11,7 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
       return """
         usage: kumo-mega list <keychain-service> <path> [--recursive]
                kumo-mega sessions <keychain-service>
+               kumo-mega download <keychain-service> <path> <destination>
         """
     case .missing(let component, let path):
       return "\(path) has no item named \(component)"
@@ -35,6 +36,11 @@ enum KumoMegaCLI {
       )
     case "sessions":
       try await sessions(service: arguments[1])
+    case "download":
+      guard arguments.count >= 4 else {
+        throw KumoMegaCLIError.usage
+      }
+      try await download(service: arguments[1], path: arguments[2], to: arguments[3])
     default:
       throw KumoMegaCLIError.usage
     }
@@ -49,6 +55,21 @@ enum KumoMegaCLI {
       if node.kind == .folder {
         try await printChildren(of: node, in: mega, recursive: recursive)
       }
+    }
+  }
+
+  static func download(service: String, path: String, to destination: String) async throws {
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let node = try await resolve(path, in: mega)
+      let url = URL(fileURLWithPath: destination)
+      try await mega.download(node.handle, as: MegaDownloadToken(), to: url) { progress in
+        if progress.transferred == progress.total || progress.transferred == 0 {
+          print("DOWNLOAD transferred=\(progress.transferred) total=\(progress.total)")
+        }
+      }
+      print(describe(node))
+      print("DOWNLOADED \(url.path)")
     }
   }
 
