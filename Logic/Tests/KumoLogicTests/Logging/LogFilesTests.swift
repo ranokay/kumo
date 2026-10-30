@@ -65,6 +65,37 @@ struct LogFilesTests {
     #expect(try String(contentsOf: active, encoding: .utf8).count == 1_000_001)
   }
 
+  @Test("two destinations opened in the same second never truncate each other")
+  func destinationsDoNotTruncate() throws {
+    let directory = try LogTestFiles.makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let clock = MutableClock(date("2026-10-30T12:00:00Z"))
+    let first = FileLogDestination(
+      directory: directory,
+      process: "extension",
+      pid: 7,
+      clock: { clock.now }
+    )
+    let second = FileLogDestination(
+      directory: directory,
+      process: "extension",
+      pid: 7,
+      clock: { clock.now }
+    )
+
+    try first.write("first\n")
+    try second.write("second\n")
+
+    let files = try FileManager.default.contentsOfDirectory(
+      at: directory,
+      includingPropertiesForKeys: nil
+    )
+    let text = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
+    #expect(files.count == 2)
+    #expect(text.contains("first\n"))
+    #expect(text.contains("second\n"))
+  }
+
   @Test("tidy deletes past 14 days")
   func tidyDeletesOldFiles() throws {
     let directory = try LogTestFiles.makeDirectory()

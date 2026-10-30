@@ -157,7 +157,7 @@ struct DebugDriveExchange {
       logger.error(
         "extension socket failed",
         .identifier(id.uuidString),
-        .error(domain: "socket", code: 0, description: String(describing: error))
+        .error(error)
       )
       return .unreachable(reason: String(describing: error))
     }

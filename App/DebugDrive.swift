@@ -38,7 +38,7 @@
         } catch {
           logger.error(
             "debug drive add failed",
-            .error(domain: "fileprovider", code: 0, description: String(describing: error))
+            .error(error)
           )
         }
       }
@@ -70,7 +70,7 @@
         logger.error(
           "remove domain failed",
           .identifier(identifier),
-          .error(domain: "fileprovider", code: 0, description: String(describing: error))
+          .error(error)
         )
       }
     }
@@ -90,7 +90,7 @@
               logger.error(
                 "debug drive signal failed",
                 .identifier(container.rawValue),
-                .error(domain: "fileprovider", code: 0, description: String(describing: error))
+                .error(error)
               )
             } else {
               logger.info("debug drive signalled", .identifier(container.rawValue))
@@ -116,7 +116,7 @@
       } catch {
         logger.error(
           "probe domain add failed",
-          .error(domain: "fileprovider", code: 0, description: String(describing: error))
+          .error(error)
         )
         return
       }
@@ -132,7 +132,7 @@
           } catch {
             logger.error(
               "probe domain remove failed",
-              .error(domain: "fileprovider", code: 0, description: String(describing: error))
+              .error(error)
             )
           }
           return

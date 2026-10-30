@@ -144,9 +144,12 @@ final class FileLogDestination: LogDestination, @unchecked Sendable {
 
   private func open(at date: Date) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let name = "\(process)-\(pid)-\(Self.stamp(date))-\(sequence).jsonl"
-    sequence += 1
-    let url = directory.appendingPathComponent(name)
+    var url: URL
+    repeat {
+      let name = "\(process)-\(pid)-\(Self.stamp(date))-\(sequence).jsonl"
+      sequence += 1
+      url = directory.appendingPathComponent(name)
+    } while FileManager.default.fileExists(atPath: url.path)
     FileManager.default.createFile(atPath: url.path, contents: nil)
     handle = try FileHandle(forWritingTo: url)
     activeURL = url

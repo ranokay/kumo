@@ -121,7 +121,7 @@
       } catch {
         logger.error(
           "debug sign-in failed",
-          .error(domain: "debug", code: 0, description: String(describing: error))
+          .error(error)
         )
         return .failure(id: id, reason: String(describing: error))
       }
@@ -159,7 +159,7 @@
       } catch {
         logger.error(
           "debug wait until stable failed",
-          .error(domain: "debug", code: 0, description: String(describing: error))
+          .error(error)
         )
         return .failure(id: id, reason: String(describing: error))
       }

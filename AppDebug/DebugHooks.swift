@@ -41,7 +41,7 @@ enum AppDebugHooks {
       } catch {
         runtime.logger.error(
           "app failed to start the debug socket",
-          .error(domain: "socket", code: 0, description: String(describing: error))
+          .error(error)
         )
       }
     }

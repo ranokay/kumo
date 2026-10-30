@@ -1,3 +1,5 @@
+import Foundation
+
 /// A literal-only label for a message. It has no initializer that takes a
 /// `String`, so a runtime name, path or email cannot become a label by
 /// accident.
@@ -20,6 +22,8 @@ public struct LogLabel: Sendable, Equatable {
 /// let message: LogMessage = "signed in as \(email)"  // no matching overload
 /// ```
 public struct LogMessage: Sendable, Equatable, ExpressibleByStringInterpolation {
+  public typealias StringLiteralType = StaticString
+
   public struct StringInterpolation: StringInterpolationProtocol {
     var text = ""
 
@@ -27,8 +31,8 @@ public struct LogMessage: Sendable, Equatable, ExpressibleByStringInterpolation 
       text.reserveCapacity(literalCapacity + interpolationCount * 8)
     }
 
-    public mutating func appendLiteral(_ literal: String) {
-      text += literal
+    public mutating func appendLiteral(_ literal: StaticString) {
+      text += literal.description
     }
 
     public mutating func appendInterpolation(_ value: LogLabel) {
@@ -46,8 +50,8 @@ public struct LogMessage: Sendable, Equatable, ExpressibleByStringInterpolation 
 
   public let text: String
 
-  public init(stringLiteral value: String) {
-    self.text = value
+  public init(stringLiteral value: StaticString) {
+    self.text = value.description
   }
 
   public init(stringInterpolation: StringInterpolation) {
@@ -73,6 +77,18 @@ public enum LogField: Sendable, Equatable {
   case version(String)
   /// The description is personal: an error can carry a path or an email.
   case error(domain: String, code: Int, description: String)
+
+  /// Fills the domain and code from the error itself, so a Cocoa error keeps
+  /// its `NSCocoaErrorDomain` and code and a `MegaError` keeps MEGA's code.
+  /// The description stays the personal field.
+  public static func error(_ error: any Error) -> LogField {
+    let bridged = error as NSError
+    return .error(
+      domain: bridged.domain,
+      code: bridged.code,
+      description: String(describing: error)
+    )
+  }
 
   var key: String {
     switch self {

@@ -116,8 +116,14 @@ struct RedactedLogsSDKTests {
 
     let decoded = try #require(Self.decodeBase64(session.token))
     #expect(decoded.count > 43)
-    let sessionID = String(bytes: decoded.suffix(43), encoding: .utf8) ?? ""
-    #expect(!text.contains(sessionID), "the session ID reached the log")
+    // The SDK logs the session ID with MEGA's Base64::btoa alphabet, and its
+    // cache database name embeds bytes 16 to 42 of it.
+    let sessionID = Self.base64URL(Data(decoded.suffix(43)))
+    let cacheFragment = Self.base64URL(Data(decoded.dropFirst(16).prefix(27)))
+    #expect(!sessionID.isEmpty)
+    #expect(!cacheFragment.isEmpty)
+    #expect(!text.contains(sessionID), "the base64url session ID reached the log")
+    #expect(!text.contains(cacheFragment), "the cache-name fragment reached the log")
     #expect(!text.contains("\"uh\""), "a login payload's uh reached the log")
     #expect(!text.contains("uh="), "a uh value reached the log")
     #expect(
@@ -147,6 +153,13 @@ struct RedactedLogsSDKTests {
   }
 
   /// MEGA's `Base64::btoa` uses the URL-safe alphabet and omits padding.
+  private static func base64URL(_ data: Data) -> String {
+    data.base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
+
   private static func decodeBase64(_ text: String) -> Data? {
     var padded = text.replacingOccurrences(of: "-", with: "+")
       .replacingOccurrences(of: "_", with: "/")

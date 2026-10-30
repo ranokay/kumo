@@ -92,7 +92,7 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
       observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
       logger.error(
         "extension enumeration failed",
-        .error(domain: "fileprovider", code: 0, description: String(describing: error))
+        .error(error)
       )
     }
   }

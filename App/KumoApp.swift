@@ -130,7 +130,7 @@ final class AppRuntime: ObservableObject {
       status = "Setup failed: \(error)"
       logger.error(
         "app failed to set up",
-        .error(domain: "setup", code: 0, description: String(describing: error))
+        .error(error)
       )
     }
 
@@ -196,7 +196,7 @@ final class AppRuntime: ObservableObject {
         self.signInError = Self.message(for: error)
         logger.error(
           "app sign-in failed",
-          .error(domain: "mega", code: 0, description: String(describing: error))
+          .error(error)
         )
       }
     }
@@ -220,7 +220,7 @@ final class AppRuntime: ObservableObject {
         logger.error(
           "app resume failed",
           .identifier(record.domainIdentifier),
-          .error(domain: "mega", code: 0, description: String(describing: error))
+          .error(error)
         )
       }
     }
@@ -273,7 +273,7 @@ final class AppRuntime: ObservableObject {
     } catch {
       logger.error(
         "app failed to start the answer server",
-        .error(domain: "socket", code: 0, description: String(describing: error))
+        .error(error)
       )
     }
   }

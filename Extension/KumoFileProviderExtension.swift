@@ -19,7 +19,7 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
 
   init(domain: NSFileProviderDomain, variant: Variant?) {
     self.domain = domain
-    self.logger = KumoLogger(process: "extension")
+    self.logger = KumoLogger.shared
     self.variant = variant
     self.account = variant.flatMap { AccountDomain(domain: domain, variant: $0) }
     self.isAccountDomain = UUID(uuidString: domain.identifier.rawValue) != nil

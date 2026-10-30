@@ -6,6 +6,15 @@ import os
 /// ID. Personal values reach unified logging only as one `.private` summary and
 /// reach the file only as typed `LogField`s.
 public final class KumoLogger: @unchecked Sendable {
+  /// One logger per process. fileproviderd can host several extension
+  /// instances, or replace one after `invalidate`, and they all write through
+  /// this instance so the process keeps one file and one writer thread.
+  public static let shared = KumoLogger(
+    process: Bundle.main.bundleIdentifier?.hasSuffix(".fileprovider") == true
+      ? "extension"
+      : "app"
+  )
+
   public let process: String
 
   private static let mirrorScrubber = LogScrubber()

@@ -164,6 +164,23 @@ std::string KumoLogLabelForCurrentThread() {
   return it == g_threadLabels.end() ? std::string() : it->second;
 }
 
+/// Erases every thread a departed client owned. It runs after the MegaApi has
+/// joined its worker thread, so a reused thread ID cannot inherit the old
+/// Account's label.
+void KumoUnregisterLogThreads(const std::string &label) {
+  if (label.empty()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(g_threadLabelsMutex);
+  for (auto it = g_threadLabels.begin(); it != g_threadLabels.end();) {
+    if (it->second == label) {
+      it = g_threadLabels.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
 /// A request listener that copies the SDK's values into Objective-C objects
 /// before it deletes itself. The SDK calls these on its own thread.
 class KumoRequestListener : public mega::MegaRequestListener {
@@ -356,7 +373,12 @@ NSString *KumoUserAgent() {
     return;
   }
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    // `delete state` destroys the MegaApi, which joins the client's worker
+    // thread. Only then can the label be dropped without a reused thread ID
+    // inheriting it.
+    std::string label = state->accountLabel;
     delete state;
+    KumoUnregisterLogThreads(label);
   });
 }
 
