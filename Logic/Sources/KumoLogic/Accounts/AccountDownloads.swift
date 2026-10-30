@@ -69,6 +69,10 @@ actor AccountDownloads {
 
   private var running: [ItemIdentifier: Running] = [:]
   private var staged: [ItemIdentifier: Staged] = [:]
+  /// Calls cancelled before their fetch reached the engine. The extension
+  /// sends fetch and cancel from separate queues, so the cancel can win; the
+  /// fetch consumes this and answers cancelled.
+  private var cancelledCalls: Set<UUID> = []
 
   init(
     domainIdentifier: String,
@@ -99,6 +103,9 @@ actor AccountDownloads {
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> DownloadedContents {
     guard row.kind == .file else { throw DownloadFailure.notAFolder }
+    if cancelledCalls.remove(call) != nil {
+      throw DownloadFailure.cancelled
+    }
 
     if let kept = staged[item] {
       if kept.handle == row.handle, FileManager.default.fileExists(atPath: kept.path.path) {
@@ -141,30 +148,6 @@ actor AccountDownloads {
     guard running[item] == nil else { return }
     staged[item] = Staged(handle: handle, path: path)
     await land(item: item, handle: handle, path: path)
-  }
-
-  /// Fails the call `call` and, once no other call waits on the run, stops the
-  /// SDK download and deletes its bytes. A delayed cancel from an earlier call
-  /// finds no waiter here and leaves a newer call's run alone.
-  func cancel(item: ItemIdentifier, call: UUID, mega: any MegaProtocol) async {
-    if var running = running[item] {
-      guard let waiter = running.waiters.removeValue(forKey: call) else { return }
-      if running.waiters.isEmpty {
-        self.running[item] = nil
-        await mega.cancelDownload(running.handle, as: running.token)
-        // A fetch that arrived while the cancel was in flight may have started
-        // a new run at the same path; only delete it when the item is idle.
-        if self.running[item] == nil {
-          try? FileManager.default.removeItem(at: running.path)
-        }
-      } else {
-        self.running[item] = running
-      }
-      waiter.continuation.resume(throwing: DownloadFailure.cancelled)
-    }
-    // With no run and no waiter there is nothing to cancel. A completed file
-    // waiting for `requestDownloadForItem` is left in place: a delayed cancel
-    // for a call that already timed out must not make the system fetch again.
   }
 
   /// Deletes what a crash can leave behind: every handoff clone (the system
@@ -345,4 +328,35 @@ private func makeHandoff(from source: URL, stagingURL: URL) throws -> URL {
 /// folder (`src/localpath.cpp:619`). The SDK's transfer cache resumes from it.
 private func isTransferTemporaryFile(_ name: String) -> Bool {
   name.hasPrefix(".getxfer.") && name.hasSuffix(".mega")
+}
+
+extension AccountDownloads {
+  /// Fails the call `call` and, once no other call waits on the run, stops the
+  /// SDK download and deletes its bytes. A delayed cancel from an earlier call
+  /// finds no waiter here and leaves a newer call's run alone.
+  func cancel(item: ItemIdentifier, call: UUID, mega: any MegaProtocol) async {
+    if var running = running[item] {
+      guard let waiter = running.waiters.removeValue(forKey: call) else {
+        // The fetch for this call has not reached the engine yet.
+        cancelledCalls.insert(call)
+        return
+      }
+      if running.waiters.isEmpty {
+        self.running[item] = nil
+        await mega.cancelDownload(running.handle, as: running.token)
+        // A fetch that arrived while the cancel was in flight may have started
+        // a new run at the same path; only delete it when the item is idle.
+        if self.running[item] == nil {
+          try? FileManager.default.removeItem(at: running.path)
+        }
+      } else {
+        self.running[item] = running
+      }
+      waiter.continuation.resume(throwing: DownloadFailure.cancelled)
+      return
+    }
+    // No run yet: the fetch may still be on its way, so remember the call. A
+    // completed file waiting for `requestDownloadForItem` is left in place.
+    cancelledCalls.insert(call)
+  }
 }

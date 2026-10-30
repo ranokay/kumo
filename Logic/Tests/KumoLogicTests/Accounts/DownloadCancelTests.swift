@@ -175,6 +175,30 @@ struct DownloadCancelTests {
       "a delayed cancel deleted the completed staged file")
   }
 
+  @Test("OPEN-4: a cancel that arrives before the fetch is kept")
+  func aCancelBeforeTheFetchIsKept() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let signedIn = try await signIn(harness)
+    let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
+    let domain = harness.engine.domainIdentifier
+    let item = signedIn.row.identifier.hex
+    let call = UUID()
+
+    // The extension sends cancel on another queue; it can reach the app first.
+    #expect(
+      await router.handle(
+        .cancelFetch(id: call, domain: domain, item: item),
+        send: { _ in }
+      ) == .cancelled(id: call))
+
+    let answer = await router.handle(
+      .fetchContents(id: call, domain: domain, item: item),
+      send: { _ in }
+    )
+    #expect(answer == .cancelled(id: call))
+  }
+
   private func signIn(_ harness: Harness) async throws -> (
     record: AccountRecord, row: StoredItem
   ) {
