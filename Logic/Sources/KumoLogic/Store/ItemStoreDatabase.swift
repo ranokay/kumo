@@ -19,6 +19,13 @@ enum ItemStoreDatabase {
       throw ItemStoreError.sqlite(code: result, message: message)
     }
     sqlite3_busy_timeout(handle, 5_000)
+    if !readOnly {
+      // The extension reads read-only and can't create the -wal and -shm
+      // files, so it fails with SQLITE_CANTOPEN once the last writer's close
+      // deletes them. Persistent WAL keeps them on disk.
+      var persist: Int32 = 1
+      sqlite3_file_control(handle, "main", SQLITE_FCNTL_PERSIST_WAL, &persist)
+    }
     return handle
   }
 
