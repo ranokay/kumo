@@ -88,7 +88,7 @@ exec build/DerivedData/CLI/Build/Products/Debug/kumo-mega "$@"
 """
 
 [tasks.live-tests]
-description = "Run the live suite against Kumo Dev; add -- --release-gate for large tests"
+description = "Run the live suite against Kumo Dev; add -- --release-gate for large tests, -- --only OPEN-1,FEED for some scenarios"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail

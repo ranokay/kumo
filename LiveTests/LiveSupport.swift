@@ -2,29 +2,21 @@ import Foundation
 import KumoLogic
 import Testing
 
-/// Launches Kumo Dev normally, checks every Drive, signs in through the debug
-/// socket and waits until stable. The MEGA test run wraps the body so its
-/// folder is created and deleted for good on every exit.
+/// Hands the body the run's Kumo Dev, signed in with every Drive on and
+/// stable (`LiveSession`). The MEGA test run wraps the body so its folder is
+/// created and deleted for good on every exit.
 func withLiveApp<T>(
   _ body: (LiveApp, _ email: String, _ run: MegaNode) async throws -> T
 ) async throws -> T {
   let config = try LiveConfig.load()
-  let app = try LiveApp(config: config)
-  defer { app.stop() }
-
-  try app.launch()
-  try app.waitForDebugSocket()
-  try app.checkDrives()
-  let signIn = try app.signIn(service: config.accountService)
-  try app.checkDrives()
-  try app.waitUntilStable(account: signIn.email, timeout: 600)
+  let (app, email) = try LiveSession.shared.ready(config: config)
 
   return try await withTestRun(
     service: config.accountService,
     runID: config.runID
   ) { mega, run in
     _ = try await mega.createFolder(named: "marker", in: run.handle)
-    return try await body(app, signIn.email, run)
+    return try await body(app, email, run)
   }
 }
 

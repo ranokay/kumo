@@ -5,15 +5,31 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 cd "$script_dir/.."
 
+usage() {
+  echo "usage: mise run live-tests [-- [--release-gate] [--only OPEN-1,FEED]]" >&2
+  exit 2
+}
+
+# --only takes scenario IDs and areas from docs/testing.md, comma-separated.
 release_gate=0
-for argument in "$@"; do
-  case "$argument" in
+scenarios=()
+arguments=("$@")
+index=0
+while ((index < ${#arguments[@]})); do
+  case "${arguments[index]}" in
     --release-gate) release_gate=1 ;;
-    *)
-      echo "usage: mise run live-tests [-- --release-gate]" >&2
-      exit 2
+    --only)
+      index=$((index + 1))
+      ((index < ${#arguments[@]})) || usage
+      IFS=',' read -r -a scenarios <<<"${arguments[index]}"
+      ((${#scenarios[@]} > 0)) || usage
+      for scenario in "${scenarios[@]}"; do
+        [[ "$scenario" =~ ^[A-Z]+(-[0-9]+)?$ ]] || usage
+      done
       ;;
+    *) usage ;;
   esac
+  index=$((index + 1))
 done
 
 # The whole run, including the build and the install, is one live run.
@@ -33,12 +49,18 @@ if ((release_gate == 1)); then
 else
   gate_json=false
 fi
+if ((${#scenarios[@]} > 0)); then
+  scenarios_json="$(printf '%s\n' "${scenarios[@]}" | jq -R . | jq -s -c .)"
+else
+  scenarios_json=null
+fi
 jq -n \
   --arg runID "$run_id" \
   --arg resultsDirectory "$PWD/$results" \
   --argjson releaseGate "$gate_json" \
   --arg accountService "kumo-test-mega" \
-  '{runID: $runID, resultsDirectory: $resultsDirectory, releaseGate: $releaseGate, accountService: $accountService}' \
+  --argjson scenarios "$scenarios_json" \
+  '{runID: $runID, resultsDirectory: $resultsDirectory, releaseGate: $releaseGate, accountService: $accountService, scenarios: $scenarios}' \
   >build/live/run.json
 
 : >build/logs/xcodebuild-kumo-dev.log

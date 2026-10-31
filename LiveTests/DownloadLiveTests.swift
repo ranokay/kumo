@@ -11,7 +11,7 @@ struct DownloadLiveTests {
   /// 57 MB photo for a visible progress bar.
   private let itemPath = "Documents/Reports/q3.rtf"
 
-  @Test("OPEN-1: opening a Placeholder downloads it")
+  @Test("OPEN-1: opening a Placeholder downloads it", .scenario("OPEN-1"))
   func openingAPlaceholderDownloadsIt() async throws {
     try await withLiveApp { app, email, _ in
       let folder = try app.driveFolder(for: email)
@@ -31,7 +31,10 @@ struct DownloadLiveTests {
     }
   }
 
-  @Test("OPEN-2: with Kumo quit, opening a Placeholder starts it and downloads the file")
+  @Test(
+    "OPEN-2: with Kumo quit, opening a Placeholder starts it and downloads the file",
+    .scenario("OPEN-2")
+  )
   func openingStartsKumo() async throws {
     try await withLiveApp { app, email, _ in
       let folder = try app.driveFolder(for: email)
@@ -58,7 +61,10 @@ struct DownloadLiveTests {
     }
   }
 
-  @Test("OPEN-3: Remove Download leaves a Placeholder that downloads again")
+  @Test(
+    "OPEN-3: Remove Download leaves a Placeholder that downloads again",
+    .scenario("OPEN-3")
+  )
   func removeDownloadAndReopen() async throws {
     try await withLiveApp { app, email, _ in
       let folder = try app.driveFolder(for: email)
