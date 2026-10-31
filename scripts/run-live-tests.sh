@@ -57,6 +57,12 @@ rm -rf "$install_dir/Kumo.app"
 ditto build/DerivedData/KumoDev/Build/Products/Debug/Kumo.app "$install_dir/Kumo.app"
 echo "live tests: installed $install_dir/Kumo.app"
 
+# fileproviderd keeps the previous extension process across an app reinstall.
+# Stop only Kumo Dev's app and extension, so every scenario runs this build.
+pkill -f "$install_dir/Kumo.app/Contents/MacOS/Kumo" 2>/dev/null || true
+pkill -f "$install_dir/Kumo.app/Contents/PlugIns/Kumo.appex" 2>/dev/null || true
+sleep 2
+
 start_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
 status=0
 : >build/logs/xcodebuild-live-tests.log
