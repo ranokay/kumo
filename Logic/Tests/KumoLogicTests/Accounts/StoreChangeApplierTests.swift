@@ -46,6 +46,47 @@ struct StoreChangeApplierTests {
     #expect(writes.withLock { $0 } == 2, "the retried and newer batches did not both apply")
   }
 
+  @Test func aFailedBatchRetriesOnTheClock() async throws {
+    let directory = try makeTemporaryDirectory("applier-clock")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storeURL = directory.appendingPathComponent("store.sqlite")
+    try FileManager.default.createDirectory(at: storeURL, withIntermediateDirectories: true)
+    let clock = ManualKumoClock()
+    let writes = Mutex(0)
+    let applier = StoreChangeApplier(
+      storeURL: storeURL,
+      clock: clock,
+      logger: nil,
+      holding: false
+    ) {
+      writes.withLock { $0 += 1 }
+    }
+
+    let root = MegaHandle(0xA100)
+    let folder = node(0xB100, parent: root, name: "Documents", kind: .folder)
+    let file = node(0xC100, parent: folder.handle, name: "budget.csv", kind: .file, size: 3)
+    applier.receive(MegaNodeChangeBatch(changes: [MegaNodeChange(node: file, isRemoved: false)]))
+    #expect(writes.withLock { $0 } == 0)
+
+    try FileManager.default.removeItem(at: storeURL)
+    let writer = try ItemStoreWriter(url: storeURL)
+    try writer.writeFullDrive(root: root, items: [folder])
+
+    let sleeperDeadline = Date().addingTimeInterval(2)
+    while clock.sleeperCount == 0, Date() < sleeperDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(clock.sleeperCount == 1, "the failure did not schedule a retry")
+    clock.advance(by: 1)
+
+    let deadline = Date().addingTimeInterval(2)
+    while writes.withLock({ $0 }) == 0, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(writes.withLock { $0 } == 1)
+    #expect(try ItemStoreReader(url: storeURL).item(at: ["Documents", "budget.csv"]) != nil)
+  }
+
   private func node(
     _ handle: UInt64,
     parent: MegaHandle?,

@@ -13,7 +13,14 @@ final class StoreChangeApplier: @unchecked Sendable {
     /// Batches waiting for a store write. A failed batch stays at the head.
     var queue: [MegaNodeChangeBatch] = []
     var writer: ItemStoreWriter?
+    var retryScheduled = false
+    var retryAttempts = 0
   }
+
+  /// A transient store failure retries for a few seconds without waiting for
+  /// another batch. A persistent one stops retrying and leaves the queue for
+  /// the next change or the reload ticket's reconciliation.
+  private static let maximumRetries = 5
 
   private let storeURL: URL
   private let clock: any KumoClock
@@ -74,10 +81,30 @@ final class StoreChangeApplier: @unchecked Sendable {
           onWrite()
         }
         state.queue.removeFirst()
+        state.retryAttempts = 0
       } catch {
         logger?.error("failed to apply a MEGA change batch", .error(error))
+        scheduleRetry(&state)
         return
       }
+    }
+  }
+
+  private func scheduleRetry(_ state: inout State) {
+    guard !state.retryScheduled, state.retryAttempts < Self.maximumRetries else { return }
+    state.retryAttempts += 1
+    state.retryScheduled = true
+    Task { [weak self] in
+      guard let self else { return }
+      try? await self.clock.sleep(for: 1)
+      self.retryQueue()
+    }
+  }
+
+  private func retryQueue() {
+    state.withLock { state in
+      state.retryScheduled = false
+      flush(&state)
     }
   }
 }

@@ -11,6 +11,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   private struct ClientState {
     var session: MegaSession?
     var fetchedNodes = false
+    var changeHandler: (@Sendable (MegaNodeChangeBatch) -> Void)?
   }
 
   private let server: FakeMegaServer
@@ -39,16 +40,20 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   public func signIn(email: String, password: String) async throws -> MegaSession {
     let session = try server.signIn(email: email, password: password)
     state.withLock { state in
-      state = ClientState(session: session)
+      state.session = session
+      state.fetchedNodes = false
     }
+    rebindChangeListener()
     return session
   }
 
   public func resume(_ session: MegaSession) async throws -> MegaHandle {
     let account = try server.resume(token: session.token)
     state.withLock { state in
-      state = ClientState(session: MegaSession(token: session.token, account: account))
+      state.session = MegaSession(token: session.token, account: account)
+      state.fetchedNodes = false
     }
+    rebindChangeListener()
     return account.userHandle
   }
 
@@ -142,7 +147,17 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   public func observeNodeChanges(
     _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
   ) {
-    let email = state.withLock { $0.session?.account.email }
+    state.withLock { $0.changeHandler = handler }
+    rebindChangeListener()
+  }
+
+  /// The server registration follows the current Session, so logout stops
+  /// deliveries and a later sign-in starts them for the new Account.
+  private func rebindChangeListener() {
+    let (email, handler) = state.withLock { state in
+      (state.session?.account.email, state.changeHandler)
+    }
+    guard let handler else { return }
     server.addChangeListener(changeListenerID, email: email, handler)
   }
 
@@ -222,11 +237,17 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       return session.token
     }
     let wasValid = server.logout(token: token)
-    state.withLock { state in
+    let cleared = state.withLock { state -> Bool in
       // A concurrent sign-in may have started a newer Session; keep it.
       if state.session?.token == token {
-        state = ClientState()
+        state.session = nil
+        state.fetchedNodes = false
+        return true
       }
+      return false
+    }
+    if cleared, wasValid {
+      server.removeChangeListener(changeListenerID)
     }
     if !wasValid {
       throw MegaError.sessionExpired

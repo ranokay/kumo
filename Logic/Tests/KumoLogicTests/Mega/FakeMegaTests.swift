@@ -115,11 +115,15 @@ struct FakeMegaTests {
     let firstClient = FakeMega(server: server)
     _ = try await firstClient.signIn(
       email: first.account.email, password: MegaFixtures.fakePassword)
-    try await firstClient.fetchNodes { _ in }
+    try await firstClient.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
     let secondClient = FakeMega(server: server)
     _ = try await secondClient.signIn(
       email: second.account.email, password: MegaFixtures.fakePassword)
-    try await secondClient.fetchNodes { _ in }
+    try await secondClient.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
 
     let firstChanges = FakeChangeRecorder()
     let secondChanges = FakeChangeRecorder()
@@ -131,6 +135,27 @@ struct FakeMegaTests {
 
     #expect(firstChanges.count == 1)
     #expect(secondChanges.count == 0, "a change crossed into another Account's feed")
+
+    try await firstClient.logout()
+    let firstAgain = FakeMega(server: server)
+    _ = try await firstAgain.signIn(
+      email: first.account.email, password: MegaFixtures.fakePassword)
+    try await firstAgain.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let firstRoot = try await firstAgain.rootNode()
+    _ = try await firstAgain.createFolder(named: "after-logout", in: firstRoot.handle)
+    #expect(firstChanges.count == 1, "a logged-out client kept its feed")
+
+    _ = try await firstClient.signIn(
+      email: second.account.email, password: MegaFixtures.fakePassword)
+    try await firstClient.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let secondRoot = try await secondClient.rootNode()
+    _ = try await secondClient.createFolder(named: "after-rebind", in: secondRoot.handle)
+    #expect(firstChanges.count == 2, "the feed did not follow the new Session")
+    #expect(secondChanges.count == 1)
   }
 
   @Test func movingAFolderIntoItselfOrItsChildIsRefused() async throws {
