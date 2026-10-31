@@ -50,13 +50,20 @@ extension AccountEngine {
   /// One task per Drive: it sleeps 1 second, signals once, and repeats only if
   /// a change arrived while the signal was in flight. That keeps at most one
   /// signal per Drive and coalesces a burst (ADR-0004).
+  ///
+  /// A failed signal leaves its generation pending. After five fast attempts it
+  /// keeps trying every minute, so File Provider recovering without another
+  /// store write still reaches Finder.
   private static let maximumSignalAttempts = 5
+  private static let signalDelay = 1.0
+  private static let recoveryDelay = 60.0
 
   private func runSignals() async {
     var attempts = 0
+    var delay = Self.signalDelay
     while signalledGeneration < signalGeneration {
       do {
-        try await clock.sleep(for: 1)
+        try await clock.sleep(for: delay)
       } catch {
         break
       }
@@ -69,11 +76,12 @@ extension AccountEngine {
       if await fileProvider.signalWorkingSet(driveIdentifier: domainIdentifier) {
         signalledGeneration = generation
         attempts = 0
+        delay = Self.signalDelay
       } else {
         attempts += 1
         logger?.error("working-set signal was not delivered")
         if attempts >= Self.maximumSignalAttempts {
-          break
+          delay = Self.recoveryDelay
         }
       }
     }
