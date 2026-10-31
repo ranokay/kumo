@@ -46,9 +46,13 @@ private struct GeneralSettingsView: View {
       Section {
         Toggle("Open at login", isOn: .constant(LoginItem.isEnabled))
           .disabled(true)
-        Text("Always on. While Kumo isn't running, changes made on MEGA don't reach Finder.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        Text(
+          LoginItem.isEnabled
+            ? "Always on. While Kumo isn't running, changes made on MEGA don't reach Finder."
+            : "While Kumo isn't running, changes made on MEGA don't reach Finder."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
       }
       Section {
         Picker("Appearance:", selection: $runtime.appearance) {
