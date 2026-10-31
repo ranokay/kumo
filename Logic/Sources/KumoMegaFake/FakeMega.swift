@@ -246,7 +246,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       }
       return false
     }
-    if cleared, wasValid {
+    if cleared {
       server.removeChangeListener(changeListenerID)
     }
     if !wasValid {

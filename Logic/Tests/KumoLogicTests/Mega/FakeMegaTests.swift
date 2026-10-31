@@ -1,7 +1,8 @@
 import KumoLogic
-import KumoMegaFake
 import Synchronization
 import Testing
+
+@testable import KumoMegaFake
 
 /// Checks the fake's own invariants: the contract suite above proves the shared
 /// behaviour, and these prove the handle rules and the Rubbish Bin.
@@ -156,6 +157,36 @@ struct FakeMegaTests {
     _ = try await secondClient.createFolder(named: "after-rebind", in: secondRoot.handle)
     #expect(firstChanges.count == 2, "the feed did not follow the new Session")
     #expect(secondChanges.count == 1)
+  }
+
+  @Test func aRevokedSessionLosesItsChangeListener() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let server = makeServer(fixture)
+    let client = FakeMega(server: server)
+    let session = try await client.signIn(
+      email: fixture.account.email, password: MegaFixtures.fakePassword)
+    try await client.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let recorder = FakeChangeRecorder()
+    client.observeNodeChanges { recorder.record($0) }
+
+    let writer = FakeMega(server: server)
+    _ = try await writer.signIn(
+      email: fixture.account.email, password: MegaFixtures.fakePassword)
+    try await writer.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let root = try await writer.rootNode()
+    _ = try await writer.createFolder(named: "before-revoke", in: root.handle)
+    #expect(recorder.count == 1)
+
+    _ = server.logout(token: session.token)
+    await #expect(throws: MegaError.sessionExpired) {
+      try await client.logout()
+    }
+    _ = try await writer.createFolder(named: "after-revoke", in: root.handle)
+    #expect(recorder.count == 1, "a revoked Session kept its feed")
   }
 
   @Test func movingAFolderIntoItselfOrItsChildIsRefused() async throws {
