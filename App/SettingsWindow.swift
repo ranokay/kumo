@@ -44,7 +44,7 @@ private struct GeneralSettingsView: View {
   var body: some View {
     Form {
       Section {
-        Toggle("Open at login", isOn: .constant(true))
+        Toggle("Open at login", isOn: .constant(LoginItem.isEnabled))
           .disabled(true)
         Text("Always on. While Kumo isn't running, changes made on MEGA don't reach Finder.")
           .font(.caption)
