@@ -50,7 +50,10 @@ extension AccountEngine {
   /// One task per Drive: it sleeps 1 second, signals once, and repeats only if
   /// a change arrived while the signal was in flight. That keeps at most one
   /// signal per Drive and coalesces a burst (ADR-0004).
+  private static let maximumSignalAttempts = 5
+
   private func runSignals() async {
+    var attempts = 0
     while signalledGeneration < signalGeneration {
       do {
         try await clock.sleep(for: 1)
@@ -63,8 +66,16 @@ extension AccountEngine {
         }
       }
       let generation = signalGeneration
-      await fileProvider.signalWorkingSet(driveIdentifier: domainIdentifier)
-      signalledGeneration = generation
+      if await fileProvider.signalWorkingSet(driveIdentifier: domainIdentifier) {
+        signalledGeneration = generation
+        attempts = 0
+      } else {
+        attempts += 1
+        logger?.error("working-set signal was not delivered")
+        if attempts >= Self.maximumSignalAttempts {
+          break
+        }
+      }
     }
     signalTask = nil
     await pending.end()

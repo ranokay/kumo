@@ -139,11 +139,12 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
 
   /// Asks fileproviderd to enumerate the Drive's working set, which is how a
   /// store change reaches Finder (ADR-0004).
-  func signalWorkingSet(driveIdentifier: String) async {
-    guard let manager = await manager(for: driveIdentifier) else { return }
+  func signalWorkingSet(driveIdentifier: String) async -> Bool {
+    guard let manager = await manager(for: driveIdentifier) else { return false }
     let box = ManagerBox(manager)
     let logger = self.logger
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+    return await withCheckedContinuation {
+      (continuation: CheckedContinuation<Bool, Never>) in
       box.manager.signalEnumerator(for: .workingSet) { error in
         if let error {
           logger.error(
@@ -154,7 +155,7 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
         } else {
           logger.info("signalled the working set", .identifier(driveIdentifier))
         }
-        continuation.resume()
+        continuation.resume(returning: error == nil)
       }
     }
   }

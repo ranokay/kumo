@@ -129,8 +129,9 @@ public protocol FileProviderManaging: Sendable {
   /// Turns a downloaded item back into a Placeholder (Finder's Remove Download).
   func evictItem(driveIdentifier: String, itemIdentifier: String) async throws
   /// Asks fileproviderd to enumerate the Drive's working set again, which is
-  /// how a change written to the store reaches Finder (ADR-0004).
-  func signalWorkingSet(driveIdentifier: String) async
+  /// how a change written to the store reaches Finder (ADR-0004). Returns
+  /// false when the signal was not delivered.
+  func signalWorkingSet(driveIdentifier: String) async -> Bool
 }
 
 /// The errors `signalErrorResolved` can clear, as the app names them on a

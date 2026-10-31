@@ -68,6 +68,35 @@ struct AccountChangeSignalTests {
     #expect(harness.manager.maxSignalsInFlight == 1, "two signals overlapped")
   }
 
+  @Test("FEED-9: a failed working-set signal retries and keeps the generation")
+  func failedSignalRetries() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    _ = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    harness.manager.failSignals = true
+
+    _ = try await secondWriter(harness, name: "retry.txt")
+    try await waitForSleeper(harness.clock)
+    harness.clock.advance(by: 1)
+    #expect(await harness.manager.waitForWorkingSetSignals(1))
+
+    try await waitForSleeper(harness.clock)
+    harness.clock.advance(by: 1)
+    #expect(await harness.manager.waitForWorkingSetSignals(2))
+
+    harness.manager.failSignals = false
+    try await waitForSleeper(harness.clock)
+    harness.clock.advance(by: 1)
+    #expect(await harness.manager.waitForWorkingSetSignals(3))
+
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(
+      harness.manager.workingSetSignals.count == 3, "a failed signal was treated as delivered")
+  }
+
   @Test("FEED-9: waitUntilStable waits for a due working-set signal")
   func stabilityWaitsForSignal() async throws {
     let harness = try makeHarness()

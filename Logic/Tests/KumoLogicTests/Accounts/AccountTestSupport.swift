@@ -31,6 +31,7 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     var workingSetSignals: [String] = []
     var signalsInFlight = 0
     var maxSignalsInFlight = 0
+    var failSignals = false
     /// "signal" and "stabilize" in the order the engine reached them.
     var events: [String] = []
   }
@@ -69,6 +70,11 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     state.withLock { $0.maxSignalsInFlight }
   }
 
+  var failSignals: Bool {
+    get { state.withLock { $0.failSignals } }
+    set { state.withLock { $0.failSignals = newValue } }
+  }
+
   var events: [String] {
     state.withLock { $0.events }
   }
@@ -83,7 +89,7 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     signalGate.open()
   }
 
-  func signalWorkingSet(driveIdentifier: String) async {
+  func signalWorkingSet(driveIdentifier: String) async -> Bool {
     state.withLock { state in
       state.workingSetSignals.append(driveIdentifier)
       state.events.append("signal")
@@ -91,7 +97,10 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
       state.maxSignalsInFlight = max(state.maxSignalsInFlight, state.signalsInFlight)
     }
     await signalGate.waitIfClosed()
-    state.withLock { $0.signalsInFlight -= 1 }
+    return state.withLock { state in
+      state.signalsInFlight -= 1
+      return !state.failSignals
+    }
   }
 
   /// Waits, on wall time, until `count` working-set signals have started.
