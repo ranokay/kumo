@@ -5,7 +5,7 @@ import KumoLogic
 /// change batch shape MEGA uses.
 extension FakeMegaServer {
   func createFolder(named name: String, in parent: MegaHandle, token: String) throws -> MegaNode {
-    let node = try state.withLock { state in
+    let (node, email) = try state.withLock { state -> (MegaNode, String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
@@ -27,9 +27,9 @@ extension FakeMegaServer {
         account: &account
       )
       state.accounts[email] = account
-      return node
+      return (node, email)
     }
-    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]))
+    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]), from: email)
     return node
   }
 
@@ -40,7 +40,7 @@ extension FakeMegaServer {
     token: String
   ) throws -> MegaNode {
     let contents = try Data(contentsOf: url)
-    let node = try state.withLock { state in
+    let (node, email) = try state.withLock { state -> (MegaNode, String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
@@ -62,14 +62,14 @@ extension FakeMegaServer {
         account: &account
       )
       state.accounts[email] = account
-      return node
+      return (node, email)
     }
-    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]))
+    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]), from: email)
     return node
   }
 
   func rename(_ handle: MegaHandle, to name: String, token: String) throws -> MegaNode {
-    let node = try state.withLock { state in
+    let (node, email) = try state.withLock { state -> (MegaNode, String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
@@ -84,14 +84,14 @@ extension FakeMegaServer {
       let renamed = Self.copy(existing, name: name, parent: existing.parent)
       account.nodes[handle] = renamed
       state.accounts[email] = account
-      return renamed
+      return (renamed, email)
     }
-    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]))
+    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]), from: email)
     return node
   }
 
   func move(_ handle: MegaHandle, to parent: MegaHandle, token: String) throws -> MegaNode {
-    let node = try state.withLock { state in
+    let (node, email) = try state.withLock { state -> (MegaNode, String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
@@ -101,6 +101,15 @@ extension FakeMegaServer {
       guard let parentNode = account.nodes[parent], parentNode.kind == .folder else {
         throw MegaError.nodeNotFound(parent)
       }
+      if existing.kind == .folder {
+        var ancestor: MegaHandle? = parent
+        while let current = ancestor {
+          if current == handle {
+            throw MegaError.nodeNotFound(parent)
+          }
+          ancestor = account.nodes[current]?.parent
+        }
+      }
       if account.nodes.values.contains(where: {
         $0.handle != handle && $0.parent == parent && $0.name == existing.name
       }) {
@@ -109,14 +118,14 @@ extension FakeMegaServer {
       let moved = Self.copy(existing, name: existing.name, parent: parent)
       account.nodes[handle] = moved
       state.accounts[email] = account
-      return moved
+      return (moved, email)
     }
-    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]))
+    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]), from: email)
     return node
   }
 
   func remove(_ handle: MegaHandle, token: String) throws {
-    let removed = try state.withLock { state -> [MegaNode] in
+    let (removed, email) = try state.withLock { state -> ([MegaNode], String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
@@ -140,12 +149,13 @@ extension FakeMegaServer {
         account.contents.removeValue(forKey: nodeHandle)
       }
       state.accounts[email] = account
-      return removed
+      return (removed, email)
     }
     emit(
       MegaNodeChangeBatch(
         changes: removed.map { MegaNodeChange(node: $0, isRemoved: true) }
-      )
+      ),
+      from: email
     )
   }
 

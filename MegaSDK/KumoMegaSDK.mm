@@ -339,15 +339,15 @@ class KumoNodeChangeListener : public mega::MegaListener {
     if (!handler) {
       return;
     }
-    NSMutableArray<KumoMegaNode *> *changes =
-        [NSMutableArray arrayWithCapacity:(NSUInteger)nodes->size()];
-    for (int index = 0; index < nodes->size(); index++) {
-      KumoMegaNode *node = KumoNode(nodes->get(index));
-      if (node) {
-        [changes addObject:node];
-      }
-    }
     @autoreleasepool {
+      NSMutableArray<KumoMegaNode *> *changes =
+          [NSMutableArray arrayWithCapacity:(NSUInteger)nodes->size()];
+      for (int index = 0; index < nodes->size(); index++) {
+        KumoMegaNode *node = KumoNode(nodes->get(index));
+        if (node) {
+          [changes addObject:node];
+        }
+      }
       handler(changes);
     }
   }

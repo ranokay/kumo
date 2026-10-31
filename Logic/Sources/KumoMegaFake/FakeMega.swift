@@ -142,7 +142,8 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   public func observeNodeChanges(
     _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
   ) {
-    server.addChangeListener(changeListenerID, handler)
+    let email = state.withLock { $0.session?.account.email }
+    server.addChangeListener(changeListenerID, email: email, handler)
   }
 
   public func download(

@@ -10,6 +10,8 @@ final class StoreChangeApplier: @unchecked Sendable {
   private struct State {
     var holding: Bool
     var held: [MegaNodeChangeBatch] = []
+    /// Batches waiting for a store write. A failed batch stays at the head.
+    var queue: [MegaNodeChangeBatch] = []
     var writer: ItemStoreWriter?
   }
 
@@ -40,7 +42,8 @@ final class StoreChangeApplier: @unchecked Sendable {
       if state.holding {
         state.held.append(batch)
       } else {
-        apply(batch, state: &state)
+        state.queue.append(batch)
+        flush(&state)
       }
     }
   }
@@ -50,25 +53,31 @@ final class StoreChangeApplier: @unchecked Sendable {
   func goLive() {
     state.withLock { state in
       guard state.holding else { return }
-      for batch in state.held {
-        apply(batch, state: &state)
-      }
-      state.held.removeAll()
       state.holding = false
+      state.queue.append(contentsOf: state.held)
+      state.held.removeAll()
+      flush(&state)
     }
   }
 
-  private func apply(_ batch: MegaNodeChangeBatch, state: inout State) {
-    do {
-      if state.writer == nil {
-        state.writer = try ItemStoreWriter(url: storeURL)
+  /// Applies the queue in order. A failed batch stays at the head and blocks
+  /// newer batches, so a transient write failure can neither drop a change nor
+  /// reorder the journal; the next batch retries the head first.
+  private func flush(_ state: inout State) {
+    while let batch = state.queue.first {
+      do {
+        if state.writer == nil {
+          state.writer = try ItemStoreWriter(url: storeURL)
+        }
+        guard let writer = state.writer else { return }
+        if try writer.applyChanges(batch.changes, now: clock.now) != nil {
+          onWrite()
+        }
+        state.queue.removeFirst()
+      } catch {
+        logger?.error("failed to apply a MEGA change batch", .error(error))
+        return
       }
-      guard let writer = state.writer else { return }
-      if try writer.applyChanges(batch.changes, now: clock.now) != nil {
-        onWrite()
-      }
-    } catch {
-      logger?.error("failed to apply a MEGA change batch", .error(error))
     }
   }
 }

@@ -224,6 +224,11 @@ extension ItemStoreReader {
     let pageSize = max(limit, 1)
     let handle = try open()
     defer { sqlite3_close(handle) }
+    // The floor check and the journal rows must come from one snapshot: a
+    // writer can prune a tombstone between two implicit transactions and leave
+    // this page without the deletion it should have reported.
+    try ItemStoreDatabase.execute(handle, "BEGIN DEFERRED")
+    defer { try? ItemStoreDatabase.execute(handle, "COMMIT") }
 
     guard
       let epochText = try ItemStoreDatabase.metadata(handle, key: "epoch"),

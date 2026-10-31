@@ -34,7 +34,7 @@ public final class FakeMegaServer: Sendable {
     var sessions: [String: String]
     var retries: [String: Int] = [:]
     var completionStreams: [UUID: AsyncStream<MegaDownloadCompletion>.Continuation] = [:]
-    var changeListeners: [UUID: @Sendable (MegaNodeChangeBatch) -> Void] = [:]
+    var changeListeners: [UUID: ChangeListener] = [:]
     /// Batches a test delivers while the next `fetchNodes` runs, the moment the
     /// SDK replays action packets before it reports the fetch complete.
     var fetchBatches: [MegaNodeChangeBatch] = []
@@ -113,24 +113,46 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  /// Registers a client's `onNodesUpdate` handler.
+  struct ChangeListener {
+    let email: String?
+    let handler: @Sendable (MegaNodeChangeBatch) -> Void
+  }
+
+  /// Registers a client's `onNodesUpdate` handler for the Account it signed
+  /// in to. A client that has not signed in receives no changes.
   func addChangeListener(
     _ id: UUID,
+    email: String?,
     _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
   ) {
-    state.withLock { $0.changeListeners[id] = handler }
+    state.withLock {
+      $0.changeListeners[id] = ChangeListener(email: email, handler: handler)
+    }
   }
 
   func removeChangeListener(_ id: UUID) {
     state.withLock { _ = $0.changeListeners.removeValue(forKey: id) }
   }
 
-  /// Delivers `batch` to every live client as MEGA's change feed would.
-  func emit(_ batch: MegaNodeChangeBatch) {
+  /// Delivers `batch` to the live clients signed in to `email`, as MEGA's
+  /// change feed does. A mutation in one Account never reaches another's tree.
+  func emit(_ batch: MegaNodeChangeBatch, from email: String) {
+    guard !batch.changes.isEmpty else { return }
+    let listeners = state.withLock {
+      $0.changeListeners.values.filter { $0.email == email }
+    }
+    for listener in listeners {
+      listener.handler(batch)
+    }
+  }
+
+  /// A test-only delivery, such as the action packets a resume replays. It has
+  /// no Account of its own, so every live client sees it.
+  func emitToAll(_ batch: MegaNodeChangeBatch) {
     guard !batch.changes.isEmpty else { return }
     let listeners = state.withLock { Array($0.changeListeners.values) }
     for listener in listeners {
-      listener(batch)
+      listener.handler(batch)
     }
   }
 
@@ -149,7 +171,7 @@ public final class FakeMegaServer: Sendable {
       return batches
     }
     for batch in batches {
-      emit(batch)
+      emitToAll(batch)
     }
   }
 

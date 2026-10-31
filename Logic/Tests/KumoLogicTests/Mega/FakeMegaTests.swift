@@ -1,5 +1,6 @@
 import KumoLogic
 import KumoMegaFake
+import Synchronization
 import Testing
 
 /// Checks the fake's own invariants: the contract suite above proves the shared
@@ -102,6 +103,52 @@ struct FakeMegaTests {
     }
   }
 
+  @Test func changesStayInsideTheirAccount() async throws {
+    let first = MegaFixtures.firstAccount
+    let second = MegaFixtures.secondAccount
+    let server = FakeMegaServer(
+      accounts: [
+        FakeMegaAccount(fixture: first, password: MegaFixtures.fakePassword),
+        FakeMegaAccount(fixture: second, password: MegaFixtures.fakePassword),
+      ]
+    )
+    let firstClient = FakeMega(server: server)
+    _ = try await firstClient.signIn(
+      email: first.account.email, password: MegaFixtures.fakePassword)
+    try await firstClient.fetchNodes { _ in }
+    let secondClient = FakeMega(server: server)
+    _ = try await secondClient.signIn(
+      email: second.account.email, password: MegaFixtures.fakePassword)
+    try await secondClient.fetchNodes { _ in }
+
+    let firstChanges = FakeChangeRecorder()
+    let secondChanges = FakeChangeRecorder()
+    firstClient.observeNodeChanges { firstChanges.record($0) }
+    secondClient.observeNodeChanges { secondChanges.record($0) }
+
+    let root = try await firstClient.rootNode()
+    _ = try await firstClient.createFolder(named: "only-first", in: root.handle)
+
+    #expect(firstChanges.count == 1)
+    #expect(secondChanges.count == 0, "a change crossed into another Account's feed")
+  }
+
+  @Test func movingAFolderIntoItselfOrItsChildIsRefused() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let (mega, _) = try await signedIn(fixture)
+    let root = try await mega.rootNode()
+    let parent = try await mega.createFolder(named: "parent", in: root.handle)
+    let child = try await mega.createFolder(named: "child", in: parent.handle)
+
+    await #expect(throws: MegaError.nodeNotFound(child.handle)) {
+      _ = try await mega.move(parent.handle, to: child.handle)
+    }
+    await #expect(throws: MegaError.nodeNotFound(parent.handle)) {
+      _ = try await mega.move(parent.handle, to: parent.handle)
+    }
+    #expect(try await mega.children(of: parent.handle).contains { $0.handle == child.handle })
+  }
+
   private func signedIn(_ fixture: MegaFixture) async throws -> (FakeMega, FakeMegaServer) {
     let server = makeServer(fixture)
     let mega = FakeMega(server: server)
@@ -117,5 +164,17 @@ struct FakeMegaTests {
     FakeMegaServer(
       accounts: [FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)]
     )
+  }
+}
+
+private final class FakeChangeRecorder: @unchecked Sendable {
+  private let state = Mutex<[MegaNodeChangeBatch]>([])
+
+  func record(_ batch: MegaNodeChangeBatch) {
+    state.withLock { $0.append(batch) }
+  }
+
+  var count: Int {
+    state.withLock { $0.count }
   }
 }
