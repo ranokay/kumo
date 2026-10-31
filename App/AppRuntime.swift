@@ -166,12 +166,18 @@ final class AppRuntime: ObservableObject {
         )
         return
       }
-      logger.info("app opened the Drive folder", .path(url.path))
-      // A sandboxed app cannot hand a File Provider path to its default
-      // handler: the path carries a com.apple.macl entry the main app is not
-      // in, and macOS shows a permission alert. Ask Finder to root a window at
-      // the folder by path instead, which needs no file access.
-      NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path)
+      // The user-visible URL is security scoped. Opening it without claiming
+      // the scope makes macOS show a permission alert, because the folder's
+      // com.apple.macl entry names the extension, not the app. Claiming it
+      // lets Finder open the folder.
+      let access = url.startAccessingSecurityScopedResource()
+      defer {
+        if access {
+          url.stopAccessingSecurityScopedResource()
+        }
+      }
+      let opened = NSWorkspace.shared.open(url)
+      logger.info("app opened the Drive folder", .path(url.path), .flag(opened))
     }
   }
 
