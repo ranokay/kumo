@@ -5,13 +5,15 @@ import Testing
 
 @Suite("Debug protocol")
 struct DebugProtocolTests {
-  @Test func everyRequestAndAnswerRoundTrips() throws {
+  @Test func everyRequestRoundTrips() throws {
     let id = UUID()
     let requests: [DebugRequest] = [
       .signIn(id: id, email: "kumo@example.com", password: "not-logged"),
       .driveStates(id: id),
       .waitUntilStable(id: id, account: "kumo@example.com", timeout: 60),
       .readRow(id: id, account: "kumo@example.com", path: "Photos/a.jpg"),
+      .holdWorkingSetSignal(id: id, account: "kumo@example.com"),
+      .releaseWorkingSetSignal(id: id, account: "kumo@example.com"),
     ]
     for request in requests {
       let envelope = DebugRequestEnvelope(token: "test-token", request: request)
@@ -20,6 +22,10 @@ struct DebugProtocolTests {
       #expect(buffer.isEmpty)
     }
 
+  }
+
+  @Test func everyAnswerRoundTrips() throws {
+    let id = UUID()
     let answers: [DebugAnswer] = [
       .signedIn(id: id, email: "kumo@example.com", path: .resumed),
       .driveStates(
@@ -45,9 +51,12 @@ struct DebugProtocolTests {
           size: 76,
           creationDate: Date(timeIntervalSince1970: 1_792_118_608),
           modificationDate: Date(timeIntervalSince1970: 1_792_118_555),
-          fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"
+          fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq",
+          sequence: 7
         )
       ),
+      .signalHeld(id: id),
+      .signalReleased(id: id),
       .failure(id: id, reason: "no row"),
     ]
     for answer in answers {

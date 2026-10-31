@@ -64,12 +64,21 @@ public actor AccountEngine {
   private let downloadStagingDirectory: URL
   private let registry: AccountRegistry
   private let sessions: any SessionStore
-  private let fileProvider: any FileProviderManaging
+  let fileProvider: any FileProviderManaging
   private let downloads: AccountDownloads
-  private let pending = PendingWork()
+  let pending = PendingWork()
+  let clock: any KumoClock
+  let logger: KumoLogger?
   private var mega: (any MegaProtocol)?
   private var record: AccountRecord?
   private var downloadObserver: Task<Void, Never>?
+  var changeApplier: StoreChangeApplier?
+  var signalGeneration = 0
+  var signalledGeneration = 0
+  var signalStarting = false
+  var signalTask: Task<Void, Never>?
+  var signalHeld = false
+  var signalWaiters: [CheckedContinuation<Void, Never>] = []
 
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
@@ -81,7 +90,8 @@ public actor AccountEngine {
     registry: AccountRegistry,
     sessions: any SessionStore,
     fileProvider: any FileProviderManaging,
-    clock: any KumoClock = SystemKumoClock()
+    clock: any KumoClock = SystemKumoClock(),
+    logger: KumoLogger? = nil
   ) {
     self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
     self.megaFactory = megaFactory
@@ -90,6 +100,8 @@ public actor AccountEngine {
     self.registry = registry
     self.sessions = sessions
     self.fileProvider = fileProvider
+    self.clock = clock
+    self.logger = logger
     let domainIdentifier = self.domainIdentifier
     let storeURL = storeDirectory.appendingPathComponent("\(domainIdentifier).sqlite")
     self.downloads = AccountDownloads(
@@ -143,6 +155,7 @@ public actor AccountEngine {
       if try registry.load().contains(where: { $0.userHandle == signedIn.account.userHandle }) {
         throw Failure.accountAlreadyAdded(signedIn.account.email)
       }
+      observeChanges(mega, holding: true)
       try await mega.fetchNodes(progress: progress)
       let account = try await mega.account()
       let root = try await mega.rootNode()
@@ -150,6 +163,9 @@ public actor AccountEngine {
 
       let writer = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
       try writer.writeFullDrive(root: root.handle, items: nodes)
+      // Action packets replayed during the fetch were held because the store
+      // did not exist yet; apply them now that it does.
+      changeApplier?.goLive()
 
       let record = AccountRecord(
         userHandle: account.userHandle,
@@ -168,25 +184,44 @@ public actor AccountEngine {
       await pending.end()
       return record
     } catch {
-      await pending.end()
-      if session != nil {
-        try? await mega.logout()
-      }
-      if savedSession, let session {
-        try? sessions.delete(for: session.account.userHandle)
-      }
-      try? registry.remove(domainIdentifier: domainIdentifier)
-      discardStore(for: domainIdentifier)
-      megaFactory.discardMega(for: domainIdentifier)
-      self.mega = nil
-      self.record = nil
+      await rollbackSignIn(session: session, savedSession: savedSession, mega: mega)
       throw error
     }
   }
 
-  /// Resumes an Account without its password. It fetches the nodes so the SDK
-  /// is usable, but writes no rows: merging MEGA's differences into the store
-  /// belongs to the change tickets (ADR-0003).
+  /// A store written before the change journal lacks its tombstones table and
+  /// sequence column. The extension only reads, so the app migrates it here,
+  /// before fileproviderd can ask the extension to enumerate changes.
+  private func migrateStore(at url: URL) throws {
+    guard FileManager.default.fileExists(atPath: url.path) else {
+      throw ItemStoreError.notInitialized(url.path)
+    }
+    _ = try ItemStoreWriter(url: url)
+  }
+
+  private func rollbackSignIn(
+    session: MegaSession?,
+    savedSession: Bool,
+    mega: any MegaProtocol
+  ) async {
+    await pending.end()
+    if session != nil {
+      try? await mega.logout()
+    }
+    if savedSession, let session {
+      try? sessions.delete(for: session.account.userHandle)
+    }
+    try? registry.remove(domainIdentifier: domainIdentifier)
+    discardStore(for: domainIdentifier)
+    megaFactory.discardMega(for: domainIdentifier)
+    self.mega = nil
+    self.record = nil
+    changeApplier = nil
+  }
+
+  /// Resumes an Account without its password. It migrates an older store,
+  /// fetches the nodes and registers the change feed before the fetch, so the
+  /// action packets MEGA replayed while Kumo was quit reach the store (ADR-0004).
   public func resume(
     _ record: AccountRecord,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in
@@ -200,6 +235,8 @@ public actor AccountEngine {
     guard let token = try sessions.token(for: record.userHandle) else {
       throw Failure.sessionMissing(record.userHandle)
     }
+    let storeFileURL = storeURL(for: record.domainIdentifier)
+    try migrateStore(at: storeFileURL)
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     let session = MegaSession(
@@ -209,10 +246,11 @@ public actor AccountEngine {
     await pending.begin()
     do {
       let handle = try await mega.resume(session)
+      observeChanges(mega, holding: false)
       try await mega.fetchNodes(progress: progress)
 
       let root = try await mega.rootNode()
-      let reader = ItemStoreReader(url: storeURL(for: record.domainIdentifier))
+      let reader = ItemStoreReader(url: storeFileURL)
       guard let storedRoot = try reader.rootHandle() else {
         throw ItemStoreError.notInitialized(reader.url.path)
       }
@@ -242,42 +280,6 @@ public actor AccountEngine {
       await pending.end()
       throw error
     }
-  }
-
-  /// Waits for fileproviderd to catch up with the Drive and then for Kumo's own
-  /// work. A turned-off Drive never answers `waitForStabilization` (ADR-0015),
-  /// so it fails before the call.
-  public func waitUntilStable(timeout: TimeInterval) async throws -> StabilityReport {
-    let start = Date()
-    let deadline = start.addingTimeInterval(max(timeout, 0))
-
-    let states = try await fileProvider.domainStates()
-    if let off = states.first(where: {
-      $0.identifier == domainIdentifier && !$0.userEnabled
-    }) {
-      throw StabilityError.driveTurnedOff(
-        displayName: off.displayName,
-        finderPath: off.finderPath
-      )
-    }
-
-    let systemTimeout = deadline.timeIntervalSinceNow
-    guard systemTimeout > 0 else { throw StabilityError.timedOut }
-    do {
-      try await fileProvider.waitForStabilization(
-        identifier: domainIdentifier,
-        timeout: systemTimeout
-      )
-    } catch {
-      throw StabilityError.systemWaitFailed(String(describing: error))
-    }
-
-    do {
-      try await pending.waitUntilIdle(timeout: max(deadline.timeIntervalSinceNow, 0))
-    } catch {
-      throw StabilityError.timedOut
-    }
-    return StabilityReport(elapsed: Date().timeIntervalSince(start))
   }
 
   /// The row at a slash-separated path below the Cloud Drive root. Nothing is
@@ -366,35 +368,4 @@ extension AccountEngine {
     }
   }
 
-}
-
-extension AccountEngine {
-  private func cloudDriveNodes(
-    _ mega: any MegaProtocol,
-    root: MegaHandle
-  ) async throws -> [MegaNode] {
-    var nodes: [MegaNode] = []
-    var folders: [MegaHandle] = [root]
-    var seen: Set<MegaHandle> = [root]
-
-    while let folder = folders.popLast() {
-      for child in try await mega.children(of: folder) {
-        guard child.handle != root, seen.insert(child.handle).inserted else { continue }
-        nodes.append(child)
-        if child.kind == .folder {
-          folders.append(child.handle)
-        }
-      }
-    }
-    return nodes
-  }
-
-  private func discardStore(for domainIdentifier: String) {
-    let url = storeURL(for: domainIdentifier)
-    for suffix in ["", "-wal", "-shm"] {
-      try? FileManager.default.removeItem(
-        at: URL(fileURLWithPath: url.path + suffix)
-      )
-    }
-  }
 }

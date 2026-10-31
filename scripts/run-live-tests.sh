@@ -45,12 +45,23 @@ jq -n \
 xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
   -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
 
+# The live suite uses the test CLI as a second writer.
+: >build/logs/xcodebuild-cli.log
+xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
+  -derivedDataPath build/DerivedData/CLI build 2>&1 | tee -a build/logs/xcodebuild-cli.log
+
 install_dir="$HOME/Applications/Kumo Dev"
 mkdir -p "$install_dir"
 # Replace only the app under test; the folder's other contents stay.
 rm -rf "$install_dir/Kumo.app"
 ditto build/DerivedData/KumoDev/Build/Products/Debug/Kumo.app "$install_dir/Kumo.app"
 echo "live tests: installed $install_dir/Kumo.app"
+
+# fileproviderd keeps the previous extension process across an app reinstall.
+# Stop only Kumo Dev's app and extension, so every scenario runs this build.
+pkill -f "$install_dir/Kumo.app/Contents/MacOS/Kumo" 2>/dev/null || true
+pkill -f "$install_dir/Kumo.app/Contents/PlugIns/Kumo.appex" 2>/dev/null || true
+sleep 2
 
 start_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
 status=0

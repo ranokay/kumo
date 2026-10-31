@@ -1,6 +1,8 @@
 import KumoLogic
-import KumoMegaFake
+import Synchronization
 import Testing
+
+@testable import KumoMegaFake
 
 /// Checks the fake's own invariants: the contract suite above proves the shared
 /// behaviour, and these prove the handle rules and the Rubbish Bin.
@@ -102,6 +104,107 @@ struct FakeMegaTests {
     }
   }
 
+  @Test func changesStayInsideTheirAccount() async throws {
+    let first = MegaFixtures.firstAccount
+    let second = MegaFixtures.secondAccount
+    let server = FakeMegaServer(
+      accounts: [
+        FakeMegaAccount(fixture: first, password: MegaFixtures.fakePassword),
+        FakeMegaAccount(fixture: second, password: MegaFixtures.fakePassword),
+      ]
+    )
+    let firstClient = FakeMega(server: server)
+    _ = try await firstClient.signIn(
+      email: first.account.email, password: MegaFixtures.fakePassword)
+    try await firstClient.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let secondClient = FakeMega(server: server)
+    _ = try await secondClient.signIn(
+      email: second.account.email, password: MegaFixtures.fakePassword)
+    try await secondClient.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+
+    let firstChanges = FakeChangeRecorder()
+    let secondChanges = FakeChangeRecorder()
+    firstClient.observeNodeChanges { firstChanges.record($0) }
+    secondClient.observeNodeChanges { secondChanges.record($0) }
+
+    let root = try await firstClient.rootNode()
+    _ = try await firstClient.createFolder(named: "only-first", in: root.handle)
+
+    #expect(firstChanges.count == 1)
+    #expect(secondChanges.count == 0, "a change crossed into another Account's feed")
+
+    try await firstClient.logout()
+    let firstAgain = FakeMega(server: server)
+    _ = try await firstAgain.signIn(
+      email: first.account.email, password: MegaFixtures.fakePassword)
+    try await firstAgain.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let firstRoot = try await firstAgain.rootNode()
+    _ = try await firstAgain.createFolder(named: "after-logout", in: firstRoot.handle)
+    #expect(firstChanges.count == 1, "a logged-out client kept its feed")
+
+    _ = try await firstClient.signIn(
+      email: second.account.email, password: MegaFixtures.fakePassword)
+    try await firstClient.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let secondRoot = try await secondClient.rootNode()
+    _ = try await secondClient.createFolder(named: "after-rebind", in: secondRoot.handle)
+    #expect(firstChanges.count == 2, "the feed did not follow the new Session")
+    #expect(secondChanges.count == 1)
+  }
+
+  @Test func aRevokedSessionLosesItsChangeListener() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let server = makeServer(fixture)
+    let client = FakeMega(server: server)
+    let session = try await client.signIn(
+      email: fixture.account.email, password: MegaFixtures.fakePassword)
+    try await client.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let recorder = FakeChangeRecorder()
+    client.observeNodeChanges { recorder.record($0) }
+
+    let writer = FakeMega(server: server)
+    _ = try await writer.signIn(
+      email: fixture.account.email, password: MegaFixtures.fakePassword)
+    try await writer.fetchNodes { _ in
+      // The test does not need fetch progress.
+    }
+    let root = try await writer.rootNode()
+    _ = try await writer.createFolder(named: "before-revoke", in: root.handle)
+    #expect(recorder.count == 1)
+
+    _ = server.logout(token: session.token)
+    await #expect(throws: MegaError.sessionExpired) {
+      try await client.logout()
+    }
+    _ = try await writer.createFolder(named: "after-revoke", in: root.handle)
+    #expect(recorder.count == 1, "a revoked Session kept its feed")
+  }
+
+  @Test func movingAFolderIntoItselfOrItsChildIsRefused() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let (mega, _) = try await signedIn(fixture)
+    let root = try await mega.rootNode()
+    let parent = try await mega.createFolder(named: "parent", in: root.handle)
+    let child = try await mega.createFolder(named: "child", in: parent.handle)
+
+    await #expect(throws: MegaError.nodeNotFound(child.handle)) {
+      _ = try await mega.move(parent.handle, to: child.handle)
+    }
+    await #expect(throws: MegaError.nodeNotFound(parent.handle)) {
+      _ = try await mega.move(parent.handle, to: parent.handle)
+    }
+    #expect(try await mega.children(of: parent.handle).contains { $0.handle == child.handle })
+  }
+
   private func signedIn(_ fixture: MegaFixture) async throws -> (FakeMega, FakeMegaServer) {
     let server = makeServer(fixture)
     let mega = FakeMega(server: server)
@@ -117,5 +220,17 @@ struct FakeMegaTests {
     FakeMegaServer(
       accounts: [FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)]
     )
+  }
+}
+
+private final class FakeChangeRecorder: @unchecked Sendable {
+  private let state = Mutex<[MegaNodeChangeBatch]>([])
+
+  func record(_ batch: MegaNodeChangeBatch) {
+    state.withLock { $0.append(batch) }
+  }
+
+  var count: Int {
+    state.withLock { $0.count }
   }
 }

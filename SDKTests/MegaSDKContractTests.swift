@@ -55,6 +55,13 @@ struct MegaSDKContractTests {
   }
 
   @Test(arguments: TestAccount.all)
+  func changeFeedReportsAddsRenamesMovesAndRemovals(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.changeFeedReportsAddsRenamesMovesAndRemovals(context)
+  }
+
+  @Test(arguments: TestAccount.all)
   func downloadsBytesAndProgress(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)
     defer { directory.remove() }

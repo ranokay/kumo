@@ -75,6 +75,27 @@ public struct MegaNode: Sendable, Equatable {
   }
 }
 
+/// One node in a `onNodesUpdate` batch. A removed node still carries its
+/// handle; the SDK reports every node a deletion or move-out touched.
+public struct MegaNodeChange: Sendable, Equatable {
+  public let node: MegaNode
+  public let isRemoved: Bool
+
+  public init(node: MegaNode, isRemoved: Bool) {
+    self.node = node
+    self.isRemoved = isRemoved
+  }
+}
+
+/// One `onNodesUpdate` callback's nodes, in the order MEGA reported them.
+public struct MegaNodeChangeBatch: Sendable, Equatable {
+  public let changes: [MegaNodeChange]
+
+  public init(changes: [MegaNodeChange]) {
+    self.changes = changes
+  }
+}
+
 public struct MegaAccount: Sendable, Equatable {
   public let userHandle: MegaHandle
   public let email: String
@@ -240,8 +261,20 @@ public protocol MegaProtocol: Sendable {
   /// throws `.nodesNotFetched`; a signed-in client never reports `.notSignedIn`.
   func account() async throws -> MegaAccount
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode
+  /// Uploads a local file under `parent`. The tests and the test CLI use it as
+  /// a second writer; the app's own uploads arrive with a later ticket.
+  func uploadFile(at url: URL, named name: String, in parent: MegaHandle) async throws -> MegaNode
+  /// Renames a node in place. MEGA keeps its handle (ADR-0003).
+  func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode
+  /// Moves a node inside the Account's own trees. MEGA keeps its handle
+  /// (ADR-0003).
+  func move(_ handle: MegaHandle, to parent: MegaHandle) async throws -> MegaNode
   /// Deletes a node and its descendants for good. It never moves them to the Rubbish Bin.
   func remove(_ handle: MegaHandle) async throws
+  /// Receives each `onNodesUpdate` batch synchronously on the SDK thread. The
+  /// handler must commit everything it writes before it returns, so the app's
+  /// journal is durable before the SDK commits its sequence number (ADR-0004).
+  func observeNodeChanges(_ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void)
   /// Downloads the file to `url`, reporting the bytes it writes. The bytes land
   /// in the file the caller names, so a restart can resume from it (ADR-0013).
   func download(

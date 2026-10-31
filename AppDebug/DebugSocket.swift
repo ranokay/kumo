@@ -95,6 +95,10 @@
         return await handleReadRow(id: id, account: account, path: path)
       case .evictItem(let id, let account, let path):
         return await handleEvictItem(id: id, account: account, path: path)
+      case .holdWorkingSetSignal(let id, let account):
+        return await handleWorkingSetSignal(id: id, account: account, hold: true)
+      case .releaseWorkingSetSignal(let id, let account):
+        return await handleWorkingSetSignal(id: id, account: account, hold: false)
       }
     }
 
@@ -179,6 +183,24 @@
       }
     }
 
+    private func handleWorkingSetSignal(
+      id: UUID,
+      account: String,
+      hold: Bool
+    ) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.setWorkingSetSignalHeld(email: account, held: hold)
+        return hold ? .signalHeld(id: id) : .signalReleased(id: id)
+      } catch {
+        logger.error(
+          "debug working-set hold failed",
+          .error(error)
+        )
+        return .failure(id: id, reason: String(describing: error))
+      }
+    }
+
     private func handleEvictItem(id: UUID, account: String, path: String) async -> DebugAnswer {
       guard let service else { return serviceFailure(id: id) }
       do {
@@ -248,6 +270,20 @@
         throw AccountLookupError.missing(email)
       }
       return try await engine(for: record).readRow(at: path)
+    }
+
+    /// Holds or releases the Drive's working-set signal. A live test uses it as
+    /// a named stop point while it makes several changes.
+    func setWorkingSetSignalHeld(email: String, held: Bool) async throws {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      let engine = engine(for: record)
+      if held {
+        await engine.holdWorkingSetSignal()
+      } else {
+        await engine.releaseWorkingSetSignal()
+      }
     }
 
     /// Signs the Account in or resumes the one the registry already holds. The

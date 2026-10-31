@@ -95,7 +95,8 @@ struct ItemPresentationTests {
       size: size,
       creationDate: Date(timeIntervalSince1970: created),
       modificationDate: modified.map(Date.init(timeIntervalSince1970:)),
-      fingerprint: nil
+      fingerprint: nil,
+      sequence: 1
     )
   }
 }

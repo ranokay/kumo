@@ -118,6 +118,23 @@ enum ItemStoreDatabase {
     _ = try step(statement, in: handle)
   }
 
+  /// Adds the change-journal column to a store written before this ticket.
+  /// A fresh store gets it from `schema`; an older one keeps its rows at
+  /// sequence 1, which is below every change this ticket writes.
+  static func addSequenceColumnIfNeeded(_ handle: OpaquePointer) throws {
+    let statement = try prepare(handle, "PRAGMA table_info(items)")
+    defer { sqlite3_finalize(statement) }
+    var found = false
+    while try step(statement, in: handle) {
+      if text(statement, 1) == "sequence" {
+        found = true
+        break
+      }
+    }
+    guard !found else { return }
+    try execute(handle, "ALTER TABLE items ADD COLUMN sequence INTEGER NOT NULL DEFAULT 1")
+  }
+
   static let schema = """
     CREATE TABLE IF NOT EXISTS metadata (
       key TEXT PRIMARY KEY NOT NULL,
@@ -132,14 +149,65 @@ enum ItemStoreDatabase {
       size INTEGER,
       creation_date INTEGER NOT NULL,
       modification_date INTEGER,
-      fingerprint TEXT
+      fingerprint TEXT,
+      sequence INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS items_parent_name
       ON items (parent_identifier, name, identifier);
     CREATE INDEX IF NOT EXISTS items_name
       ON items (name, identifier);
+    CREATE INDEX IF NOT EXISTS items_handle
+      ON items (handle);
     CREATE TABLE IF NOT EXISTS used_identifiers (
       identifier TEXT PRIMARY KEY NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS tombstones (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      sequence INTEGER NOT NULL,
+      deleted_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS tombstones_sequence
+      ON tombstones (sequence, identifier);
     """
+
+  /// Indexes that depend on the change-journal column, so they run after the
+  /// migration on an older store.
+  static let sequenceIndexes = """
+    CREATE INDEX IF NOT EXISTS items_sequence
+      ON items (sequence, identifier);
+    """
+}
+
+/// The item row columns both readers and writers decode, in statement order.
+enum ItemStoreColumns {
+  static let names = """
+    identifier, handle, parent_identifier, name, kind, size,
+    creation_date, modification_date, fingerprint, sequence
+    """
+
+  static func item(from statement: OpaquePointer) throws -> StoredItem {
+    guard
+      let identifier = ItemIdentifier(hex: ItemStoreDatabase.text(statement, 0) ?? ""),
+      let handleRaw = UInt64(ItemStoreDatabase.text(statement, 1) ?? "", radix: 16),
+      let name = ItemStoreDatabase.text(statement, 3),
+      let kindText = ItemStoreDatabase.text(statement, 4)
+    else {
+      throw ItemStoreError.corruptedRow("a required column is missing")
+    }
+    return StoredItem(
+      identifier: identifier,
+      handle: MegaHandle(handleRaw),
+      parent: ItemStoreDatabase.text(statement, 2).flatMap(ItemIdentifier.init(hex:)),
+      name: name,
+      kind: kindText == "folder" ? .folder : .file,
+      size: ItemStoreDatabase.isNull(statement, 5)
+        ? nil : Int64(ItemStoreDatabase.int64(statement, 5)),
+      creationDate: Date(
+        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(statement, 6))),
+      modificationDate: ItemStoreDatabase.isNull(statement, 7)
+        ? nil : Date(timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(statement, 7))),
+      fingerprint: ItemStoreDatabase.text(statement, 8),
+      sequence: UInt64(ItemStoreDatabase.int64(statement, 9))
+    )
+  }
 }

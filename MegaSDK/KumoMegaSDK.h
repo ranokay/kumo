@@ -2,6 +2,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class KumoMegaNode;
+
+/// Receives one SDK change batch. MEGA calls it synchronously on its SDK
+/// thread, so the app can write its journal before MEGA commits the sequence
+/// number (ADR-0004).
+typedef void (^KumoMegaNodeChangeHandler)(NSArray<KumoMegaNode *> *nodes);
+
 typedef NS_ENUM(NSInteger, KumoMegaNodeKind) {
   KumoMegaNodeKindFile = 0,
   KumoMegaNodeKindFolder = 1,
@@ -40,6 +47,9 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 @property (nonatomic, copy, readonly) NSDate *creationDate;
 @property (nonatomic, copy, readonly) NSDate *modificationDate;
 @property (nonatomic, copy, readonly, nullable) NSString *fingerprint;
+/// True only for a node reported by `onNodesUpdate` as removed. It is the
+/// handle that matters then; the other fields may be empty.
+@property (nonatomic, readonly) BOOL removed;
 @end
 
 @interface KumoMegaAccount : NSObject
@@ -156,9 +166,33 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
                   completion:(void (^)(KumoMegaNode *_Nullable folder,
                                        KumoMegaFailure *_Nullable failure))completion;
 
+/// Uploads a local file under `parent`. The test CLI and the contract suite use
+/// it as a second writer; the app's own uploads arrive with a later ticket.
+- (void)uploadFileAtPath:(NSString *)path
+                    name:(NSString *)name
+                  parent:(uint64_t)parentHandle
+              completion:(void (^)(KumoMegaNode *_Nullable node,
+                                   KumoMegaFailure *_Nullable failure))completion;
+
+/// Renames a node in place, keeping its handle.
+- (void)renameNodeWithHandle:(uint64_t)handle
+                        name:(NSString *)name
+                  completion:(void (^)(KumoMegaNode *_Nullable node,
+                                       KumoMegaFailure *_Nullable failure))completion;
+
+/// Moves a node inside the Account's own trees, keeping its handle.
+- (void)moveNodeWithHandle:(uint64_t)handle
+                    parent:(uint64_t)parentHandle
+                completion:(void (^)(KumoMegaNode *_Nullable node,
+                                     KumoMegaFailure *_Nullable failure))completion;
+
 /// Deletes the node and its descendants for good, never to the Rubbish Bin.
 - (void)removeNodeWithHandle:(uint64_t)handle
                   completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
+
+/// Receives every `onNodesUpdate` batch on the SDK thread. Setting it replaces
+/// the previous handler; the first call installs the listener.
+- (void)setNodeChangeHandler:(KumoMegaNodeChangeHandler)handler;
 
 /// Downloads the file to `destination`, which is a full file path. The SDK
 /// keeps its own transfer cache, so a later request for the same file resumes

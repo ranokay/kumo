@@ -233,6 +233,9 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
       guard let account else {
         throw NSFileProviderError(.serverUnreachable)
       }
+      if containerItemIdentifier == .workingSet {
+        return try WorkingSetEnumerator.make(account: account, logger: logger)
+      }
       if let enumerator = try StoreEnumerator.make(
         account: account, container: containerItemIdentifier, logger: logger)
       {
@@ -255,16 +258,5 @@ final class EmptyEnumerator: NSObject, NSFileProviderEnumerator {
   ) {
     observer.didEnumerate([])
     observer.finishEnumerating(upTo: nil)
-  }
-
-  func enumerateChanges(
-    for observer: NSFileProviderChangeObserver,
-    from anchor: NSFileProviderSyncAnchor
-  ) {
-    observer.finishEnumeratingChanges(upTo: anchor, moreComing: false)
-  }
-
-  func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-    completionHandler(nil)
   }
 }

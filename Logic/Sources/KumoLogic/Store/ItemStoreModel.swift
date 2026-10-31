@@ -13,6 +13,9 @@ public struct StoredItem: Sendable, Equatable {
   public let creationDate: Date
   public let modificationDate: Date?
   public let fingerprint: String?
+  /// The Account-wide change sequence of the last change that touched the row
+  /// (ADR-0004).
+  public let sequence: UInt64
 
   public init(
     identifier: ItemIdentifier,
@@ -23,7 +26,8 @@ public struct StoredItem: Sendable, Equatable {
     size: Int64?,
     creationDate: Date,
     modificationDate: Date?,
-    fingerprint: String?
+    fingerprint: String?,
+    sequence: UInt64
   ) {
     self.identifier = identifier
     self.handle = handle
@@ -34,6 +38,28 @@ public struct StoredItem: Sendable, Equatable {
     self.creationDate = creationDate
     self.modificationDate = modificationDate
     self.fingerprint = fingerprint
+    self.sequence = sequence
+  }
+}
+
+/// One page of the change journal: the rows and tombstones above an anchor,
+/// and the anchor that describes the end of the page.
+public struct ItemChangePage: Sendable, Equatable {
+  public let items: [StoredItem]
+  public let deleted: [ItemIdentifier]
+  public let anchor: ItemStoreAnchor
+  public let moreComing: Bool
+
+  public init(
+    items: [StoredItem],
+    deleted: [ItemIdentifier],
+    anchor: ItemStoreAnchor,
+    moreComing: Bool
+  ) {
+    self.items = items
+    self.deleted = deleted
+    self.anchor = anchor
+    self.moreComing = moreComing
   }
 }
 
@@ -96,6 +122,9 @@ public enum ItemStoreError: Error, Equatable, CustomStringConvertible {
   case invalidTree(MegaHandle)
   case rootIsNotAnItem(MegaHandle)
   case corruptedRow(String)
+  /// The anchor is from another epoch or below the pruned tombstone floor
+  /// (ADR-0004).
+  case syncAnchorExpired
   case sqlite(code: Int32, message: String)
 
   public var description: String {
@@ -105,6 +134,7 @@ public enum ItemStoreError: Error, Equatable, CustomStringConvertible {
     case .invalidTree(let handle): return "the tree is missing parent \(handle)"
     case .rootIsNotAnItem(let handle): return "the root \(handle) was written as an item"
     case .corruptedRow(let detail): return "an item row is corrupt: \(detail)"
+    case .syncAnchorExpired: return "the sync anchor is past the change journal"
     case .sqlite(let code, let message): return "SQLite error \(code): \(message)"
     }
   }

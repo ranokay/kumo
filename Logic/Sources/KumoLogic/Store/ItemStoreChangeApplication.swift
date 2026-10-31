@@ -1,0 +1,292 @@
+import Foundation
+import SQLite3
+
+/// One batch's writes, resolved before any row changes. It reads only the rows
+/// the batch names, their parents and the descendants it tombstones, through
+/// the handle and parent indexes. MEGA's SDK thread waits for this work, so it
+/// must never scan the whole store (ADR-0004).
+final class ItemStoreChangeApplication {
+  struct RowIdentity {
+    let identifier: ItemIdentifier
+    let kind: MegaNodeKind
+  }
+
+  enum Operation {
+    case insert(node: MegaNode, parent: ItemIdentifier?, identifier: ItemIdentifier)
+    case update(
+      node: MegaNode, parent: ItemIdentifier?, identifier: ItemIdentifier)
+    case delete(identifier: ItemIdentifier)
+  }
+
+  let handle: OpaquePointer
+  let root: MegaHandle
+  let now: Date
+  /// The rows the batch names, plus the identifiers minted for its new nodes.
+  private var changed: [MegaHandle: RowIdentity] = [:]
+  /// Rows outside the batch that a parent lookup touched, cached per batch.
+  private var parents: [MegaHandle: RowIdentity?] = [:]
+  /// Folders accepted in this batch, so a child can follow a new parent.
+  private var acceptedFolders: Set<MegaHandle> = []
+  private let rowLookup: OpaquePointer
+
+  init(handle: OpaquePointer, root: MegaHandle, now: Date) throws {
+    self.handle = handle
+    self.root = root
+    self.now = now
+    self.rowLookup = try ItemStoreDatabase.prepare(
+      handle, "SELECT identifier, kind FROM items WHERE handle = ?")
+  }
+
+  deinit {
+    sqlite3_finalize(rowLookup)
+  }
+
+  func apply(_ changes: [MegaNodeChange]) throws -> UInt64? {
+    let (order, final) = Self.collapse(changes)
+    guard !order.isEmpty else {
+      _ = try ItemStoreTombstones.prune(handle, now: now)
+      return nil
+    }
+
+    changed = try loadChangedRows(order)
+    let existingHandles = Set(changed.keys)
+    acceptedFolders = [root]
+    let accepted = try acceptedLiveHandles(order, final: final)
+    try mintIdentifiers(accepted, order: order, final: final)
+    let operations = try plan(
+      order,
+      final: final,
+      accepted: accepted,
+      existingHandles: existingHandles
+    )
+    _ = try ItemStoreTombstones.prune(handle, now: now)
+    guard !operations.isEmpty else { return nil }
+
+    var sequence = try currentSequence()
+    for operation in operations {
+      sequence += 1
+      try perform(operation, sequence: sequence)
+    }
+    try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+    return sequence
+  }
+
+  /// One final intent per handle; the last report in the batch wins, and a
+  /// replayed batch collapses to the same intents.
+  static func collapse(
+    _ changes: [MegaNodeChange]
+  ) -> (order: [MegaHandle], final: [MegaHandle: MegaNodeChange]) {
+    var order: [MegaHandle] = []
+    var final: [MegaHandle: MegaNodeChange] = [:]
+    for change in changes {
+      let nodeHandle = change.node.handle
+      if final[nodeHandle] == nil {
+        order.append(nodeHandle)
+      }
+      final[nodeHandle] = change
+    }
+    return (order, final)
+  }
+
+  private func loadChangedRows(_ order: [MegaHandle]) throws -> [MegaHandle: RowIdentity] {
+    var rows: [MegaHandle: RowIdentity] = [:]
+    for nodeHandle in order where nodeHandle != root {
+      if let identity = try queryIdentity(nodeHandle) {
+        rows[nodeHandle] = identity
+      }
+    }
+    return rows
+  }
+
+  /// A live node belongs to the Drive when its parent is the Cloud Drive root
+  /// or a folder the store already knows, or a folder accepted earlier in this
+  /// same batch. A changed folder that this batch moves outside the Drive or
+  /// removes cannot parent anything, even though a row for it still exists. A
+  /// nil parent is another root (Rubbish Bin, Vault, a share's top folder),
+  /// never a top-level Drive item. A folder restored from outside brings no
+  /// subtree until the Rubbish Bin is in the store (#65).
+  private func acceptedLiveHandles(
+    _ order: [MegaHandle],
+    final: [MegaHandle: MegaNodeChange]
+  ) throws -> Set<MegaHandle> {
+    let pending = order.filter { nodeHandle in
+      guard let change = final[nodeHandle] else { return false }
+      return !change.isRemoved && nodeHandle != root
+    }
+    var accepted: Set<MegaHandle> = []
+    var progressed = true
+    while progressed {
+      progressed = false
+      for nodeHandle in pending where !accepted.contains(nodeHandle) {
+        guard let change = final[nodeHandle], let parent = change.node.parent else {
+          continue
+        }
+        guard try isKnownFolder(parent, final: final) else { continue }
+        accepted.insert(nodeHandle)
+        if change.node.kind == .folder {
+          acceptedFolders.insert(nodeHandle)
+        }
+        progressed = true
+      }
+    }
+    return accepted
+  }
+
+  private func isKnownFolder(
+    _ nodeHandle: MegaHandle,
+    final: [MegaHandle: MegaNodeChange]
+  ) throws -> Bool {
+    if nodeHandle == root || acceptedFolders.contains(nodeHandle) {
+      return true
+    }
+    if final[nodeHandle] != nil {
+      // A changed folder that is not accepted yet cannot parent a node.
+      return false
+    }
+    return try knownIdentity(nodeHandle)?.kind == .folder
+  }
+
+  private func mintIdentifiers(
+    _ accepted: Set<MegaHandle>,
+    order: [MegaHandle],
+    final: [MegaHandle: MegaNodeChange]
+  ) throws {
+    let mint = try ItemStoreDatabase.prepare(
+      handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+    defer { sqlite3_finalize(mint) }
+    for nodeHandle in order where accepted.contains(nodeHandle) {
+      guard changed[nodeHandle] == nil, let change = final[nodeHandle] else { continue }
+      let identifier = try mintIdentifier(mint)
+      changed[nodeHandle] = RowIdentity(identifier: identifier, kind: change.node.kind)
+    }
+  }
+
+  struct PlanContext {
+    let accepted: Set<MegaHandle>
+    let existingHandles: Set<MegaHandle>
+    let keep: Set<ItemIdentifier>
+  }
+
+  private func plan(
+    _ order: [MegaHandle],
+    final: [MegaHandle: MegaNodeChange],
+    accepted: Set<MegaHandle>,
+    existingHandles: Set<MegaHandle>
+  ) throws -> [Operation] {
+    let context = PlanContext(
+      accepted: accepted,
+      existingHandles: existingHandles,
+      keep: Set(accepted.compactMap { changed[$0]?.identifier })
+    )
+    var tombstoned: Set<ItemIdentifier> = []
+    var operations: [Operation] = []
+    for nodeHandle in order {
+      guard nodeHandle != root, let change = final[nodeHandle] else { continue }
+      try appendPlan(
+        for: change,
+        handle: nodeHandle,
+        context: context,
+        tombstoned: &tombstoned,
+        operations: &operations
+      )
+    }
+    return operations
+  }
+
+  private func appendPlan(
+    for change: MegaNodeChange,
+    handle nodeHandle: MegaHandle,
+    context: PlanContext,
+    tombstoned: inout Set<ItemIdentifier>,
+    operations: inout [Operation]
+  ) throws {
+    if change.isRemoved || !context.accepted.contains(nodeHandle) {
+      guard let identity = changed[nodeHandle] else { return }
+      try appendDeletions(
+        of: identity.identifier,
+        keep: context.keep,
+        tombstoned: &tombstoned,
+        operations: &operations
+      )
+      return
+    }
+
+    let parent = try parentIdentifier(change.node.parent)
+    if context.existingHandles.contains(nodeHandle),
+      let identity = changed[nodeHandle]
+    {
+      let existing = try loadItem(identity.identifier)
+      if !Self.matches(change.node, parent: parent, existing: existing) {
+        operations.append(
+          .update(node: change.node, parent: parent, identifier: identity.identifier))
+      }
+      return
+    }
+    guard let identity = changed[nodeHandle] else { return }
+    operations.append(
+      .insert(node: change.node, parent: parent, identifier: identity.identifier))
+  }
+
+  /// Tombstones a row and every descendant still in the store. A descendant
+  /// that is itself accepted live in this batch stays put.
+  private func appendDeletions(
+    of identifier: ItemIdentifier,
+    keep: Set<ItemIdentifier>,
+    tombstoned: inout Set<ItemIdentifier>,
+    operations: inout [Operation]
+  ) throws {
+    var pending = [identifier]
+    while let next = pending.popLast() {
+      guard !keep.contains(next), tombstoned.insert(next).inserted else { continue }
+      operations.append(.delete(identifier: next))
+      pending.append(contentsOf: try childIdentifiers(of: next))
+    }
+  }
+
+  private func queryIdentity(_ nodeHandle: MegaHandle) throws -> RowIdentity? {
+    ItemStoreDatabase.bind(rowLookup, 1, nodeHandle.hex)
+    defer {
+      sqlite3_reset(rowLookup)
+      sqlite3_clear_bindings(rowLookup)
+    }
+    guard try ItemStoreDatabase.step(rowLookup, in: handle) else { return nil }
+    guard
+      let identifierText = ItemStoreDatabase.text(rowLookup, 0),
+      let identifier = ItemIdentifier(hex: identifierText),
+      let kindText = ItemStoreDatabase.text(rowLookup, 1)
+    else {
+      throw ItemStoreError.corruptedRow("a row for handle \(nodeHandle.hex) is corrupt")
+    }
+    return RowIdentity(
+      identifier: identifier,
+      kind: kindText == "folder" ? .folder : .file
+    )
+  }
+
+  /// A row that is not in this batch, cached so a repeated parent lookup costs
+  /// nothing. The batch's own rows come from `changed`.
+  private func knownIdentity(_ nodeHandle: MegaHandle) throws -> RowIdentity? {
+    if let identity = changed[nodeHandle] {
+      return identity
+    }
+    if let cached = parents[nodeHandle] {
+      return cached
+    }
+    let identity = try queryIdentity(nodeHandle)
+    parents[nodeHandle] = identity
+    return identity
+  }
+
+  private func parentIdentifier(_ parent: MegaHandle?) throws -> ItemIdentifier? {
+    guard let parent else {
+      throw ItemStoreError.invalidTree(root)
+    }
+    if parent == root {
+      return nil
+    }
+    guard let identity = try knownIdentity(parent) else {
+      throw ItemStoreError.invalidTree(parent)
+    }
+    return identity.identifier
+  }
+}

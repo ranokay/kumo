@@ -124,6 +124,7 @@ func writeEvidence(_ row: DebugRow, item: EvaluatedItem, to directory: URL) thro
       "creationDate": row.creationDate.timeIntervalSince1970,
       "modificationDate": row.modificationDate?.timeIntervalSince1970 ?? -1,
       "fingerprint": row.fingerprint ?? "",
+      "sequence": row.sequence,
     ],
     "evaluate": item.fields,
   ]

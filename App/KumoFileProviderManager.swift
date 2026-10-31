@@ -137,6 +137,29 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     }
   }
 
+  /// Asks fileproviderd to enumerate the Drive's working set, which is how a
+  /// store change reaches Finder (ADR-0004).
+  func signalWorkingSet(driveIdentifier: String) async -> Bool {
+    guard let manager = await manager(for: driveIdentifier) else { return false }
+    let box = ManagerBox(manager)
+    let logger = self.logger
+    return await withCheckedContinuation {
+      (continuation: CheckedContinuation<Bool, Never>) in
+      box.manager.signalEnumerator(for: .workingSet) { error in
+        if let error {
+          logger.error(
+            "working-set signal failed",
+            .identifier(driveIdentifier),
+            .error(error)
+          )
+        } else {
+          logger.info("signalled the working set", .identifier(driveIdentifier))
+        }
+        continuation.resume(returning: error == nil)
+      }
+    }
+  }
+
   /// Turns a downloaded item back into a Placeholder (Finder's Remove Download).
   func evictItem(driveIdentifier: String, itemIdentifier: String) async throws {
     guard let manager = await manager(for: driveIdentifier) else {
