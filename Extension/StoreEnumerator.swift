@@ -2,11 +2,11 @@
 import Foundation
 import KumoLogic
 
-/// Lists an Account's working set or one folder from the item store. The
-/// extension needs nothing from the app to answer (ADR-0002).
+/// Lists one folder or one file from the item store. Folder and single-item
+/// enumerators only list; every change reaches Finder through the working set
+/// (ADR-0004).
 final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
   private enum Content {
-    case workingSet
     case folder(ItemIdentifier?)
     case empty
   }
@@ -20,18 +20,13 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
     container: NSFileProviderItemIdentifier,
     logger: KumoLogger
   ) throws -> StoreEnumerator? {
-    // Kumo does not serve the Trash yet; an empty listing is intentional there.
-    if container == .trashContainer {
-      return nil
-    }
-    if container == .workingSet || container == .rootContainer {
+    if container == .rootContainer {
       do {
         _ = try account.reader.anchor()
       } catch {
         throw NSFileProviderError(.serverUnreachable)
       }
-      let content: Content = container == .workingSet ? .workingSet : .folder(nil)
-      return StoreEnumerator(account: account, content: content, logger: logger)
+      return StoreEnumerator(account: account, content: .folder(nil), logger: logger)
     }
     guard let identifier = ItemIdentifier(hex: container.rawValue) else {
       throw NSFileProviderError(.noSuchItem)
@@ -68,8 +63,6 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
       let limit = max(observer.suggestedPageSize ?? 500, 1)
       let result: ItemPage
       switch content {
-      case .workingSet:
-        result = try reader.allItems(after: after, limit: limit)
       case .folder(let parent):
         result = try reader.page(parent: parent, after: after, limit: limit)
       case .empty:
@@ -96,28 +89,98 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
       )
     }
   }
+}
+
+/// The working set's enumerator: every item, plus the change journal above the
+/// system's anchor. It is stateless between calls; each call reads the store's
+/// current anchor and pages up to `suggestedBatchSize` changes, so a page can
+/// end at any change and the next call continues exactly there (ADR-0004).
+final class WorkingSetEnumerator: NSObject, NSFileProviderEnumerator {
+  private let reader: ItemStoreReader
+  private let logger: KumoLogger
+
+  static func make(account: AccountDomain, logger: KumoLogger) throws -> WorkingSetEnumerator {
+    do {
+      _ = try account.reader.anchor()
+    } catch {
+      throw NSFileProviderError(.serverUnreachable)
+    }
+    return WorkingSetEnumerator(reader: account.reader, logger: logger)
+  }
+
+  private init(reader: ItemStoreReader, logger: KumoLogger) {
+    self.reader = reader
+    self.logger = logger
+  }
+
+  func invalidate() {
+    // The enumerator holds no resources to release.
+  }
+
+  func enumerateItems(
+    for observer: any NSFileProviderEnumerationObserver,
+    startingAt page: NSFileProviderPage
+  ) {
+    do {
+      let after = try ExtensionPageToken.decode(page, reader: reader)
+      let limit = max(observer.suggestedPageSize ?? 500, 1)
+      let result = try reader.allItems(after: after, limit: limit)
+      observer.didEnumerate(result.items.map { FileProviderItem(ItemPresentation.present($0)) })
+      observer.finishEnumerating(
+        upTo: result.next.map { NSFileProviderPage(ExtensionPageToken.encode($0)) }
+      )
+      logger.info(
+        "extension enumerated the working set",
+        .count(result.items.count),
+        .flag(result.next != nil)
+      )
+    } catch is ExtensionPageError {
+      observer.finishEnumeratingWithError(NSFileProviderError(.pageExpired))
+    } catch {
+      observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+    }
+  }
 
   func enumerateChanges(
     for observer: any NSFileProviderChangeObserver,
     from anchor: NSFileProviderSyncAnchor
   ) {
-    // The store has no change journal yet. A full fetch writes every row before
-    // the domain exists, so an anchor from this epoch is already current; an
-    // older epoch must rescan (ADR-0004).
     do {
+      guard let requested = ItemStoreAnchor(data: anchor.rawValue) else {
+        throw ItemStoreError.syncAnchorExpired
+      }
       let current = try reader.anchor()
-      guard let requested = ItemStoreAnchor(data: anchor.rawValue),
-        requested.epoch == current.epoch
-      else {
-        observer.finishEnumeratingWithError(NSFileProviderError(.syncAnchorExpired))
-        return
+      let page = try reader.changes(
+        after: requested,
+        current: current,
+        limit: max(observer.suggestedBatchSize ?? 500, 1)
+      )
+      if !page.items.isEmpty {
+        observer.didUpdate(
+          page.items.map { FileProviderItem(ItemPresentation.present($0)) })
+      }
+      if !page.deleted.isEmpty {
+        observer.didDeleteItems(
+          withIdentifiers: page.deleted.map { NSFileProviderItemIdentifier($0.hex) })
       }
       observer.finishEnumeratingChanges(
-        upTo: NSFileProviderSyncAnchor(current.data),
-        moreComing: false
+        upTo: NSFileProviderSyncAnchor(page.anchor.data),
+        moreComing: page.moreComing
       )
+      logger.info(
+        "extension enumerated changes",
+        .count(page.items.count + page.deleted.count),
+        .flag(page.moreComing)
+      )
+    } catch ItemStoreError.syncAnchorExpired {
+      observer.finishEnumeratingWithError(NSFileProviderError(.syncAnchorExpired))
+      logger.error("extension change anchor expired")
     } catch {
       observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+      logger.error(
+        "extension change enumeration failed",
+        .error(error)
+      )
     }
   }
 

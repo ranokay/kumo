@@ -161,6 +161,82 @@ struct StoreBackedExtensionTests {
     #expect(recorder.moreComing == false)
   }
 
+  @Test("FEED-6, FEED-7: the working set pages updates and deletions")
+  func workingSetPagesUpdatesAndDeletions() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let start = try fixture.reader.anchor()
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let removedRow = try #require(try fixture.reader.item(at: ["root-0"]))
+    let renamed = copy(fixture.fileNode, name: "renamed.csv")
+    let added = makeNode(
+      0xD900, parent: fixture.folderNode.handle, name: "added.txt", kind: .file, size: 3)
+    try fixture.writer.applyChanges(
+      [
+        MegaNodeChange(node: renamed, isRemoved: false),
+        MegaNodeChange(node: added, isRemoved: false),
+        MegaNodeChange(node: fixture.extraNodes[0], isRemoved: true),
+      ],
+      now: now
+    )
+    let current = try fixture.reader.anchor()
+
+    let enumerator = try fixture.enumerator(for: .workingSet)
+    var anchor = NSFileProviderSyncAnchor(start.data)
+    var names: [String] = []
+    var deleted: [String] = []
+    var pages = 0
+    var moreComing = true
+    while moreComing {
+      let recorder = ChangeRecorder(batchSize: 1)
+      enumerator.enumerateChanges?(for: recorder, from: anchor)
+      #expect(recorder.error == nil)
+      names.append(contentsOf: recorder.updatedItems.map(\.filename))
+      deleted.append(contentsOf: recorder.deleted.map(\.rawValue))
+      #expect(recorder.updatedItems.count + recorder.deleted.count <= 1)
+      anchor = try #require(recorder.anchor)
+      moreComing = recorder.moreComing
+      pages += 1
+    }
+
+    #expect(names.sorted() == ["added.txt", "renamed.csv"])
+    #expect(deleted == [removedRow.identifier.hex])
+    #expect(anchor.rawValue == current.data)
+    #expect(pages == 3, "the journal did not page one change at a time")
+  }
+
+  @Test("FEED-7: a tombstone pruned after 30 days expires the anchor")
+  func prunedTombstoneExpiresTheAnchor() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let start = try fixture.reader.anchor()
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    try fixture.writer.applyChanges(
+      [MegaNodeChange(node: fixture.extraNodes[1], isRemoved: true)],
+      now: now
+    )
+    _ = try fixture.writer.pruneTombstones(
+      now: now.addingTimeInterval(30 * 24 * 60 * 60 + 1))
+
+    let enumerator = try fixture.enumerator(for: .workingSet)
+    let recorder = ChangeRecorder()
+    enumerator.enumerateChanges?(
+      for: recorder,
+      from: NSFileProviderSyncAnchor(start.data)
+    )
+
+    let error = try #require(recorder.error as? NSFileProviderError)
+    #expect(error.code == .syncAnchorExpired)
+  }
+
+  @Test func folderEnumeratorsOnlyList() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+
+    let enumerator = try fixture.enumerator(for: .rootContainer)
+    #expect(enumerator is StoreEnumerator)
+  }
+
   @Test func changesFromAnotherEpochExpire() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -177,6 +253,19 @@ struct StoreBackedExtensionTests {
 
     let error = try #require(recorder.error as? NSFileProviderError)
     #expect(error.code == .syncAnchorExpired)
+  }
+
+  private func copy(_ node: MegaNode, name: String) -> MegaNode {
+    MegaNode(
+      handle: node.handle,
+      parent: node.parent,
+      name: name,
+      kind: node.kind,
+      size: node.size,
+      creationDate: node.creationDate,
+      modificationDate: node.modificationDate,
+      fingerprint: node.fingerprint
+    )
   }
 
   @Test func aMissingItemIsRefused() async throws {

@@ -2,7 +2,8 @@ import Foundation
 import SQLite3
 
 /// The app's write side of an Account's item store. It creates the database,
-/// mints the store's epoch and writes the first full fetch. Every write opens
+/// mints the store's epoch and writes the first full fetch, then applies each
+/// MEGA change batch as one journal transaction (ADR-0004). Every write opens
 /// its own connection, so no SQLite handle crosses an isolation boundary.
 public struct ItemStoreWriter: Sendable {
   public let url: URL
@@ -18,6 +19,8 @@ public struct ItemStoreWriter: Sendable {
     defer { sqlite3_close(handle) }
     try ItemStoreDatabase.execute(handle, "PRAGMA journal_mode=WAL")
     try ItemStoreDatabase.execute(handle, ItemStoreDatabase.schema)
+    try ItemStoreDatabase.addSequenceColumnIfNeeded(handle)
+    try ItemStoreDatabase.execute(handle, ItemStoreDatabase.sequenceIndexes)
     try createMetadataIfNeeded(handle)
   }
 
@@ -40,6 +43,50 @@ public struct ItemStoreWriter: Sendable {
     }
   }
 
+  /// Applies one `onNodesUpdate` batch as one transaction. Every row or
+  /// tombstone it writes takes the next Account-wide sequence number, so a page
+  /// can end anywhere. A replayed batch writes nothing and changes no number.
+  /// Returns the highest number written, or nil when the batch changed nothing.
+  @discardableResult
+  public func applyChanges(
+    _ changes: [MegaNodeChange],
+    now: Date
+  ) throws -> UInt64? {
+    let handle = try ItemStoreDatabase.open(url, readOnly: false)
+    defer { sqlite3_close(handle) }
+    try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
+    do {
+      let applied = try ItemStoreChangeApplication(
+        handle: handle,
+        root: try rootHandle(handle),
+        now: now
+      ).apply(changes)
+      try ItemStoreDatabase.execute(handle, "COMMIT")
+      return applied
+    } catch {
+      try? ItemStoreDatabase.execute(handle, "ROLLBACK")
+      throw error
+    }
+  }
+
+  /// Removes tombstones older than 30 days. The sequence of the highest removed
+  /// tombstone becomes the store's floor: an anchor below it has missed a
+  /// deletion and expires (ADR-0004).
+  @discardableResult
+  public func pruneTombstones(now: Date) throws -> UInt64 {
+    let handle = try ItemStoreDatabase.open(url, readOnly: false)
+    defer { sqlite3_close(handle) }
+    try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
+    do {
+      let floor = try ItemStoreTombstones.prune(handle, now: now)
+      try ItemStoreDatabase.execute(handle, "COMMIT")
+      return floor
+    } catch {
+      try? ItemStoreDatabase.execute(handle, "ROLLBACK")
+      throw error
+    }
+  }
+
   private func createMetadataIfNeeded(_ handle: OpaquePointer) throws {
     if try ItemStoreDatabase.metadata(handle, key: "epoch") == nil {
       try ItemStoreDatabase.setMetadata(handle, key: "epoch", value: Minter.epoch())
@@ -47,6 +94,29 @@ public struct ItemStoreWriter: Sendable {
     if try ItemStoreDatabase.metadata(handle, key: "sequence") == nil {
       try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: "0")
     }
+    if try ItemStoreDatabase.metadata(handle, key: "tombstone_floor") == nil {
+      try ItemStoreDatabase.setMetadata(handle, key: "tombstone_floor", value: "0")
+    }
+  }
+
+  private func rootHandle(_ handle: OpaquePointer) throws -> MegaHandle {
+    guard let text = try ItemStoreDatabase.metadata(handle, key: "root_handle"),
+      let raw = UInt64(text, radix: 16)
+    else {
+      throw ItemStoreError.notInitialized(url.path)
+    }
+    return MegaHandle(raw)
+  }
+
+  /// The current journal position. A store that predates the journal has every
+  /// row at sequence 1 and starts from its existing metadata sequence.
+  private func sequence(_ handle: OpaquePointer) throws -> UInt64 {
+    guard let text = try ItemStoreDatabase.metadata(handle, key: "sequence"),
+      let value = UInt64(text)
+    else {
+      throw ItemStoreError.notInitialized(url.path)
+    }
+    return value
   }
 
   private func replaceRows(_ handle: OpaquePointer, root: MegaHandle, items: [MegaNode]) throws {
@@ -60,29 +130,28 @@ public struct ItemStoreWriter: Sendable {
       identifiers[item.handle] = try mintIdentifier(mint, handle)
     }
 
-    try insertRows(handle, root: root, items: items, identifiers: identifiers)
+    let next = try sequence(handle) + 1
+    try insertRows(
+      handle, root: root, items: items, identifiers: identifiers, sequence: next)
 
     try ItemStoreDatabase.setMetadata(handle, key: "root_handle", value: root.hex)
-    try ItemStoreDatabase.execute(
-      handle,
-      "UPDATE metadata SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) "
-        + "WHERE key = 'sequence'"
-    )
+    try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(next))
   }
 
   private func insertRows(
     _ handle: OpaquePointer,
     root: MegaHandle,
     items: [MegaNode],
-    identifiers: [MegaHandle: ItemIdentifier]
+    identifiers: [MegaHandle: ItemIdentifier],
+    sequence: UInt64
   ) throws {
     let insert = try ItemStoreDatabase.prepare(
       handle,
       """
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
-        creation_date, modification_date, fingerprint
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        creation_date, modification_date, fingerprint, sequence
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """
     )
     defer { sqlite3_finalize(insert) }
@@ -111,6 +180,7 @@ public struct ItemStoreWriter: Sendable {
       ItemStoreDatabase.bind(insert, 7, Self.seconds(item.creationDate))
       ItemStoreDatabase.bindOptional(insert, 8, item.modificationDate.map(Self.seconds))
       ItemStoreDatabase.bindOptional(insert, 9, item.fingerprint)
+      ItemStoreDatabase.bind(insert, 10, Int64(sequence))
       _ = try ItemStoreDatabase.step(insert, in: handle)
       sqlite3_reset(insert)
       sqlite3_clear_bindings(insert)
@@ -136,7 +206,9 @@ public struct ItemStoreWriter: Sendable {
     }
   }
 
-  private static func seconds(_ date: Date) -> Int64 {
+  static let tombstoneLifetime: TimeInterval = 30 * 24 * 60 * 60
+
+  static func seconds(_ date: Date) -> Int64 {
     Int64(date.timeIntervalSince1970.rounded())
   }
 }

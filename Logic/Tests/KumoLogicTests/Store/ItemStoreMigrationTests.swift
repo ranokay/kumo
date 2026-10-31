@@ -1,0 +1,92 @@
+import Foundation
+import KumoLogic
+import SQLite3
+import Testing
+
+/// A store written before the change journal lacks `items.sequence` and the
+/// tombstones table. The app's writer migrates it on resume, before the
+/// extension's read-only connections ask for changes.
+@Suite("Item store migration")
+struct ItemStoreMigrationTests {
+  @Test func anOldStoreGainsTheChangeJournal() throws {
+    let directory = try makeTemporaryDirectory("store-migration")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    let root = MegaHandle(0xA100)
+    let identifier = ItemIdentifier(rawValue: 0x1234)
+    try writeOldStore(url: url, root: root, identifier: identifier)
+
+    // The writer's initializer is the migration the app runs on resume.
+    let writer = try ItemStoreWriter(url: url)
+    let reader = ItemStoreReader(url: url)
+
+    let row = try #require(try reader.item(identifier))
+    #expect(row.sequence == 1, "the migrated row did not start below new changes")
+    #expect(try reader.anchor().sequence == 1)
+
+    let added = MegaNode(
+      handle: MegaHandle(0xD500),
+      parent: root,
+      name: "new.txt",
+      kind: .file,
+      size: 3,
+      creationDate: Date(timeIntervalSince1970: 1_800_000_000),
+      modificationDate: Date(timeIntervalSince1970: 1_800_000_000),
+      fingerprint: nil
+    )
+    let applied = try writer.applyChanges(
+      [MegaNodeChange(node: added, isRemoved: false)],
+      now: Date(timeIntervalSince1970: 1_800_000_000)
+    )
+    #expect(applied != nil)
+    #expect(try reader.item(at: ["new.txt"]) != nil)
+  }
+
+  private func writeOldStore(
+    url: URL,
+    root: MegaHandle,
+    identifier: ItemIdentifier
+  ) throws {
+    var handle: OpaquePointer?
+    #expect(sqlite3_open(url.path, &handle) == SQLITE_OK)
+    guard let handle else {
+      Issue.record("could not open \(url.path)")
+      return
+    }
+    defer { sqlite3_close(handle) }
+    let sql = """
+      CREATE TABLE metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+      CREATE TABLE items (
+        identifier TEXT PRIMARY KEY NOT NULL,
+        handle TEXT NOT NULL,
+        parent_identifier TEXT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        size INTEGER,
+        creation_date INTEGER NOT NULL,
+        modification_date INTEGER,
+        fingerprint TEXT
+      );
+      CREATE TABLE used_identifiers (identifier TEXT PRIMARY KEY NOT NULL);
+      INSERT INTO metadata (key, value) VALUES
+        ('epoch', '0000000000000001'),
+        ('sequence', '1'),
+        ('root_handle', '\(root.hex)');
+      INSERT INTO used_identifiers (identifier) VALUES ('\(identifier.hex)');
+      INSERT INTO items (
+        identifier, handle, parent_identifier, name, kind, size,
+        creation_date, modification_date, fingerprint
+      ) VALUES (
+        '\(identifier.hex)', '\(MegaHandle(0xB100).hex)', NULL,
+        'old.txt', 'file', 3, 1800000000, 1800000000, NULL
+      );
+      """
+    var message: UnsafeMutablePointer<CChar>?
+    let result = sqlite3_exec(handle, sql, nil, nil, &message)
+    if result != SQLITE_OK {
+      let text = message.map { String(cString: $0) } ?? "unknown"
+      sqlite3_free(message)
+      Issue.record("old store failed: \(text)")
+    }
+  }
+}

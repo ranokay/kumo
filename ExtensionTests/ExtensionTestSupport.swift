@@ -7,7 +7,13 @@ struct ExtensionFixture {
   let directory: URL
   let variant: Variant
   let domain: NSFileProviderDomain
+  let writer: ItemStoreWriter
   let reader: ItemStoreReader
+  let root: MegaHandle
+  let folderNode: MegaNode
+  let fileNode: MegaNode
+  let nestedNode: MegaNode
+  let extraNodes: [MegaNode]
   let file: StoredItem
   let folderIdentifier: ItemIdentifier
   let fileIdentifier: ItemIdentifier
@@ -52,7 +58,13 @@ struct ExtensionFixture {
     let inside = try reader.page(parent: folderRow.identifier, after: nil, limit: 100)
     let fileRow = try #require(inside.items.first { $0.name == "budget.csv" })
 
+    self.writer = writer
     self.reader = reader
+    self.root = root
+    self.folderNode = folder
+    self.fileNode = fileNode
+    self.nestedNode = nested
+    self.extraNodes = extras
     file = fileRow
     folderIdentifier = folderRow.identifier
     fileIdentifier = fileRow.identifier
@@ -180,16 +192,27 @@ final class EnumerationRecorder: NSObject, NSFileProviderEnumerationObserver {
 }
 
 final class ChangeRecorder: NSObject, NSFileProviderChangeObserver {
+  let batchSize: Int
   var anchor: NSFileProviderSyncAnchor?
   var moreComing = false
   var error: (any Error)?
+  var updatedItems: [any NSFileProviderItem] = []
+  var deleted: [NSFileProviderItemIdentifier] = []
 
-  func didUpdate(_: [any NSFileProviderItem]) {
-    // This change test only checks the anchor and errors.
+  @objc var suggestedBatchSize: Int {
+    batchSize
   }
 
-  func didDeleteItems(withIdentifiers _: [NSFileProviderItemIdentifier]) {
-    // This change test expects no deleted items.
+  init(batchSize: Int = 500) {
+    self.batchSize = batchSize
+  }
+
+  func didUpdate(_ updatedItems: [any NSFileProviderItem]) {
+    self.updatedItems.append(contentsOf: updatedItems)
+  }
+
+  func didDeleteItems(withIdentifiers identifiers: [NSFileProviderItemIdentifier]) {
+    deleted.append(contentsOf: identifiers)
   }
 
   func finishEnumeratingChanges(

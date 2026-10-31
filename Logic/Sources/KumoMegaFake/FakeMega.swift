@@ -16,6 +16,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   private let server: FakeMegaServer
   private let fetchError: MegaError?
   private let streamID = UUID()
+  private let changeListenerID = UUID()
   private let completions: AsyncStream<MegaDownloadCompletion>
   private let state = Mutex(ClientState())
 
@@ -32,6 +33,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
 
   deinit {
     server.removeCompletionStream(streamID)
+    server.removeChangeListener(changeListenerID)
   }
 
   public func signIn(email: String, password: String) async throws -> MegaSession {
@@ -67,6 +69,9 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     if loaded < total {
       progress(MegaFetchProgress(loaded: total, total: total))
     }
+    // A cache resume replays the action packets missed while Kumo was quit
+    // here, before the call reports success (docs/research/mega-sdk-resume-and-accounts.md).
+    server.deliverFetchBatches()
     state.withLock { state in
       // A concurrent sign-in may have replaced the Session; only the Session
       // whose nodes were fetched is marked fetched.
@@ -105,9 +110,39 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     return try server.createFolder(named: name, in: parent, token: try signedInToken())
   }
 
+  public func uploadFile(
+    at url: URL,
+    named name: String,
+    in parent: MegaHandle
+  ) async throws -> MegaNode {
+    _ = try fetchedEmail()
+    return try server.uploadFile(
+      at: url,
+      named: name,
+      in: parent,
+      token: try signedInToken()
+    )
+  }
+
+  public func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode {
+    _ = try fetchedEmail()
+    return try server.rename(handle, to: name, token: try signedInToken())
+  }
+
+  public func move(_ handle: MegaHandle, to parent: MegaHandle) async throws -> MegaNode {
+    _ = try fetchedEmail()
+    return try server.move(handle, to: parent, token: try signedInToken())
+  }
+
   public func remove(_ handle: MegaHandle) async throws {
     _ = try fetchedEmail()
     try server.remove(handle, token: try signedInToken())
+  }
+
+  public func observeNodeChanges(
+    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+  ) {
+    server.addChangeListener(changeListenerID, handler)
   }
 
   public func download(

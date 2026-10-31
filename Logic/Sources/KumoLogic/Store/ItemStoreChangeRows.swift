@@ -1,0 +1,227 @@
+import Foundation
+import SQLite3
+
+/// Row and statement helpers for one change batch.
+extension ItemStoreChangeApplication {
+  func perform(_ operation: Operation, sequence: UInt64) throws {
+    switch operation {
+    case .insert(let node, let parent, let identifier):
+      try insert(node, parent: parent, identifier: identifier, sequence: sequence)
+    case .update(let node, let parent, let identifier):
+      try update(node, parent: parent, identifier: identifier, sequence: sequence)
+    case .delete(let identifier):
+      try delete(identifier, sequence: sequence)
+    }
+  }
+
+  private func insert(
+    _ node: MegaNode,
+    parent: ItemIdentifier?,
+    identifier: ItemIdentifier,
+    sequence: UInt64
+  ) throws {
+    try deleteTombstone(identifier)
+    let insert = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      INSERT INTO items (
+        identifier, handle, parent_identifier, name, kind, size,
+        creation_date, modification_date, fingerprint, sequence
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      """
+    )
+    defer { sqlite3_finalize(insert) }
+    bind(node, parent: parent, identifier: identifier, to: insert)
+    ItemStoreDatabase.bind(insert, 10, Int64(sequence))
+    _ = try ItemStoreDatabase.step(insert, in: handle)
+  }
+
+  private func update(
+    _ node: MegaNode,
+    parent: ItemIdentifier?,
+    identifier: ItemIdentifier,
+    sequence: UInt64
+  ) throws {
+    let update = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      UPDATE items SET
+        handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
+        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?
+      WHERE identifier = ?
+      """
+    )
+    defer { sqlite3_finalize(update) }
+    ItemStoreDatabase.bind(update, 1, node.handle.hex)
+    bindOptionalParent(parent, to: update, at: 2)
+    ItemStoreDatabase.bind(update, 3, node.name)
+    ItemStoreDatabase.bind(update, 4, node.kind == .folder ? "folder" : "file")
+    ItemStoreDatabase.bindOptional(update, 5, node.size)
+    ItemStoreDatabase.bind(update, 6, ItemStoreWriter.seconds(node.creationDate))
+    ItemStoreDatabase.bindOptional(
+      update, 7, node.modificationDate.map(ItemStoreWriter.seconds))
+    ItemStoreDatabase.bindOptional(update, 8, node.fingerprint)
+    ItemStoreDatabase.bind(update, 9, Int64(sequence))
+    ItemStoreDatabase.bind(update, 10, identifier.hex)
+    _ = try ItemStoreDatabase.step(update, in: handle)
+  }
+
+  private func delete(_ identifier: ItemIdentifier, sequence: UInt64) throws {
+    try ItemStoreDatabase.execute(
+      handle,
+      "DELETE FROM items WHERE identifier = \(Self.quoted(identifier.hex))")
+    let tombstone = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      INSERT INTO tombstones (identifier, sequence, deleted_at) VALUES (?, ?, ?)
+      ON CONFLICT(identifier) DO UPDATE SET
+        sequence = excluded.sequence, deleted_at = excluded.deleted_at
+      """
+    )
+    defer { sqlite3_finalize(tombstone) }
+    ItemStoreDatabase.bind(tombstone, 1, identifier.hex)
+    ItemStoreDatabase.bind(tombstone, 2, Int64(sequence))
+    ItemStoreDatabase.bind(tombstone, 3, ItemStoreWriter.seconds(now))
+    _ = try ItemStoreDatabase.step(tombstone, in: handle)
+  }
+
+  func bind(
+    _ node: MegaNode,
+    parent: ItemIdentifier?,
+    identifier: ItemIdentifier,
+    to statement: OpaquePointer
+  ) {
+    ItemStoreDatabase.bind(statement, 1, identifier.hex)
+    ItemStoreDatabase.bind(statement, 2, node.handle.hex)
+    bindOptionalParent(parent, to: statement, at: 3)
+    ItemStoreDatabase.bind(statement, 4, node.name)
+    ItemStoreDatabase.bind(statement, 5, node.kind == .folder ? "folder" : "file")
+    ItemStoreDatabase.bindOptional(statement, 6, node.size)
+    ItemStoreDatabase.bind(statement, 7, ItemStoreWriter.seconds(node.creationDate))
+    ItemStoreDatabase.bindOptional(
+      statement, 8, node.modificationDate.map(ItemStoreWriter.seconds))
+    ItemStoreDatabase.bindOptional(statement, 9, node.fingerprint)
+  }
+
+  func bindOptionalParent(
+    _ parent: ItemIdentifier?,
+    to statement: OpaquePointer,
+    at index: Int32
+  ) {
+    if let parent {
+      ItemStoreDatabase.bind(statement, index, parent.hex)
+    } else {
+      ItemStoreDatabase.bindNull(statement, index)
+    }
+  }
+
+  func parentIdentifier(
+    _ parent: MegaHandle?,
+    identities: [MegaHandle: RowIdentity]
+  ) throws -> ItemIdentifier? {
+    guard let parent else {
+      throw ItemStoreError.invalidTree(root)
+    }
+    if parent == root {
+      return nil
+    }
+    guard let identity = identities[parent] else {
+      throw ItemStoreError.invalidTree(parent)
+    }
+    return identity.identifier
+  }
+
+  func loadIdentities() throws -> [MegaHandle: RowIdentity] {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT handle, identifier, kind FROM items")
+    defer { sqlite3_finalize(select) }
+    var identities: [MegaHandle: RowIdentity] = [:]
+    while try ItemStoreDatabase.step(select, in: handle) {
+      guard let handleText = ItemStoreDatabase.text(select, 0),
+        let raw = UInt64(handleText, radix: 16),
+        let identifierText = ItemStoreDatabase.text(select, 1),
+        let identifier = ItemIdentifier(hex: identifierText),
+        let kindText = ItemStoreDatabase.text(select, 2)
+      else { continue }
+      identities[MegaHandle(raw)] = RowIdentity(
+        identifier: identifier,
+        kind: kindText == "folder" ? .folder : .file
+      )
+    }
+    return identities
+  }
+
+  func loadItem(_ identifier: ItemIdentifier) throws -> StoredItem {
+    let select = try ItemStoreDatabase.prepare(
+      handle,
+      "SELECT \(ItemStoreColumns.names) FROM items WHERE identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, identifier.hex)
+    guard try ItemStoreDatabase.step(select, in: handle) else {
+      throw ItemStoreError.corruptedRow("missing row \(identifier.hex)")
+    }
+    return try ItemStoreColumns.item(from: select)
+  }
+
+  func childIdentifiers(of identifier: ItemIdentifier) throws -> [ItemIdentifier] {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT identifier FROM items WHERE parent_identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, identifier.hex)
+    var children: [ItemIdentifier] = []
+    while try ItemStoreDatabase.step(select, in: handle) {
+      if let text = ItemStoreDatabase.text(select, 0), let child = ItemIdentifier(hex: text) {
+        children.append(child)
+      }
+    }
+    return children
+  }
+
+  func deleteTombstone(_ identifier: ItemIdentifier) throws {
+    try ItemStoreDatabase.execute(
+      handle,
+      "DELETE FROM tombstones WHERE identifier = \(Self.quoted(identifier.hex))")
+  }
+
+  func currentSequence() throws -> UInt64 {
+    let text = try ItemStoreDatabase.metadata(handle, key: "sequence") ?? "0"
+    return UInt64(text) ?? 0
+  }
+
+  func mintIdentifier(_ insert: OpaquePointer) throws -> ItemIdentifier {
+    while true {
+      let candidate = ItemIdentifier.random()
+      ItemStoreDatabase.bind(insert, 1, candidate.hex)
+      _ = try ItemStoreDatabase.step(insert, in: handle)
+      let inserted = sqlite3_changes(handle) == 1
+      sqlite3_reset(insert)
+      sqlite3_clear_bindings(insert)
+      if inserted {
+        return candidate
+      }
+    }
+  }
+
+  static func matches(
+    _ node: MegaNode,
+    parent: ItemIdentifier?,
+    existing: StoredItem
+  ) -> Bool {
+    existing.handle == node.handle
+      && existing.parent == parent
+      && existing.name == node.name
+      && existing.kind == node.kind
+      && existing.size == node.size
+      && ItemStoreWriter.seconds(existing.creationDate)
+        == ItemStoreWriter.seconds(node.creationDate)
+      && existing.modificationDate.map(ItemStoreWriter.seconds)
+        == node.modificationDate.map(ItemStoreWriter.seconds)
+      && existing.fingerprint == node.fingerprint
+  }
+
+  /// SQLite strings in this file are internal identifiers and timestamps, never
+  /// user text, so quoting them is safe. Node names bind as parameters.
+  static func quoted(_ value: String) -> String {
+    "'\(value.replacingOccurrences(of: "'", with: "''"))'"
+  }
+}

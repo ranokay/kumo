@@ -4,6 +4,8 @@ import KumoLogic
 enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
   case usage
   case missing(component: String, path: String)
+  case testsFolderRequired(path: String)
+  case notAFolder(path: String)
 
   var description: String {
     switch self {
@@ -12,23 +14,49 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
         usage: kumo-mega list <keychain-service> <path> [--recursive]
                kumo-mega sessions <keychain-service>
                kumo-mega download <keychain-service> <path> <destination>
+               kumo-mega mkdir <keychain-service> <parent-path> <name>
+               kumo-mega add <keychain-service> <parent-path> <local-file>
+               kumo-mega rename <keychain-service> <path> <new-name>
+               kumo-mega move <keychain-service> <path> <destination-folder-path>
+               kumo-mega remove <keychain-service> <path>
+
+        Write commands refuse any path outside /Kumo tests/.
         """
     case .missing(let component, let path):
       return "\(path) has no item named \(component)"
+    case .testsFolderRequired(let path):
+      return "\(path) is outside /Kumo tests/; write commands never touch the fixtures"
+    case .notAFolder(let path):
+      return "\(path) is not a folder"
     }
   }
 }
 
 enum KumoMegaCLI {
+  /// The CLI's write commands only run inside the SDK suite's run folders, so
+  /// they can never change or delete the read-only fixtures.
+  static let testsFolderName = "Kumo tests"
+
   static func run(_ arguments: [String]) async throws {
     guard let command = arguments.first, arguments.count >= 2 else {
       throw KumoMegaCLIError.usage
     }
     switch command {
+    case "list", "sessions", "download":
+      try await readCommand(command, arguments)
+    case "mkdir", "add":
+      try await createCommand(command, arguments)
+    case "rename", "move", "remove":
+      try await changeCommand(command, arguments)
+    default:
+      throw KumoMegaCLIError.usage
+    }
+  }
+
+  private static func readCommand(_ command: String, _ arguments: [String]) async throws {
+    switch command {
     case "list":
-      guard arguments.count >= 3 else {
-        throw KumoMegaCLIError.usage
-      }
+      guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
       try await list(
         service: arguments[1],
         path: arguments[2],
@@ -37,10 +65,37 @@ enum KumoMegaCLI {
     case "sessions":
       try await sessions(service: arguments[1])
     case "download":
-      guard arguments.count >= 4 else {
-        throw KumoMegaCLIError.usage
-      }
+      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
       try await download(service: arguments[1], path: arguments[2], to: arguments[3])
+    default:
+      throw KumoMegaCLIError.usage
+    }
+  }
+
+  private static func createCommand(_ command: String, _ arguments: [String]) async throws {
+    switch command {
+    case "mkdir":
+      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+      try await makeFolder(service: arguments[1], parent: arguments[2], name: arguments[3])
+    case "add":
+      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+      try await add(service: arguments[1], parent: arguments[2], file: arguments[3])
+    default:
+      throw KumoMegaCLIError.usage
+    }
+  }
+
+  private static func changeCommand(_ command: String, _ arguments: [String]) async throws {
+    switch command {
+    case "rename":
+      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+      try await rename(service: arguments[1], path: arguments[2], name: arguments[3])
+    case "move":
+      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+      try await move(service: arguments[1], path: arguments[2], to: arguments[3])
+    case "remove":
+      guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
+      try await remove(service: arguments[1], path: arguments[2])
     default:
       throw KumoMegaCLIError.usage
     }
@@ -84,6 +139,77 @@ enum KumoMegaCLI {
         )
       }
     }
+  }
+
+  static func makeFolder(service: String, parent: String, name: String) async throws {
+    try requireTestPath(parent)
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let folder = try await resolveFolder(parent, in: mega)
+      let created = try await mega.createFolder(named: name, in: folder.handle)
+      print(describe(created))
+    }
+  }
+
+  static func add(service: String, parent: String, file: String) async throws {
+    try requireTestPath(parent)
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let folder = try await resolveFolder(parent, in: mega)
+      let url = URL(fileURLWithPath: file)
+      let node = try await mega.uploadFile(
+        at: url, named: url.lastPathComponent, in: folder.handle)
+      print(describe(node))
+    }
+  }
+
+  static func rename(service: String, path: String, name: String) async throws {
+    try requireTestPath(path)
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let node = try await resolve(path, in: mega)
+      let renamed = try await mega.rename(node.handle, to: name)
+      print(describe(renamed))
+    }
+  }
+
+  static func move(service: String, path: String, to destination: String) async throws {
+    try requireTestPath(path)
+    try requireTestPath(destination)
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let node = try await resolve(path, in: mega)
+      let folder = try await resolveFolder(destination, in: mega)
+      let moved = try await mega.move(node.handle, to: folder.handle)
+      print(describe(moved))
+    }
+  }
+
+  static func remove(service: String, path: String) async throws {
+    try requireTestPath(path)
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let node = try await resolve(path, in: mega)
+      try await mega.remove(node.handle)
+      print("REMOVED \(hex(node.handle)) \(path)")
+    }
+  }
+
+  static func requireTestPath(_ path: String) throws {
+    let components = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+    guard components.count >= 2, components[0] == testsFolderName else {
+      throw KumoMegaCLIError.testsFolderRequired(path: path)
+    }
+  }
+
+  static func resolveFolder(_ path: String, in mega: any MegaProtocol) async throws
+    -> MegaNode
+  {
+    let node = try await resolve(path, in: mega)
+    guard node.kind == .folder else {
+      throw KumoMegaCLIError.notAFolder(path: path)
+    }
+    return node
   }
 
   static func resolve(_ path: String, in mega: any MegaProtocol) async throws -> MegaNode {

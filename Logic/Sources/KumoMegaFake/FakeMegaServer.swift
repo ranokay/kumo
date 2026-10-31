@@ -16,9 +16,10 @@ public struct FakeMegaAccount: Sendable {
 
 /// The fake MEGA's server side: accounts, Sessions and the node tree. Every
 /// `FakeMega` client talks to one server, so a Session minted on one client can
-/// be resumed on another, as it can on MEGA.
+/// be resumed on another, as it can on MEGA. A mutation made by one client
+/// reaches every listening client as one change batch.
 public final class FakeMegaServer: Sendable {
-  private struct Account {
+  struct Account {
     let password: String
     let userHandle: MegaHandle
     var nodes: [MegaHandle: MegaNode]
@@ -27,15 +28,19 @@ public final class FakeMegaServer: Sendable {
     var nextHandle: UInt64
   }
 
-  private struct State {
+  struct State {
     var accounts: [String: Account]
     /// Session token to the email it belongs to, until logout.
     var sessions: [String: String]
     var retries: [String: Int] = [:]
     var completionStreams: [UUID: AsyncStream<MegaDownloadCompletion>.Continuation] = [:]
+    var changeListeners: [UUID: @Sendable (MegaNodeChangeBatch) -> Void] = [:]
+    /// Batches a test delivers while the next `fetchNodes` runs, the moment the
+    /// SDK replays action packets before it reports the fetch complete.
+    var fetchBatches: [MegaNodeChangeBatch] = []
   }
 
-  private let state: Mutex<State>
+  let state: Mutex<State>
 
   /// Downloads a test can hold, resume or cancel.
   public let downloads = FakeDownloadControl()
@@ -105,6 +110,46 @@ public final class FakeMegaServer: Sendable {
   func recordRetry(email: String) {
     state.withLock { state in
       state.retries[email, default: 0] += 1
+    }
+  }
+
+  /// Registers a client's `onNodesUpdate` handler.
+  func addChangeListener(
+    _ id: UUID,
+    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+  ) {
+    state.withLock { $0.changeListeners[id] = handler }
+  }
+
+  func removeChangeListener(_ id: UUID) {
+    state.withLock { _ = $0.changeListeners.removeValue(forKey: id) }
+  }
+
+  /// Delivers `batch` to every live client as MEGA's change feed would.
+  func emit(_ batch: MegaNodeChangeBatch) {
+    guard !batch.changes.isEmpty else { return }
+    let listeners = state.withLock { Array($0.changeListeners.values) }
+    for listener in listeners {
+      listener(batch)
+    }
+  }
+
+  /// A test schedules a batch here so it reaches the next `fetchNodes` while
+  /// that call is running, before it returns.
+  public func deliverDuringNextFetch(_ batch: MegaNodeChangeBatch) {
+    state.withLock { $0.fetchBatches.append(batch) }
+  }
+
+  /// Called by `FakeMega.fetchNodes` before it reports success, standing in for
+  /// the action packets the SDK replays during a resume.
+  func deliverFetchBatches() {
+    let batches = state.withLock { state -> [MegaNodeChangeBatch] in
+      let batches = state.fetchBatches
+      state.fetchBatches.removeAll()
+      return batches
+    }
+    for batch in batches {
+      emit(batch)
     }
   }
 
@@ -194,67 +239,4 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  func createFolder(named name: String, in parent: MegaHandle, token: String) throws -> MegaNode {
-    try state.withLock { state in
-      guard let email = state.sessions[token], var account = state.accounts[email] else {
-        throw MegaError.sessionExpired
-      }
-      guard let parentNode = account.nodes[parent] else {
-        throw MegaError.nodeNotFound(parent)
-      }
-      guard parentNode.kind == .folder else {
-        throw MegaError.nodeNotFound(parent)
-      }
-      if account.nodes.values.contains(where: { $0.parent == parent && $0.name == name }) {
-        throw MegaError.alreadyExists(name)
-      }
-      var handle = account.nextHandle
-      while handle == account.userHandle.rawValue || account.nodes[MegaHandle(handle)] != nil {
-        handle += 1
-      }
-      account.nextHandle = handle + 1
-      let node = MegaNode(
-        handle: MegaHandle(handle),
-        parent: parent,
-        name: name,
-        kind: .folder,
-        size: nil,
-        creationDate: Date(),
-        modificationDate: nil,
-        fingerprint: nil
-      )
-      account.nodes[node.handle] = node
-      state.accounts[email] = account
-      return node
-    }
-  }
-
-  func remove(_ handle: MegaHandle, token: String) throws {
-    try state.withLock { state in
-      guard let email = state.sessions[token], var account = state.accounts[email] else {
-        throw MegaError.sessionExpired
-      }
-      guard account.nodes[handle] != nil else {
-        throw MegaError.nodeNotFound(handle)
-      }
-      var removed: Set<MegaHandle> = [handle]
-      var pending: [MegaHandle] = [handle]
-      while let next = pending.popLast() {
-        for node in account.nodes.values where node.parent == next && !removed.contains(node.handle)
-        {
-          removed.insert(node.handle)
-          pending.append(node.handle)
-        }
-      }
-      for handle in removed {
-        account.nodes.removeValue(forKey: handle)
-        account.contents.removeValue(forKey: handle)
-      }
-      state.accounts[email] = account
-    }
-  }
-
-  private static func account(email: String, account: Account) -> MegaAccount {
-    MegaAccount(userHandle: account.userHandle, email: email)
-  }
 }

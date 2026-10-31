@@ -227,8 +227,30 @@ final class GatedMega: MegaProtocol, @unchecked Sendable {
     try await inner.createFolder(named: name, in: parent)
   }
 
+  func uploadFile(
+    at url: URL,
+    named name: String,
+    in parent: MegaHandle
+  ) async throws -> MegaNode {
+    try await inner.uploadFile(at: url, named: name, in: parent)
+  }
+
+  func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode {
+    try await inner.rename(handle, to: name)
+  }
+
+  func move(_ handle: MegaHandle, to parent: MegaHandle) async throws -> MegaNode {
+    try await inner.move(handle, to: parent)
+  }
+
   func remove(_ handle: MegaHandle) async throws {
     try await inner.remove(handle)
+  }
+
+  func observeNodeChanges(
+    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+  ) {
+    inner.observeNodeChanges(handler)
   }
 
   func download(

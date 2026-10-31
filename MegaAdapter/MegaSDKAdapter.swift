@@ -206,23 +206,6 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     }
   }
 
-  public func account() async throws -> MegaAccount {
-    try await withCheckedThrowingContinuation {
-      (continuation: CheckedContinuation<MegaAccount, Error>) in
-      client.account { account, failure in
-        if let failure {
-          continuation.resume(throwing: Self.generalError(failure))
-          return
-        }
-        guard let account else {
-          continuation.resume(throwing: MegaError.notSignedIn)
-          return
-        }
-        continuation.resume(returning: Self.account(account))
-      }
-    }
-  }
-
   public func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<MegaNode, Error>) in
@@ -253,6 +236,20 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
           continuation.resume()
         }
       }
+    }
+  }
+
+  public func observeNodeChanges(
+    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+  ) {
+    client.setNodeChangeHandler { nodes in
+      handler(
+        MegaNodeChangeBatch(
+          changes: nodes.map { node in
+            MegaNodeChange(node: Self.node(node), isRemoved: node.removed)
+          }
+        )
+      )
     }
   }
 

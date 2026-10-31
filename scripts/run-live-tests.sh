@@ -45,6 +45,11 @@ jq -n \
 xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
   -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
 
+# The live suite uses the test CLI as a second writer.
+: >build/logs/xcodebuild-cli.log
+xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
+  -derivedDataPath build/DerivedData/CLI build 2>&1 | tee -a build/logs/xcodebuild-cli.log
+
 install_dir="$HOME/Applications/Kumo Dev"
 mkdir -p "$install_dir"
 # Replace only the app under test; the folder's other contents stay.

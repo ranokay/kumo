@@ -11,6 +11,11 @@
     /// Finder's Remove Download, so a live test can evict without a sandboxed
     /// app's domain access.
     case evictItem(id: UUID, account: String, path: String)
+    /// A named stop point: keeps the Drive's working-set signal until the
+    /// matching release, so a live test can put several changes in the store
+    /// before fileproviderd enumerates them.
+    case holdWorkingSetSignal(id: UUID, account: String)
+    case releaseWorkingSetSignal(id: UUID, account: String)
   }
 
   extension DebugRequest: CustomStringConvertible, CustomDebugStringConvertible {
@@ -22,6 +27,8 @@
       case .waitUntilStable: return "waitUntilStable"
       case .readRow: return "readRow"
       case .evictItem: return "evictItem"
+      case .holdWorkingSetSignal: return "holdWorkingSetSignal"
+      case .releaseWorkingSetSignal: return "releaseWorkingSetSignal"
       }
     }
 
@@ -31,7 +38,9 @@
         .driveStates(let id),
         .waitUntilStable(let id, _, _),
         .readRow(let id, _, _),
-        .evictItem(let id, _, _):
+        .evictItem(let id, _, _),
+        .holdWorkingSetSignal(let id, _),
+        .releaseWorkingSetSignal(let id, _):
         return id
       }
     }
@@ -48,6 +57,10 @@
         return "readRow(id: \(id.uuidString), account: \(account), path: \(path))"
       case .evictItem(let id, let account, let path):
         return "evictItem(id: \(id.uuidString), account: \(account), path: \(path))"
+      case .holdWorkingSetSignal(let id, let account):
+        return "holdWorkingSetSignal(id: \(id.uuidString), account: \(account))"
+      case .releaseWorkingSetSignal(let id, let account):
+        return "releaseWorkingSetSignal(id: \(id.uuidString), account: \(account))"
       }
     }
 
@@ -61,79 +74,6 @@
     case resumed
   }
 
-  /// One Kumo Dev Drive as the app sees it. `finderPath` is the Drive's folder
-  /// in `~/Library/CloudStorage/`, which the runner names when a Drive is off.
-  public struct DebugDriveState: Codable, Sendable, Equatable {
-    public let identifier: String
-    public let displayName: String
-    public let userEnabled: Bool
-    public let finderPath: String?
-
-    public init(
-      identifier: String,
-      displayName: String,
-      userEnabled: Bool,
-      finderPath: String?
-    ) {
-      self.identifier = identifier
-      self.displayName = displayName
-      self.userEnabled = userEnabled
-      self.finderPath = finderPath
-    }
-  }
-
-  /// Every column of an item-store row, as the live test compares it with
-  /// `fileproviderctl evaluate`.
-  public struct DebugRow: Codable, Sendable, Equatable {
-    public let identifier: String
-    public let handle: String
-    public let parent: String?
-    public let name: String
-    public let kind: String
-    public let size: Int64?
-    public let creationDate: Date
-    public let modificationDate: Date?
-    public let fingerprint: String?
-
-    public init(
-      identifier: String,
-      handle: String,
-      parent: String?,
-      name: String,
-      kind: String,
-      size: Int64?,
-      creationDate: Date,
-      modificationDate: Date?,
-      fingerprint: String?
-    ) {
-      self.identifier = identifier
-      self.handle = handle
-      self.parent = parent
-      self.name = name
-      self.kind = kind
-      self.size = size
-      self.creationDate = creationDate
-      self.modificationDate = modificationDate
-      self.fingerprint = fingerprint
-    }
-  }
-
-  extension DebugRow {
-    public init(_ item: StoredItem) {
-      self.init(
-        identifier: item.identifier.hex,
-        handle: item.handle.hex,
-        parent: item.parent?.hex,
-        name: item.name,
-        kind: item.kind == .folder ? "folder" : "file",
-        size: item.size,
-        creationDate: item.creationDate,
-        modificationDate: item.modificationDate,
-        fingerprint: item.fingerprint
-      )
-    }
-  }
-
   public enum DebugAnswer: Sendable, Equatable {
     case signedIn(id: UUID, email: String, path: DebugSignInPath)
     case driveStates(id: UUID, drives: [DebugDriveState])
@@ -141,6 +81,8 @@
     case stable(id: UUID, elapsed: TimeInterval)
     case row(id: UUID, row: DebugRow)
     case evicted(id: UUID)
+    case signalHeld(id: UUID)
+    case signalReleased(id: UUID)
     case failure(id: UUID, reason: String)
   }
 
@@ -178,6 +120,8 @@
       case waitUntilStable
       case readRow
       case evictItem
+      case holdWorkingSetSignal
+      case releaseWorkingSetSignal
     }
 
     public init(from decoder: any Decoder) throws {
@@ -210,6 +154,16 @@
           account: try container.decode(String.self, forKey: .account),
           path: try container.decode(String.self, forKey: .path)
         )
+      case .holdWorkingSetSignal:
+        self = .holdWorkingSetSignal(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
+      case .releaseWorkingSetSignal:
+        self = .releaseWorkingSetSignal(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
       }
     }
 
@@ -239,6 +193,14 @@
         try container.encode(id, forKey: .id)
         try container.encode(account, forKey: .account)
         try container.encode(path, forKey: .path)
+      case .holdWorkingSetSignal(let id, let account):
+        try container.encode(Kind.holdWorkingSetSignal, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .releaseWorkingSetSignal(let id, let account):
+        try container.encode(Kind.releaseWorkingSetSignal, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
       }
     }
   }
@@ -261,6 +223,8 @@
       case stable
       case row
       case evicted
+      case signalHeld
+      case signalReleased
       case failure
     }
 
@@ -285,6 +249,10 @@
         self = .row(id: id, row: try container.decode(DebugRow.self, forKey: .row))
       case .evicted:
         self = .evicted(id: id)
+      case .signalHeld:
+        self = .signalHeld(id: id)
+      case .signalReleased:
+        self = .signalReleased(id: id)
       case .failure:
         self = .failure(
           id: id,
@@ -315,6 +283,12 @@
         try container.encode(row, forKey: .row)
       case .evicted(let id):
         try container.encode(Kind.evicted, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .signalHeld(let id):
+        try container.encode(Kind.signalHeld, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .signalReleased(let id):
+        try container.encode(Kind.signalReleased, forKey: .kind)
         try container.encode(id, forKey: .id)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)

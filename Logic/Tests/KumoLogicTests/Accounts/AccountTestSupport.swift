@@ -28,11 +28,15 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     var downloadRequests: [String] = []
     var resolvedSignals: [ResolvedSignal] = []
     var evictions: [String] = []
+    var workingSetSignals: [String] = []
+    var signalsInFlight = 0
+    var maxSignalsInFlight = 0
   }
 
   private let storeDirectory: URL
   private let stabilizationError: (any Error)?
   private let state = Mutex(State())
+  private let signalGate = SignalGate()
 
   init(storeDirectory: URL, stabilizationError: (any Error)? = nil) {
     self.storeDirectory = storeDirectory
@@ -53,6 +57,46 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
 
   var resolvedSignals: [ResolvedSignal] {
     state.withLock { $0.resolvedSignals }
+  }
+
+  var workingSetSignals: [String] {
+    state.withLock { $0.workingSetSignals }
+  }
+
+  var maxSignalsInFlight: Int {
+    state.withLock { $0.maxSignalsInFlight }
+  }
+
+  /// Closes the gate so the next working-set signal stays in flight until a
+  /// test opens it again.
+  func holdWorkingSetSignals() {
+    signalGate.close()
+  }
+
+  func releaseWorkingSetSignals() {
+    signalGate.open()
+  }
+
+  func signalWorkingSet(driveIdentifier: String) async {
+    state.withLock { state in
+      state.workingSetSignals.append(driveIdentifier)
+      state.signalsInFlight += 1
+      state.maxSignalsInFlight = max(state.maxSignalsInFlight, state.signalsInFlight)
+    }
+    await signalGate.waitIfClosed()
+    state.withLock { $0.signalsInFlight -= 1 }
+  }
+
+  /// Waits, on wall time, until `count` working-set signals have started.
+  func waitForWorkingSetSignals(_ count: Int, timeout: TimeInterval = 2) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if workingSetSignals.count >= count {
+        return true
+      }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    return workingSetSignals.count >= count
   }
 
   func addDomain(identifier: String, displayName: String) async throws {
@@ -152,6 +196,10 @@ final class ManualKumoClock: KumoClock, @unchecked Sendable {
     }
   }
 
+  var sleeperCount: Int {
+    state.withLock { $0.sleepers.count }
+  }
+
   func advance(by interval: TimeInterval) {
     let due = state.withLock { state -> [CheckedContinuation<Void, any Error>] in
       state.now = state.now.addingTimeInterval(interval)
@@ -230,3 +278,45 @@ func makeTemporaryDirectory(_ name: String) throws -> URL {
 }
 
 // swiftlint:enable async_without_await
+
+/// An async gate that keeps a working-set signal in flight until a test opens
+/// it, so the test can show at most one signal per Drive.
+final class SignalGate: @unchecked Sendable {
+  private let state = Mutex<State>(State())
+
+  private struct State {
+    var open = true
+    var waiters: [CheckedContinuation<Void, Never>] = []
+  }
+
+  func close() {
+    state.withLock { $0.open = false }
+  }
+
+  func open() {
+    let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+      state.open = true
+      let waiters = state.waiters
+      state.waiters.removeAll()
+      return waiters
+    }
+    for waiter in waiters {
+      waiter.resume()
+    }
+  }
+
+  func waitIfClosed() async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      let ready = state.withLock { state -> Bool in
+        if state.open {
+          return true
+        }
+        state.waiters.append(continuation)
+        return false
+      }
+      if ready {
+        continuation.resume()
+      }
+    }
+  }
+}
