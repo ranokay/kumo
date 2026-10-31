@@ -923,6 +923,46 @@ NSString *KumoUserAgent() {
   }
 }
 
+- (void)fileVersionsOptionWithCompletion:
+    (void (^)(BOOL, KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoSignedInFailure(api);
+  if (notReady) {
+    completion(NO, notReady);
+    return;
+  }
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
+    // MEGA never stored the option: versioning is on by default
+    // (`include/megaapi.h:22236`).
+    if (error && error->getErrorCode() == mega::MegaError::API_ENOENT) {
+      completion(YES, nil);
+      return;
+    }
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    if (failure) {
+      completion(NO, failure);
+      return;
+    }
+    // getFlag() is true when versioning is disabled.
+    completion(!request->getFlag(), nil);
+  }, nil, _state->accountLabel);
+  api->getFileVersionsOption(listener);
+}
+
+- (void)setFileVersionsOption:(BOOL)enabled
+                   completion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoSignedInFailure(api);
+  if (notReady) {
+    completion(notReady);
+    return;
+  }
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  }, nil, _state->accountLabel);
+  api->setFileVersionsOption(!enabled, listener);
+}
+
 - (void)createFolderWithName:(NSString *)name
                       parent:(uint64_t)parentHandle
                   completion:(void (^)(KumoMegaNode *_Nullable,

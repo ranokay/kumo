@@ -175,6 +175,15 @@ enum ItemStoreDatabase {
     );
     CREATE INDEX IF NOT EXISTS tombstones_sequence
       ON tombstones (sequence, identifier);
+    CREATE TABLE IF NOT EXISTS version_halves (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      parent_identifier TEXT,
+      name TEXT NOT NULL,
+      replacement TEXT,
+      recorded_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS version_halves_lookup
+      ON version_halves (parent_identifier, name);
     """
 
   /// Indexes that depend on the change-journal column, so they run after the

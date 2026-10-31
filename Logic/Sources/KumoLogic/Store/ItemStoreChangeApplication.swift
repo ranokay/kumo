@@ -15,18 +15,28 @@ final class ItemStoreChangeApplication {
     case insert(node: MegaNode, parent: ItemIdentifier?, identifier: ItemIdentifier)
     case update(
       node: MegaNode, parent: ItemIdentifier?, identifier: ItemIdentifier)
-    case delete(identifier: ItemIdentifier)
+    /// Copies another row's stored values onto `identifier`. A split Version's
+    /// temporary row hands its data to the original identifier this way.
+    case updateStored(identifier: ItemIdentifier, source: StoredItem)
+    /// `recordsHalf` is false for that temporary row, which is not a file
+    /// leaving the Drive (ADR-0003).
+    case delete(identifier: ItemIdentifier, recordsHalf: Bool)
   }
 
   let handle: OpaquePointer
   let root: MegaHandle
   let now: Date
   /// The rows the batch names, plus the identifiers minted for its new nodes.
-  private var changed: [MegaHandle: RowIdentity] = [:]
+  var changed: [MegaHandle: RowIdentity] = [:]
   /// Rows outside the batch that a parent lookup touched, cached per batch.
   private var parents: [MegaHandle: RowIdentity?] = [:]
   /// Folders accepted in this batch, so a child can follow a new parent.
   private var acceptedFolders: Set<MegaHandle> = []
+  /// Handles with a live row before the batch, plus the new halves of a
+  /// Version that adopted one.
+  var existingHandles: Set<MegaHandle> = []
+  /// An old Version's handle, which never becomes a row of its own.
+  var retired: Set<MegaHandle> = []
   private let rowLookup: OpaquePointer
 
   init(handle: OpaquePointer, root: MegaHandle, now: Date) throws {
@@ -49,16 +59,14 @@ final class ItemStoreChangeApplication {
     }
 
     changed = try loadChangedRows(order)
-    let existingHandles = Set(changed.keys)
+    existingHandles = Set(changed.keys)
+    retired = []
     acceptedFolders = [root]
-    let accepted = try acceptedLiveHandles(order, final: final)
-    try mintIdentifiers(accepted, order: order, final: final)
-    let operations = try plan(
-      order,
-      final: final,
-      accepted: accepted,
-      existingHandles: existingHandles
-    )
+    let acceptedOrder = try acceptedLiveHandles(order, final: final)
+    let accepted = Set(acceptedOrder)
+    pairVersions(order, final: final, accepted: accepted)
+    try mintIdentifiers(acceptedOrder, final: final)
+    let operations = try plan(order, final: final, accepted: accepted)
     _ = try ItemStoreTombstones.prune(handle, now: now)
     guard !operations.isEmpty else { return nil }
 
@@ -69,23 +77,6 @@ final class ItemStoreChangeApplication {
     }
     try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
     return sequence
-  }
-
-  /// One final intent per handle; the last report in the batch wins, and a
-  /// replayed batch collapses to the same intents.
-  static func collapse(
-    _ changes: [MegaNodeChange]
-  ) -> (order: [MegaHandle], final: [MegaHandle: MegaNodeChange]) {
-    var order: [MegaHandle] = []
-    var final: [MegaHandle: MegaNodeChange] = [:]
-    for change in changes {
-      let nodeHandle = change.node.handle
-      if final[nodeHandle] == nil {
-        order.append(nodeHandle)
-      }
-      final[nodeHandle] = change
-    }
-    return (order, final)
   }
 
   private func loadChangedRows(_ order: [MegaHandle]) throws -> [MegaHandle: RowIdentity] {
@@ -105,15 +96,20 @@ final class ItemStoreChangeApplication {
   /// nil parent is another root (Rubbish Bin, Vault, a share's top folder),
   /// never a top-level Drive item. A folder restored from outside brings no
   /// subtree until the Rubbish Bin is in the store (#65).
+  ///
+  /// The result is in acceptance order, so a new parent is minted before its
+  /// children. A node whose parent is a file is an older Version and is never
+  /// accepted (ADR-0003).
   private func acceptedLiveHandles(
     _ order: [MegaHandle],
     final: [MegaHandle: MegaNodeChange]
-  ) throws -> Set<MegaHandle> {
+  ) throws -> [MegaHandle] {
     let pending = order.filter { nodeHandle in
       guard let change = final[nodeHandle] else { return false }
       return !change.isRemoved && nodeHandle != root
     }
     var accepted: Set<MegaHandle> = []
+    var acceptedOrder: [MegaHandle] = []
     var progressed = true
     while progressed {
       progressed = false
@@ -123,13 +119,14 @@ final class ItemStoreChangeApplication {
         }
         guard try isKnownFolder(parent, final: final) else { continue }
         accepted.insert(nodeHandle)
+        acceptedOrder.append(nodeHandle)
         if change.node.kind == .folder {
           acceptedFolders.insert(nodeHandle)
         }
         progressed = true
       }
     }
-    return accepted
+    return acceptedOrder
   }
 
   private func isKnownFolder(
@@ -147,15 +144,26 @@ final class ItemStoreChangeApplication {
   }
 
   private func mintIdentifiers(
-    _ accepted: Set<MegaHandle>,
-    order: [MegaHandle],
+    _ acceptedOrder: [MegaHandle],
     final: [MegaHandle: MegaNodeChange]
   ) throws {
     let mint = try ItemStoreDatabase.prepare(
       handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
     defer { sqlite3_finalize(mint) }
-    for nodeHandle in order where accepted.contains(nodeHandle) {
-      guard changed[nodeHandle] == nil, let change = final[nodeHandle] else { continue }
+    for nodeHandle in acceptedOrder where changed[nodeHandle] == nil {
+      guard let change = final[nodeHandle] else { continue }
+      if change.node.kind == .file {
+        let parent = try parentIdentifier(change.node.parent)
+        if let identifier = try ItemStoreVersionHalves.takeRemoval(
+          parent: parent,
+          name: change.node.name,
+          now: now,
+          in: handle
+        ) {
+          changed[nodeHandle] = RowIdentity(identifier: identifier, kind: .file)
+          continue
+        }
+      }
       let identifier = try mintIdentifier(mint)
       changed[nodeHandle] = RowIdentity(identifier: identifier, kind: change.node.kind)
     }
@@ -163,25 +171,23 @@ final class ItemStoreChangeApplication {
 
   struct PlanContext {
     let accepted: Set<MegaHandle>
-    let existingHandles: Set<MegaHandle>
     let keep: Set<ItemIdentifier>
   }
 
   private func plan(
     _ order: [MegaHandle],
     final: [MegaHandle: MegaNodeChange],
-    accepted: Set<MegaHandle>,
-    existingHandles: Set<MegaHandle>
+    accepted: Set<MegaHandle>
   ) throws -> [Operation] {
     let context = PlanContext(
       accepted: accepted,
-      existingHandles: existingHandles,
       keep: Set(accepted.compactMap { changed[$0]?.identifier })
     )
     var tombstoned: Set<ItemIdentifier> = []
     var operations: [Operation] = []
     for nodeHandle in order {
-      guard nodeHandle != root, let change = final[nodeHandle] else { continue }
+      guard nodeHandle != root, !retired.contains(nodeHandle), let change = final[nodeHandle]
+      else { continue }
       try appendPlan(
         for: change,
         handle: nodeHandle,
@@ -202,6 +208,9 @@ final class ItemStoreChangeApplication {
   ) throws {
     if change.isRemoved || !context.accepted.contains(nodeHandle) {
       guard let identity = changed[nodeHandle] else { return }
+      if try mergeVersionHalf(identity: identity, operations: &operations) {
+        return
+      }
       try appendDeletions(
         of: identity.identifier,
         keep: context.keep,
@@ -212,7 +221,7 @@ final class ItemStoreChangeApplication {
     }
 
     let parent = try parentIdentifier(change.node.parent)
-    if context.existingHandles.contains(nodeHandle),
+    if existingHandles.contains(nodeHandle),
       let identity = changed[nodeHandle]
     {
       let existing = try loadItem(identity.identifier)
@@ -238,7 +247,7 @@ final class ItemStoreChangeApplication {
     var pending = [identifier]
     while let next = pending.popLast() {
       guard !keep.contains(next), tombstoned.insert(next).inserted else { continue }
-      operations.append(.delete(identifier: next))
+      operations.append(.delete(identifier: next, recordsHalf: true))
       pending.append(contentsOf: try childIdentifiers(of: next))
     }
   }

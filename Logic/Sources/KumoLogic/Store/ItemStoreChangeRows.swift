@@ -9,8 +9,10 @@ extension ItemStoreChangeApplication {
       try insert(node, parent: parent, identifier: identifier, sequence: sequence)
     case .update(let node, let parent, let identifier):
       try update(node, parent: parent, identifier: identifier, sequence: sequence)
-    case .delete(let identifier):
-      try delete(identifier, sequence: sequence)
+    case .updateStored(let identifier, let source):
+      try updateStored(source, identifier: identifier, sequence: sequence)
+    case .delete(let identifier, let recordsHalf):
+      try delete(identifier, recordsHalf: recordsHalf, sequence: sequence)
     }
   }
 
@@ -21,6 +23,13 @@ extension ItemStoreChangeApplication {
     sequence: UInt64
   ) throws {
     try deleteTombstone(identifier)
+    try ItemStoreVersionHalves.recordAddition(
+      identifier: identifier,
+      parent: parent,
+      name: node.name,
+      now: now,
+      in: handle
+    )
     let insert = try ItemStoreDatabase.prepare(
       handle,
       """
@@ -66,7 +75,43 @@ extension ItemStoreChangeApplication {
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 
-  private func delete(_ identifier: ItemIdentifier, sequence: UInt64) throws {
+  private func updateStored(
+    _ source: StoredItem,
+    identifier: ItemIdentifier,
+    sequence: UInt64
+  ) throws {
+    let update = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      UPDATE items SET
+        handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
+        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?
+      WHERE identifier = ?
+      """
+    )
+    defer { sqlite3_finalize(update) }
+    ItemStoreDatabase.bind(update, 1, source.handle.hex)
+    bindOptionalParent(source.parent, to: update, at: 2)
+    ItemStoreDatabase.bind(update, 3, source.name)
+    ItemStoreDatabase.bind(update, 4, source.kind == .folder ? "folder" : "file")
+    ItemStoreDatabase.bindOptional(update, 5, source.size)
+    ItemStoreDatabase.bind(update, 6, ItemStoreWriter.seconds(source.creationDate))
+    ItemStoreDatabase.bindOptional(
+      update, 7, source.modificationDate.map(ItemStoreWriter.seconds))
+    ItemStoreDatabase.bindOptional(update, 8, source.fingerprint)
+    ItemStoreDatabase.bind(update, 9, Int64(sequence))
+    ItemStoreDatabase.bind(update, 10, identifier.hex)
+    _ = try ItemStoreDatabase.step(update, in: handle)
+  }
+
+  private func delete(
+    _ identifier: ItemIdentifier,
+    recordsHalf: Bool,
+    sequence: UInt64
+  ) throws {
+    if recordsHalf, let item = try? loadItem(identifier) {
+      try ItemStoreVersionHalves.recordRemoval(of: item, now: now, in: handle)
+    }
     try ItemStoreDatabase.execute(
       handle,
       "DELETE FROM items WHERE identifier = \(Self.quoted(identifier.hex))")
@@ -187,5 +232,24 @@ extension ItemStoreChangeApplication {
   /// user text, so quoting them is safe. Node names bind as parameters.
   static func quoted(_ value: String) -> String {
     "'\(value.replacingOccurrences(of: "'", with: "''"))'"
+  }
+}
+
+extension ItemStoreChangeApplication {
+  /// One final intent per handle; the last report in the batch wins, and a
+  /// replayed batch collapses to the same intents.
+  static func collapse(
+    _ changes: [MegaNodeChange]
+  ) -> (order: [MegaHandle], final: [MegaHandle: MegaNodeChange]) {
+    var order: [MegaHandle] = []
+    var final: [MegaHandle: MegaNodeChange] = [:]
+    for change in changes {
+      let nodeHandle = change.node.handle
+      if final[nodeHandle] == nil {
+        order.append(nodeHandle)
+      }
+      final[nodeHandle] = change
+    }
+    return (order, final)
   }
 }

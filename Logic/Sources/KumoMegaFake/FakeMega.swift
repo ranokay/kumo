@@ -139,6 +139,14 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     )
   }
 
+  public func fileVersioning() async throws -> Bool {
+    try server.fileVersioning(token: try signedInToken())
+  }
+
+  public func setFileVersioning(_ enabled: Bool) async throws {
+    try server.setFileVersioning(enabled, token: try signedInToken())
+  }
+
   public func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode {
     _ = try fetchedEmail()
     return try server.rename(handle, to: name, token: try signedInToken())

@@ -57,6 +57,11 @@ struct FakeMegaContractTests {
   }
 
   @Test(arguments: MegaFixtures.all)
+  func newVersionFromElsewhere(fixture: MegaFixture) async {
+    await MegaContract.newVersionFromElsewhere(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func downloadsBytesAndProgress(fixture: MegaFixture) async {
     await MegaContract.downloadsBytesAndProgress(context(for: fixture))
   }

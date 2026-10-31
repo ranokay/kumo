@@ -33,6 +33,14 @@ extension FakeMegaServer {
     return node
   }
 
+  private struct PreparedUpload {
+    let node: MegaNode
+    let oldChange: MegaNodeChange?
+    let email: String
+    let split: Bool
+    let newFirst: Bool
+  }
+
   func uploadFile(
     at url: URL,
     named name: String,
@@ -40,32 +48,88 @@ extension FakeMegaServer {
     token: String
   ) throws -> MegaNode {
     let contents = try Data(contentsOf: url)
-    let (node, email) = try state.withLock { state -> (MegaNode, String) in
-      guard let email = state.sessions[token], var account = state.accounts[email] else {
-        throw MegaError.sessionExpired
-      }
-      guard let parentNode = account.nodes[parent] else {
-        throw MegaError.nodeNotFound(parent)
-      }
-      guard parentNode.kind == .folder else {
-        throw MegaError.nodeNotFound(parent)
-      }
-      if account.nodes.values.contains(where: { $0.parent == parent && $0.name == name }) {
-        throw MegaError.alreadyExists(name)
-      }
-      let node = Self.makeNode(
-        kind: .file,
-        parent: parent,
-        name: name,
-        size: Int64(contents.count),
-        contents: contents,
-        account: &account
-      )
-      state.accounts[email] = account
-      return (node, email)
+    let prepared = try state.withLock { state in
+      try prepareUpload(contents: contents, name: name, parent: parent, token: token, state: &state)
     }
-    emit(MegaNodeChangeBatch(changes: [MegaNodeChange(node: node, isRemoved: false)]), from: email)
-    return node
+    emitUpload(prepared)
+    return prepared.node
+  }
+
+  private func prepareUpload(
+    contents: Data,
+    name: String,
+    parent: MegaHandle,
+    token: String,
+    state: inout State
+  ) throws -> PreparedUpload {
+    guard let email = state.sessions[token], var account = state.accounts[email] else {
+      throw MegaError.sessionExpired
+    }
+    guard let parentNode = account.nodes[parent], parentNode.kind == .folder else {
+      throw MegaError.nodeNotFound(parent)
+    }
+    if account.nodes.values.contains(where: {
+      $0.parent == parent && $0.name == name && $0.kind == .folder
+    }) {
+      throw MegaError.alreadyExists(name)
+    }
+    let existing = account.nodes.values.first {
+      $0.parent == parent && $0.name == name && $0.kind == .file
+    }
+    let node = Self.makeNode(
+      kind: .file,
+      parent: parent,
+      name: name,
+      size: Int64(contents.count),
+      contents: contents,
+      account: &account
+    )
+    let oldChange = applyVersioning(existing: existing, node: node, account: &account)
+    state.accounts[email] = account
+    return PreparedUpload(
+      node: node,
+      oldChange: oldChange,
+      email: email,
+      split: account.splitsVersionChanges,
+      newFirst: account.deliversNewVersionFirst
+    )
+  }
+
+  /// MEGA keeps the old node under the new file when versioning is on, and
+  /// deletes it when versioning is off (`docs/research/mega-node-handles.md`).
+  private func applyVersioning(
+    existing: MegaNode?,
+    node: MegaNode,
+    account: inout Account
+  ) -> MegaNodeChange? {
+    guard let existing else { return nil }
+    if account.versioningEnabled {
+      let old = Self.copy(existing, name: existing.name, parent: node.handle)
+      account.nodes[existing.handle] = old
+      return MegaNodeChange(node: old, isRemoved: false)
+    }
+    account.nodes.removeValue(forKey: existing.handle)
+    account.contents.removeValue(forKey: existing.handle)
+    return MegaNodeChange(node: existing, isRemoved: true)
+  }
+
+  private func emitUpload(_ prepared: PreparedUpload) {
+    let newChange = MegaNodeChange(node: prepared.node, isRemoved: false)
+    guard let oldChange = prepared.oldChange else {
+      emit(MegaNodeChangeBatch(changes: [newChange]), from: prepared.email)
+      return
+    }
+    if prepared.split {
+      let batches =
+        prepared.newFirst
+        ? [[newChange], [oldChange]]
+        : [[oldChange], [newChange]]
+      for changes in batches {
+        emit(MegaNodeChangeBatch(changes: changes), from: prepared.email)
+      }
+    } else {
+      emit(MegaNodeChangeBatch(changes: [oldChange, newChange]), from: prepared.email)
+    }
   }
 
   func rename(_ handle: MegaHandle, to name: String, token: String) throws -> MegaNode {

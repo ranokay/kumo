@@ -42,6 +42,48 @@ struct ItemStoreMigrationTests {
     #expect(try reader.item(at: ["new.txt"]) != nil)
   }
 
+  @Test func anOldStoreGainsVersionHalves() throws {
+    let directory = try makeTemporaryDirectory("store-version-migration")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    let root = MegaHandle(0xA100)
+    let identifier = ItemIdentifier(rawValue: 0x1234)
+    try writeOldStore(url: url, root: root, identifier: identifier)
+
+    // The writer's initializer creates the table the same way it migrates the
+    // change journal, before any change batch runs.
+    let writer = try ItemStoreWriter(url: url)
+    let reader = ItemStoreReader(url: url)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let old = MegaNode(
+      handle: MegaHandle(0xB100),
+      parent: root,
+      name: "old.txt",
+      kind: .file,
+      size: 3,
+      creationDate: Date(timeIntervalSince1970: 1_800_000_000),
+      modificationDate: Date(timeIntervalSince1970: 1_800_000_000),
+      fingerprint: nil
+    )
+    try writer.applyChanges([MegaNodeChange(node: old, isRemoved: true)], now: now)
+
+    let added = MegaNode(
+      handle: MegaHandle(0xD500),
+      parent: root,
+      name: "old.txt",
+      kind: .file,
+      size: 4,
+      creationDate: Date(timeIntervalSince1970: 1_800_000_100),
+      modificationDate: Date(timeIntervalSince1970: 1_800_000_100),
+      fingerprint: nil
+    )
+    try writer.applyChanges([MegaNodeChange(node: added, isRemoved: false)], now: now)
+
+    let row = try #require(try reader.item(at: ["old.txt"]))
+    #expect(row.identifier == identifier, "the migrated store lost the version link")
+    #expect(row.handle == added.handle)
+  }
+
   private func writeOldStore(
     url: URL,
     root: MegaHandle,

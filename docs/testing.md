@@ -49,7 +49,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - `mise run extension-tests` runs the extension class against temporary item stores, in a test process with no fileproviderd.
 - `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
 - `mise run live-tests` runs the live suite against Kumo Dev installed at `~/Applications/Kumo Dev/Kumo.app`. Add `-- --release-gate` to run the `large`-tagged scenarios. Add `-- --only OPEN-1,FEED` to run only the named scenarios and areas, which is how the merge gate runs the areas a change touches. It takes the live lock, builds and installs Kumo Dev from its own worktree, asks the running app for every Drive's `userEnabled` over the debug socket before any scenario work, and stops naming each turned-off Drive and its Finder folder. It reads `kumo-test-mega`'s password from the login keychain, sends it to the app's `signIn` command, and never retries a failed test. It saves `/usr/bin/log show --info` for the run window to `build/live/<run id>/kumo-window.log` beside its results.
-- `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- sessions kumo-test-mega` lists the account's sessions, including the CLI's own. `mise run cli -- mkdir|add|rename|move|remove ...` are the write commands a second writer uses; each refuses any path outside `/Kumo tests/`, so the read-only fixtures cannot be changed or deleted. `scripts/run-live-tests.sh` builds this CLI before the live suite, and `KUMO_MEGA_CLI` overrides its path.
+- `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- sessions kumo-test-mega` lists the account's sessions, including the CLI's own. `mise run cli -- mkdir|add|version|rename|move|remove ...` are the write commands a second writer uses; `version` uploads a local file as a new Version of the file at the path. Each refuses any path outside `/Kumo tests/`, so the read-only fixtures cannot be changed or deleted. `scripts/run-live-tests.sh` builds this CLI before the live suite, and `KUMO_MEGA_CLI` overrides its path.
 - Each SDK or live run works only inside `/Kumo tests/<run id>/` in the test account's Cloud Drive, and deletes that folder for good when done. Each run first deletes run folders older than a day.
 - The sample tree and the three sample Shared folders from [Create a test MEGA account for agents](https://github.com/ranokay/kumo/issues/10) are read-only fixtures. A scenario that changes or revokes access makes a fresh Shared folder from the second account, named with the run ID, so its rescue lands in its own `Recovered/<name>`.
 - One live run at a time. `mise run live-tests` takes `~/Library/Caches/dev.ranokay.kumo/live.lock` outside `~/Library/CloudStorage/`, then installs Kumo Dev from its own worktree. A second session waits up to 30 minutes, printing the holder's worktree and PID, then fails.
@@ -94,6 +94,10 @@ From [How do MEGA changes reach Finder?](https://github.com/ranokay/kumo/issues/
 | FEED-8 | Tombstones prune after 30 days on the injected clock | Logic, Extension |
 | FEED-9 | The working-set signal comes 1 second after a change, with at most one in flight per Drive | Logic |
 | FEED-10 | A batch delivered during sign-in's fetch is held until the store write; one delivered during resume's fetch lands in the existing store | Logic |
+| FEED-11 | A new Version from elsewhere with versioning on keeps the item's identifier and takes the new handle as its content version | Logic, SDK |
+| FEED-12 | With versioning off, a file removed and a file of the same name added in the same folder and batch keep the identifier | Logic, SDK |
+| FEED-13 | The two halves in separate callbacks, in either order, leave one live item with the original identifier within the 1-second signal; an unpaired old node is tombstoned | Logic |
+| FEED-14 | A downloaded file given a new Version with the test CLI keeps its identifier, read through the debug socket | Live |
 
 ### CONF: conflicts
 
@@ -310,6 +314,11 @@ Each runs once, in the build ticket for its feature, and its result goes into a 
 | MEASURE-2 | On macOS 27, whether `.downloadEagerlyAndKeepDownloaded` downloads a folder's tree without Kumo's requests | [#17](https://github.com/ranokay/kumo/issues/17) |
 | MEASURE-3 | Whether `requestDownloadForItem` on a file brings in parent folders that haven't been enumerated | [#17](https://github.com/ranokay/kumo/issues/17) |
 | MEASURE-4 | Whether a sandboxed extension reaches the sandboxed app over a Unix-domain socket in the app group under Personal Team signing | [#13](https://github.com/ranokay/kumo/issues/13), ADR-0002 |
+
+MEASURE-1 ran on 2026-11-01: 40 new Versions, 20 in each versioning mode, all
+arrived in one callback and none more than 1 second apart. The method, the
+harness and the raw output are in
+[mega-version-batches](research/mega-version-batches.md).
 
 ## Manual checklist
 
