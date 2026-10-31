@@ -16,10 +16,6 @@
     /// before fileproviderd enumerates them.
     case holdWorkingSetSignal(id: UUID, account: String)
     case releaseWorkingSetSignal(id: UUID, account: String)
-    /// fileproviderd's user-visible URL for an item identifier. It answers
-    /// without enumerating the item's folder, so a live test can read where the
-    /// system placed an item before anything materializes it on disk.
-    case visibleItem(id: UUID, account: String, item: String)
   }
 
   extension DebugRequest: CustomStringConvertible, CustomDebugStringConvertible {
@@ -33,7 +29,6 @@
       case .evictItem: return "evictItem"
       case .holdWorkingSetSignal: return "holdWorkingSetSignal"
       case .releaseWorkingSetSignal: return "releaseWorkingSetSignal"
-      case .visibleItem: return "visibleItem"
       }
     }
 
@@ -45,8 +40,7 @@
         .readRow(let id, _, _),
         .evictItem(let id, _, _),
         .holdWorkingSetSignal(let id, _),
-        .releaseWorkingSetSignal(let id, _),
-        .visibleItem(let id, _, _):
+        .releaseWorkingSetSignal(let id, _):
         return id
       }
     }
@@ -67,8 +61,6 @@
         return "holdWorkingSetSignal(id: \(id.uuidString), account: \(account))"
       case .releaseWorkingSetSignal(let id, let account):
         return "releaseWorkingSetSignal(id: \(id.uuidString), account: \(account))"
-      case .visibleItem(let id, let account, let item):
-        return "visibleItem(id: \(id.uuidString), account: \(account), item: \(item))"
       }
     }
 
@@ -91,7 +83,6 @@
     case evicted(id: UUID)
     case signalHeld(id: UUID)
     case signalReleased(id: UUID)
-    case visibleItem(id: UUID, path: String)
     case failure(id: UUID, reason: String)
   }
 
@@ -121,7 +112,6 @@
       case account
       case timeout
       case path
-      case item
     }
 
     private enum Kind: String, Codable {
@@ -132,7 +122,6 @@
       case evictItem
       case holdWorkingSetSignal
       case releaseWorkingSetSignal
-      case visibleItem
     }
 
     public init(from decoder: any Decoder) throws {
@@ -175,12 +164,6 @@
           id: id,
           account: try container.decode(String.self, forKey: .account)
         )
-      case .visibleItem:
-        self = .visibleItem(
-          id: id,
-          account: try container.decode(String.self, forKey: .account),
-          item: try container.decode(String.self, forKey: .item)
-        )
       }
     }
 
@@ -218,11 +201,6 @@
         try container.encode(Kind.releaseWorkingSetSignal, forKey: .kind)
         try container.encode(id, forKey: .id)
         try container.encode(account, forKey: .account)
-      case .visibleItem(let id, let account, let item):
-        try container.encode(Kind.visibleItem, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-        try container.encode(item, forKey: .item)
       }
     }
   }
@@ -247,7 +225,6 @@
       case evicted
       case signalHeld
       case signalReleased
-      case visibleItem
       case failure
     }
 
@@ -276,11 +253,6 @@
         self = .signalHeld(id: id)
       case .signalReleased:
         self = .signalReleased(id: id)
-      case .visibleItem:
-        self = .visibleItem(
-          id: id,
-          path: try container.decode(String.self, forKey: .path)
-        )
       case .failure:
         self = .failure(
           id: id,
@@ -318,10 +290,6 @@
       case .signalReleased(let id):
         try container.encode(Kind.signalReleased, forKey: .kind)
         try container.encode(id, forKey: .id)
-      case .visibleItem(let id, let path):
-        try container.encode(Kind.visibleItem, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(path, forKey: .path)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)
         try container.encode(id, forKey: .id)

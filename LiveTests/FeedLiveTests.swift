@@ -46,21 +46,18 @@ struct FeedLiveTests {
       try app.releaseWorkingSetSignal(account: email)
       released = true
 
-      // Read fileproviderd's own placement without listing the run folder or
-      // the renamed parent. A folder listing would materialize the child
-      // through a folder enumerator and could hide a rejected working-set
-      // change.
-      let childURL = try app.visibleURL(account: email, item: child.identifier)
-      #expect(
-        childURL.lastPathComponent == local.lastPathComponent,
-        "the child's visible URL is \(childURL.path)")
-      #expect(
-        childURL.deletingLastPathComponent().lastPathComponent == "renamed",
-        "the child sits under \(childURL.deletingLastPathComponent().lastPathComponent), not renamed"
+      // Read fileproviderd's snapshot, which the working-set change wrote,
+      // without listing the run folder or the renamed parent. A folder
+      // listing would materialize the child through a folder enumerator and
+      // could hide a rejected working-set change.
+      try await waitForSnapshotItem(
+        app,
+        identifier: child.identifier,
+        parent: renamed.identifier,
+        timeout: 60
       )
-      #expect(
-        childURL.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
-          == run.name)
+      let childURL = runURL.appendingPathComponent("renamed", isDirectory: true)
+        .appendingPathComponent(local.lastPathComponent)
       let evaluated = try await waitForEvaluate(
         app, url: childURL, identifier: child.identifier, timeout: 30)
       #expect(
@@ -248,6 +245,26 @@ extension FeedLiveTests {
       "Finder never showed \(url.path) as \(identifier)"
         + (downloaded.map { " downloaded=\($0)" } ?? "")
     )
+  }
+
+  /// fileproviderd's snapshot tree names each item's identifier and parent
+  /// identifier. It is the daemon's own state, not a folder enumeration.
+  func waitForSnapshotItem(
+    _ app: LiveApp,
+    identifier: String,
+    parent: String,
+    timeout: TimeInterval
+  ) async throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      let dump = try? app.fileProviderStateDump()
+      if let dump, dump.contains("s:\(identifier) p:\(parent)") {
+        return
+      }
+      try await Task.sleep(for: .milliseconds(500))
+    }
+    throw LiveFailure.unexpected(
+      "fileproviderd never placed \(identifier) under \(parent) in its snapshot")
   }
 
   func waitForGone(_ app: LiveApp, url: URL, timeout: TimeInterval) async throws {

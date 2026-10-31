@@ -99,8 +99,6 @@
         return await handleWorkingSetSignal(id: id, account: account, hold: true)
       case .releaseWorkingSetSignal(let id, let account):
         return await handleWorkingSetSignal(id: id, account: account, hold: false)
-      case .visibleItem(let id, let account, let item):
-        return await handleVisibleItem(id: id, account: account, item: item)
       }
     }
 
@@ -201,25 +199,6 @@
         )
         return .failure(id: id, reason: String(describing: error))
       }
-    }
-
-    private func handleVisibleItem(
-      id: UUID,
-      account: String,
-      item: String
-    ) async -> DebugAnswer {
-      guard let service, let record = service.account(email: account) else {
-        return .failure(id: id, reason: "no Account for \(account)")
-      }
-      guard
-        let url = await service.fileProvider.userVisibleURL(
-          driveIdentifier: record.domainIdentifier,
-          itemIdentifier: item
-        )
-      else {
-        return .failure(id: id, reason: "no user-visible URL for \(item)")
-      }
-      return .visibleItem(id: id, path: url.path)
     }
 
     private func handleEvictItem(id: UUID, account: String, path: String) async -> DebugAnswer {

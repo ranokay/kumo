@@ -14,7 +14,6 @@ struct DebugProtocolTests {
       .readRow(id: id, account: "kumo@example.com", path: "Photos/a.jpg"),
       .holdWorkingSetSignal(id: id, account: "kumo@example.com"),
       .releaseWorkingSetSignal(id: id, account: "kumo@example.com"),
-      .visibleItem(id: id, account: "kumo@example.com", item: "0123456789abcdef"),
     ]
     for request in requests {
       let envelope = DebugRequestEnvelope(token: "test-token", request: request)
@@ -58,7 +57,6 @@ struct DebugProtocolTests {
       ),
       .signalHeld(id: id),
       .signalReleased(id: id),
-      .visibleItem(id: id, path: "/Users/test/Drive/renamed/child.txt"),
       .failure(id: id, reason: "no row"),
     ]
     for answer in answers {

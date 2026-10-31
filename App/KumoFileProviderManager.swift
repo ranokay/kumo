@@ -159,20 +159,6 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     }
   }
 
-  /// fileproviderd's user-visible URL for an item identifier. It answers
-  /// without asking the extension to enumerate the item's folder.
-  func userVisibleURL(driveIdentifier: String, itemIdentifier: String) async -> URL? {
-    guard let manager = await manager(for: driveIdentifier) else { return nil }
-    let box = ManagerBox(manager)
-    return await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
-      box.manager.getUserVisibleURL(
-        for: NSFileProviderItemIdentifier(itemIdentifier)
-      ) { url, error in
-        continuation.resume(returning: error == nil ? url : nil)
-      }
-    }
-  }
-
   /// Turns a downloaded item back into a Placeholder (Finder's Remove Download).
   func evictItem(driveIdentifier: String, itemIdentifier: String) async throws {
     guard let manager = await manager(for: driveIdentifier) else {

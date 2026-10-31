@@ -32,20 +32,28 @@ extension LiveApp {
     print("live held the working-set signal for \(account)")
   }
 
-  /// fileproviderd's user-visible URL for an item identifier, without listing
-  /// the item's folder.
-  func visibleURL(account: String, item: String) throws -> URL {
-    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 30).send(
-      .visibleItem(id: UUID(), account: account, item: item)
-    )
-    switch answer {
-    case .visibleItem(_, let path):
-      return URL(fileURLWithPath: path)
-    case .failure(_, let reason):
-      throw LiveFailure.unexpected("visible item failed: \(reason)")
-    default:
-      throw LiveFailure.unexpected("unexpected visible-item answer \(answer)")
+  /// `fileproviderctl dump`, which reads fileproviderd's snapshot and job
+  /// state without calling the extension.
+  func fileProviderStateDump() throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/fileproviderctl")
+    process.arguments = ["dump"]
+    let output = Pipe()
+    let errors = Pipe()
+    process.standardOutput = output
+    process.standardError = errors
+    try process.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    let errorData = errors.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    let text = String(data: data, encoding: .utf8) ?? ""
+    guard process.terminationStatus == 0 else {
+      let errorText = String(data: errorData, encoding: .utf8) ?? ""
+      throw LiveFailure.commandFailed(
+        "fileproviderctl dump failed: \(errorText.trimmingCharacters(in: .whitespacesAndNewlines))"
+      )
     }
+    return text
   }
 
   func releaseWorkingSetSignal(account: String) throws {
