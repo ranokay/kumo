@@ -46,13 +46,21 @@ struct FeedLiveTests {
       try app.releaseWorkingSetSignal(account: email)
       released = true
 
-      let parentURL = runURL.appendingPathComponent("renamed", isDirectory: true)
-      let childURL = parentURL.appendingPathComponent(local.lastPathComponent)
-      // A remote folder is materialized when its parent is enumerated. Listing
-      // the run folder and then the renamed parent makes the child visible to
-      // fileproviderctl without depending on a later background scan.
-      try await waitForFolderEntry(runURL, name: "renamed", timeout: 30)
-      try await waitForFolderEntry(parentURL, name: local.lastPathComponent, timeout: 30)
+      // Read fileproviderd's own placement without listing the run folder or
+      // the renamed parent. A folder listing would materialize the child
+      // through a folder enumerator and could hide a rejected working-set
+      // change.
+      let childURL = try app.visibleURL(account: email, item: child.identifier)
+      #expect(
+        childURL.lastPathComponent == local.lastPathComponent,
+        "the child's visible URL is \(childURL.path)")
+      #expect(
+        childURL.deletingLastPathComponent().lastPathComponent == "renamed",
+        "the child sits under \(childURL.deletingLastPathComponent().lastPathComponent), not renamed"
+      )
+      #expect(
+        childURL.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
+          == run.name)
       let evaluated = try await waitForEvaluate(
         app, url: childURL, identifier: child.identifier, timeout: 30)
       #expect(
@@ -240,24 +248,6 @@ extension FeedLiveTests {
       "Finder never showed \(url.path) as \(identifier)"
         + (downloaded.map { " downloaded=\($0)" } ?? "")
     )
-  }
-
-  func waitForFolderEntry(
-    _ folder: URL,
-    name: String,
-    timeout: TimeInterval
-  ) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if let entries = try? FileManager.default.contentsOfDirectory(
-        at: folder, includingPropertiesForKeys: nil),
-        entries.contains(where: { $0.lastPathComponent == name })
-      {
-        return
-      }
-      try await Task.sleep(for: .milliseconds(500))
-    }
-    throw LiveFailure.unexpected("\(folder.path) never listed \(name)")
   }
 
   func waitForGone(_ app: LiveApp, url: URL, timeout: TimeInterval) async throws {

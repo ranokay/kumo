@@ -115,42 +115,6 @@ extension ItemStoreChangeApplication {
     }
   }
 
-  func parentIdentifier(
-    _ parent: MegaHandle?,
-    identities: [MegaHandle: RowIdentity]
-  ) throws -> ItemIdentifier? {
-    guard let parent else {
-      throw ItemStoreError.invalidTree(root)
-    }
-    if parent == root {
-      return nil
-    }
-    guard let identity = identities[parent] else {
-      throw ItemStoreError.invalidTree(parent)
-    }
-    return identity.identifier
-  }
-
-  func loadIdentities() throws -> [MegaHandle: RowIdentity] {
-    let select = try ItemStoreDatabase.prepare(
-      handle, "SELECT handle, identifier, kind FROM items")
-    defer { sqlite3_finalize(select) }
-    var identities: [MegaHandle: RowIdentity] = [:]
-    while try ItemStoreDatabase.step(select, in: handle) {
-      guard let handleText = ItemStoreDatabase.text(select, 0),
-        let raw = UInt64(handleText, radix: 16),
-        let identifierText = ItemStoreDatabase.text(select, 1),
-        let identifier = ItemIdentifier(hex: identifierText),
-        let kindText = ItemStoreDatabase.text(select, 2)
-      else { continue }
-      identities[MegaHandle(raw)] = RowIdentity(
-        identifier: identifier,
-        kind: kindText == "folder" ? .folder : .file
-      )
-    }
-    return identities
-  }
-
   func loadItem(_ identifier: ItemIdentifier) throws -> StoredItem {
     let select = try ItemStoreDatabase.prepare(
       handle,

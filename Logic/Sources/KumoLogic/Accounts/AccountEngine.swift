@@ -75,6 +75,7 @@ public actor AccountEngine {
   var changeApplier: StoreChangeApplier?
   var signalGeneration = 0
   var signalledGeneration = 0
+  var signalStarting = false
   var signalTask: Task<Void, Never>?
   var signalHeld = false
   var signalWaiters: [CheckedContinuation<Void, Never>] = []

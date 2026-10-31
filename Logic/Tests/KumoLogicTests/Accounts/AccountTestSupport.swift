@@ -31,6 +31,8 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     var workingSetSignals: [String] = []
     var signalsInFlight = 0
     var maxSignalsInFlight = 0
+    /// "signal" and "stabilize" in the order the engine reached them.
+    var events: [String] = []
   }
 
   private let storeDirectory: URL
@@ -67,6 +69,10 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     state.withLock { $0.maxSignalsInFlight }
   }
 
+  var events: [String] {
+    state.withLock { $0.events }
+  }
+
   /// Closes the gate so the next working-set signal stays in flight until a
   /// test opens it again.
   func holdWorkingSetSignals() {
@@ -80,6 +86,7 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
   func signalWorkingSet(driveIdentifier: String) async {
     state.withLock { state in
       state.workingSetSignals.append(driveIdentifier)
+      state.events.append("signal")
       state.signalsInFlight += 1
       state.maxSignalsInFlight = max(state.maxSignalsInFlight, state.signalsInFlight)
     }
@@ -138,7 +145,10 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
   }
 
   func waitForStabilization(identifier: String, timeout _: TimeInterval) async throws {
-    state.withLock { $0.stabilizationCalls.append(identifier) }
+    state.withLock { state in
+      state.stabilizationCalls.append(identifier)
+      state.events.append("stabilize")
+    }
     if let stabilizationError { throw stabilizationError }
   }
 

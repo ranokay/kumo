@@ -1,9 +1,10 @@
 import Foundation
 
 extension AccountEngine {
-  /// Waits for fileproviderd to catch up with the Drive and then for Kumo's own
-  /// work. A turned-off Drive never answers `waitForStabilization` (ADR-0015),
-  /// so it fails before the call.
+  /// Finishes Kumo's own work, including a due working-set signal, and then
+  /// waits for fileproviderd to catch up with the Drive. A turned-off Drive
+  /// never answers `waitForStabilization` (ADR-0015), so it fails before the
+  /// call.
   public func waitUntilStable(timeout: TimeInterval) async throws -> StabilityReport {
     let start = Date()
     let deadline = start.addingTimeInterval(max(timeout, 0))
@@ -18,6 +19,12 @@ extension AccountEngine {
       )
     }
 
+    do {
+      try await pending.waitUntilIdle(timeout: max(deadline.timeIntervalSinceNow, 0))
+    } catch {
+      throw StabilityError.timedOut
+    }
+
     let systemTimeout = deadline.timeIntervalSinceNow
     guard systemTimeout > 0 else { throw StabilityError.timedOut }
     do {
@@ -27,12 +34,6 @@ extension AccountEngine {
       )
     } catch {
       throw StabilityError.systemWaitFailed(String(describing: error))
-    }
-
-    do {
-      try await pending.waitUntilIdle(timeout: max(deadline.timeIntervalSinceNow, 0))
-    } catch {
-      throw StabilityError.timedOut
     }
     return StabilityReport(elapsed: Date().timeIntervalSince(start))
   }

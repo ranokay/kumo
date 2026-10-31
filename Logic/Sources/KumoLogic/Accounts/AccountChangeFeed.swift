@@ -34,9 +34,14 @@ extension AccountEngine {
     }
   }
 
-  func storeDidChange() {
+  /// Registers the 1-second signal as Kumo's pending work, so
+  /// `waitUntilStable` cannot return before fileproviderd was told.
+  func storeDidChange() async {
     signalGeneration += 1
-    guard signalTask == nil else { return }
+    guard signalTask == nil, !signalStarting else { return }
+    signalStarting = true
+    await pending.begin()
+    signalStarting = false
     signalTask = Task { [weak self] in
       await self?.runSignals()
     }
@@ -62,5 +67,6 @@ extension AccountEngine {
       signalledGeneration = generation
     }
     signalTask = nil
+    await pending.end()
   }
 }

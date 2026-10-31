@@ -68,6 +68,34 @@ struct AccountChangeSignalTests {
     #expect(harness.manager.maxSignalsInFlight == 1, "two signals overlapped")
   }
 
+  @Test("FEED-9: waitUntilStable waits for a due working-set signal")
+  func stabilityWaitsForSignal() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    _ = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+
+    _ = try await secondWriter(harness, name: "stable.txt")
+    try await waitForSleeper(harness.clock)
+
+    let stable = Task { try await harness.engine.waitUntilStable(timeout: 30) }
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(
+      harness.manager.stabilizationCalls.isEmpty,
+      "the system stabilization wait began before the working-set signal")
+
+    harness.clock.advance(by: 1)
+    _ = try await stable.value
+
+    #expect(harness.manager.workingSetSignals.count == 1)
+    #expect(harness.manager.stabilizationCalls.count == 1)
+    #expect(
+      harness.manager.events == ["signal", "stabilize"],
+      "the signal and the system wait ran in the wrong order: \(harness.manager.events)")
+  }
+
   @Test("FEED-10: a batch during sign-in's fetch is applied after the store write")
   func batchDuringSignInFetch() async throws {
     let harness = try makeHarness()

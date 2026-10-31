@@ -230,6 +230,34 @@ struct ItemStoreChangeTests {
     #expect(try store.reader.item(at: ["New", "inside.txt"]) != nil)
   }
 
+  @Test("FEED-6: a parent moved outside cannot keep a changed child")
+  func parentMovedOutsideDropsChangedChild() throws {
+    let store = try makeStore()
+    defer { store.remove() }
+    let renamedChild = rename(store.file, to: "renamed.csv")
+    let movedFolder = MegaNode(
+      handle: store.folder.handle,
+      parent: nil,
+      name: store.folder.name,
+      kind: .folder,
+      size: nil,
+      creationDate: store.folder.creationDate,
+      modificationDate: nil,
+      fingerprint: nil
+    )
+
+    try store.writer.applyChanges(
+      [
+        MegaNodeChange(node: renamedChild, isRemoved: false),
+        MegaNodeChange(node: movedFolder, isRemoved: false),
+      ],
+      now: now
+    )
+
+    #expect(try store.reader.item(store.folderIdentifier) == nil)
+    #expect(try store.reader.item(store.fileIdentifier) == nil)
+  }
+
   @Test("FEED-6: a nil-parent node is outside the Drive, never a top-level item")
   func nilParentIsOutsideTheDrive() throws {
     let store = try makeStore()

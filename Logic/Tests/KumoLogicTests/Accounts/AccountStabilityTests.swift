@@ -150,11 +150,14 @@ struct AccountStabilityTests {
     } catch let error as AccountEngine.StabilityError {
       #expect(error == .timedOut)
     }
+    #expect(
+      harness.manager.stabilizationCalls.isEmpty,
+      "the system wait began while Kumo's own sign-in was still pending")
 
     await gate.release()
     _ = try await signIn.value
     _ = try await engine.waitUntilStable(timeout: 2)
-    #expect(harness.manager.stabilizationCalls.count == 2)
+    #expect(harness.manager.stabilizationCalls.count == 1)
   }
 }
 

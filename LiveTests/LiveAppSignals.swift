@@ -32,6 +32,22 @@ extension LiveApp {
     print("live held the working-set signal for \(account)")
   }
 
+  /// fileproviderd's user-visible URL for an item identifier, without listing
+  /// the item's folder.
+  func visibleURL(account: String, item: String) throws -> URL {
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 30).send(
+      .visibleItem(id: UUID(), account: account, item: item)
+    )
+    switch answer {
+    case .visibleItem(_, let path):
+      return URL(fileURLWithPath: path)
+    case .failure(_, let reason):
+      throw LiveFailure.unexpected("visible item failed: \(reason)")
+    default:
+      throw LiveFailure.unexpected("unexpected visible-item answer \(answer)")
+    }
+  }
+
   func releaseWorkingSetSignal(account: String) throws {
     let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 30).send(
       .releaseWorkingSetSignal(id: UUID(), account: account)
