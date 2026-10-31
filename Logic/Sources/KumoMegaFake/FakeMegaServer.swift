@@ -41,6 +41,9 @@ public final class FakeMegaServer: Sendable {
     /// SDK replays action packets before it reports the fetch complete.
     var fetchBatches: [MegaNodeChangeBatch] = []
     var storageStreams: [UUID: AsyncStream<MegaStorageState>.Continuation] = [:]
+    /// The Account each storage stream belongs to, while that client is signed
+    /// in. MEGA pushes a storage change only to that Account's session.
+    var storageEmails: [UUID: String] = [:]
   }
 
   let state: Mutex<State>
@@ -117,40 +120,13 @@ public final class FakeMegaServer: Sendable {
   public func setStorageState(_ newState: MegaStorageState, for email: String) {
     let streams = state.withLock { state -> [AsyncStream<MegaStorageState>.Continuation] in
       state.accounts[email]?.storageState = newState
-      return Array(state.storageStreams.values)
+      return state.storageStreams.compactMap { id, stream in
+        state.storageEmails[id] == email ? stream : nil
+      }
     }
     for stream in streams {
       stream.yield(newState)
     }
-  }
-
-  func storageState(for email: String) throws -> MegaStorageState {
-    try state.withLock { state in
-      guard let account = state.accounts[email] else {
-        throw MegaError.notSignedIn
-      }
-      return account.storageState
-    }
-  }
-
-  func accountDetails(for email: String) throws -> MegaAccountDetails {
-    try state.withLock { state in
-      guard let account = state.accounts[email] else {
-        throw MegaError.notSignedIn
-      }
-      return account.details
-    }
-  }
-
-  func addStorageStream(
-    _ id: UUID,
-    _ continuation: AsyncStream<MegaStorageState>.Continuation
-  ) {
-    state.withLock { $0.storageStreams[id] = continuation }
-  }
-
-  func removeStorageStream(_ id: UUID) {
-    state.withLock { _ = $0.storageStreams.removeValue(forKey: id) }
   }
 
   func recordRetry(email: String) {
@@ -307,4 +283,46 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
+}
+
+extension FakeMegaServer {
+  func storageState(for email: String) throws -> MegaStorageState {
+    try state.withLock { state in
+      guard let account = state.accounts[email] else {
+        throw MegaError.notSignedIn
+      }
+      return account.storageState
+    }
+  }
+
+  func accountDetails(for email: String) throws -> MegaAccountDetails {
+    try state.withLock { state in
+      guard let account = state.accounts[email] else {
+        throw MegaError.notSignedIn
+      }
+      return account.details
+    }
+  }
+
+  func addStorageStream(
+    _ id: UUID,
+    _ continuation: AsyncStream<MegaStorageState>.Continuation
+  ) {
+    state.withLock { $0.storageStreams[id] = continuation }
+  }
+
+  func removeStorageStream(_ id: UUID) {
+    state.withLock { state in
+      _ = state.storageStreams.removeValue(forKey: id)
+      _ = state.storageEmails.removeValue(forKey: id)
+    }
+  }
+
+  func bindStorageStream(_ id: UUID, email: String) {
+    state.withLock { $0.storageEmails[id] = email }
+  }
+
+  func unbindStorageStream(_ id: UUID) {
+    state.withLock { _ = $0.storageEmails.removeValue(forKey: id) }
+  }
 }

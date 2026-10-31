@@ -54,7 +54,9 @@ final class AppRuntime: ObservableObject {
   var panelSnapshot: PanelSnapshot {
     StatusModel.snapshot(
       PanelInput(
-        accounts: accounts.compactMap { panelAccounts[$0.domainIdentifier] },
+        accounts: accounts.map { record in
+          panelAccounts[record.domainIdentifier] ?? PanelAccount(record: record)
+        },
         banners: [],
         paused: false,
         selectedChip: selectedChip,

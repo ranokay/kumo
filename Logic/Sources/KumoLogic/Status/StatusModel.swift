@@ -64,6 +64,13 @@ public struct PanelAccount: Sendable, Equatable, Identifiable {
     self.storageState = storageState
   }
 
+  /// The Account as the panel can show it before the engine has read storage,
+  /// or after a failed resume. Its chip and footer row exist with the figures
+  /// unknown.
+  public init(record: AccountRecord) {
+    self.init(email: record.email, storage: nil, storageState: nil)
+  }
+
   public var id: String {
     email
   }

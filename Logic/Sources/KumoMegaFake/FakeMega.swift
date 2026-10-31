@@ -52,6 +52,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       state.fetchedNodes = false
     }
     rebindChangeListener()
+    server.bindStorageStream(streamID, email: session.account.email)
     return session
   }
 
@@ -62,6 +63,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       state.fetchedNodes = false
     }
     rebindChangeListener()
+    server.bindStorageStream(streamID, email: account.email)
     return account.userHandle
   }
 
@@ -257,16 +259,19 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       return session.token
     }
     let wasValid = server.logout(token: token)
-    let cleared = state.withLock { state -> Bool in
+    let remainingEmail = state.withLock { state -> String? in
       // A concurrent sign-in may have started a newer Session; keep it.
       if state.session?.token == token {
         state.session = nil
         state.fetchedNodes = false
-        return true
+        return nil
       }
-      return false
+      return state.session?.account.email
     }
-    if cleared {
+    if let remainingEmail {
+      server.bindStorageStream(streamID, email: remainingEmail)
+    } else {
+      server.unbindStorageStream(streamID)
       server.removeChangeListener(changeListenerID)
     }
     if !wasValid {

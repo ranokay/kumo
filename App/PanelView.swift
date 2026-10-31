@@ -16,6 +16,14 @@ struct PanelView: View {
     VStack(spacing: 0) {
       header(snapshot)
       Divider()
+      if snapshot.footer.isEmpty {
+        Button("Sign In…") {
+          runtime.showSignInWindow()
+        }
+        .buttonStyle(.borderedProminent)
+        .padding(16)
+        .frame(maxWidth: .infinity)
+      }
       if !snapshot.banners.isEmpty {
         banners(snapshot)
       }

@@ -175,7 +175,7 @@ public actor AccountEngine {
       observeChanges(mega, holding: true)
       try await mega.fetchNodes(progress: progress)
       let account = try await mega.account()
-      let panelAccount = try await loadPanelAccount(mega, email: account.email)
+      let panelAccount = await loadPanelAccount(mega, email: account.email)
       let root = try await mega.rootNode()
       let nodes = try await cloudDriveNodes(mega, root: root.handle)
 
@@ -267,7 +267,7 @@ public actor AccountEngine {
       let handle = try await mega.resume(session)
       observeChanges(mega, holding: false)
       try await mega.fetchNodes(progress: progress)
-      let panelAccount = try await loadPanelAccount(mega, email: record.email)
+      let panelAccount = await loadPanelAccount(mega, email: record.email)
 
       let root = try await mega.rootNode()
       let reader = ItemStoreReader(url: storeFileURL)
@@ -322,12 +322,15 @@ public actor AccountEngine {
 }
 
 extension AccountEngine {
+  /// Storage figures are a footer detail, not a condition of the Account
+  /// working. A failed read leaves them unknown, and the next storage event
+  /// fills them in.
   private func loadPanelAccount(
     _ mega: any MegaProtocol,
     email: String
-  ) async throws -> PanelAccount {
-    let details = try await mega.accountDetails()
-    let storageState = try await mega.storageState()
+  ) async -> PanelAccount {
+    let details = try? await mega.accountDetails()
+    let storageState = try? await mega.storageState()
     return PanelAccount(email: email, storage: details, storageState: storageState)
   }
 

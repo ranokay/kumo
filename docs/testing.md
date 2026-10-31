@@ -194,7 +194,8 @@ From [The menu-bar panel and Settings window](https://github.com/ranokay/kumo/is
 | PANEL-5 | The menu bar state picks error over warning over the grey paused dot over normal | Logic |
 | PANEL-6 | The header lists All and one chip per Account, and the footer has one row per Account with storage and MEGA's storage tone | Logic |
 | PANEL-7 | Appearance defaults to System and keeps a saved choice | Logic |
-| PANEL-8 | The engine publishes an Account's details and storage state at sign-in and resume, and republishes it when MEGA reports a storage-state change | Logic |
+| PANEL-8 | The engine publishes an Account's details and storage state at sign-in and resume, and republishes it when MEGA reports a storage-state change. A failed storage read leaves the figures unknown and still signs in or resumes; a later event fills them | Logic |
+| PANEL-9 | An Account has a chip and a footer row from its record alone, before resume and after a failed resume, with storage unavailable | Logic |
 
 ### ACCOUNT: signing in and out
 
