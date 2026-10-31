@@ -1,6 +1,7 @@
 import Foundation
 import KumoLogic
 import KumoMegaFake
+import Synchronization
 import Testing
 
 @Suite("Account panel values")
@@ -86,10 +87,11 @@ struct AccountStorageTests {
     #expect(panelAccount.storage == nil)
     #expect(panelAccount.storageState == nil)
 
+    harness.factory.mega.setStorageReadsFail(false)
     harness.factory.mega.emit(.orange)
     let update = await waitForStorageState(.orange, from: harness.engine)
     #expect(update?.storageState == .orange)
-    #expect(update?.storage == nil)
+    #expect(update?.storage == harness.fixture.accountDetails)
   }
 
   @Test("PANEL-8: resume survives a failed storage read and a later event fills it")
@@ -120,10 +122,11 @@ struct AccountStorageTests {
     #expect(panelAccount.storage == nil)
     #expect(panelAccount.storageState == nil)
 
+    factory.mega.setStorageReadsFail(false)
     factory.mega.emit(.orange)
     let update = await waitForStorageState(.orange, from: resumed)
     #expect(update?.storageState == .orange)
-    #expect(update?.storage == nil)
+    #expect(update?.storage == harness.fixture.accountDetails)
   }
 
   @Test("PANEL-9: an Account has a chip and footer row before resume and after a failed resume")
@@ -269,6 +272,7 @@ private final class StorageFailingMega: MegaProtocol, @unchecked Sendable {
   private let inner: any MegaProtocol
   private let changes: AsyncStream<MegaStorageState>
   private let continuation: AsyncStream<MegaStorageState>.Continuation
+  private let storageReadsFail = Mutex(true)
 
   init(inner: any MegaProtocol) {
     self.inner = inner
@@ -284,15 +288,22 @@ private final class StorageFailingMega: MegaProtocol, @unchecked Sendable {
     continuation.yield(state)
   }
 
-  // The protocol calls are async; these failures answer without suspension.
-  // swiftlint:disable:next async_without_await
-  func accountDetails() async throws -> MegaAccountDetails {
-    throw MegaError.mega(code: -2, message: "account details unavailable")
+  func setStorageReadsFail(_ fail: Bool) {
+    storageReadsFail.withLock { $0 = fail }
   }
 
-  // swiftlint:disable:next async_without_await
+  func accountDetails() async throws -> MegaAccountDetails {
+    if storageReadsFail.withLock({ $0 }) {
+      throw MegaError.mega(code: -2, message: "account details unavailable")
+    }
+    return try await inner.accountDetails()
+  }
+
   func storageState() async throws -> MegaStorageState {
-    throw MegaError.mega(code: -2, message: "storage state unavailable")
+    if storageReadsFail.withLock({ $0 }) {
+      throw MegaError.mega(code: -2, message: "storage state unavailable")
+    }
+    return try await inner.storageState()
   }
 
   func storageStateChanges() -> AsyncStream<MegaStorageState> {
