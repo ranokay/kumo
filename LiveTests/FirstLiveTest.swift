@@ -10,7 +10,10 @@ struct FirstLiveTest {
   private let itemPath = "Photos/2025/Trip/IMG_0001.jpg"
   private let largeVideoPath = "Videos/large-test-pattern.mp4"
 
-  @Test("BROWSE-6: a never-opened folder's row matches fileproviderctl evaluate")
+  @Test(
+    "BROWSE-6: a never-opened folder's row matches fileproviderctl evaluate",
+    .scenario("BROWSE-6")
+  )
   func rowInNeverOpenedFolder() async throws {
     let config = try LiveConfig.load()
     try await withLiveApp { app, email, _ in
@@ -28,7 +31,8 @@ struct FirstLiveTest {
   @Test(
     "BROWSE-7: the 602 MB video's row is listed",
     .tags(.large),
-    .enabled(if: LiveConfig.releaseGate)
+    .enabled(if: LiveConfig.releaseGate),
+    .scenario("BROWSE-7")
   )
   func largeVideoRow() async throws {
     try await withLiveApp { app, email, _ in

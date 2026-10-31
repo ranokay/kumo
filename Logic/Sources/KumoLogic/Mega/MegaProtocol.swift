@@ -106,6 +106,28 @@ public struct MegaAccount: Sendable, Equatable {
   }
 }
 
+/// The storage figures MEGA reports for an Account. Kumo computes no threshold
+/// of its own; the storage state below says how full MEGA considers it.
+public struct MegaAccountDetails: Sendable, Equatable {
+  public let storageUsed: Int64
+  public let storageTotal: Int64
+
+  public init(storageUsed: Int64, storageTotal: Int64) {
+    self.storageUsed = storageUsed
+    self.storageTotal = storageTotal
+  }
+}
+
+/// MEGA's own storage state (`MegaApi::STORAGE_STATE_*`). Green is normal,
+/// orange is almost full, red is full and stops uploads, and paywall is a full
+/// Account MEGA has put behind its paywall.
+public enum MegaStorageState: String, Sendable, Equatable, CaseIterable {
+  case green
+  case orange
+  case red
+  case paywall
+}
+
 /// What Kumo keeps for an Account instead of its password.
 public struct MegaSession: Sendable, Equatable {
   public let token: String
@@ -195,6 +217,8 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
   case sessionRowMissing
   /// MEGA has no email for the Account after `fetchNodes`.
   case missingAccountEmail
+  /// MEGA's account-details request returned no details.
+  case missingAccountDetails
   /// A session-list row carried no user agent.
   case missingUserAgent
   /// A download or upload was cancelled, either by the user or by Kumo.
@@ -214,6 +238,7 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
     case .missingUserHandle: return "MEGA returned no user handle"
     case .sessionRowMissing: return "MEGA's session list has no current row"
     case .missingAccountEmail: return "MEGA has no email for the Account"
+    case .missingAccountDetails: return "MEGA returned no account details"
     case .missingUserAgent: return "the session row has no user agent"
     case .cancelled: return "cancelled"
     case .mega(let code, let message): return "MEGA error \(code): \(message)"
@@ -238,6 +263,7 @@ extension MegaError: CustomNSError {
     case .missingUserHandle: return -1004
     case .sessionRowMissing: return -1005
     case .missingAccountEmail: return -1006
+    case .missingAccountDetails: return -1010
     case .missingUserAgent: return -1007
     case .cancelled: return -1008
     case .mega(let code, _): return code
@@ -260,6 +286,13 @@ public protocol MegaProtocol: Sendable {
   /// `fetchNodes` (`src/megaapi_impl.cpp:7447-7457`), so before a fetch this
   /// throws `.nodesNotFetched`; a signed-in client never reports `.notSignedIn`.
   func account() async throws -> MegaAccount
+  /// MEGA's storage figures for the Account. It requests them from MEGA; Kumo
+  /// never infers a threshold from them.
+  func accountDetails() async throws -> MegaAccountDetails
+  /// The storage state MEGA last reported for the Account.
+  func storageState() async throws -> MegaStorageState
+  /// Storage states MEGA pushes while this client is signed in.
+  func storageStateChanges() -> AsyncStream<MegaStorageState>
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode
   /// Uploads a local file under `parent`. The tests and the test CLI use it as
   /// a second writer; the app's own uploads arrive with a later ticket.

@@ -19,6 +19,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   private let streamID = UUID()
   private let changeListenerID = UUID()
   private let completions: AsyncStream<MegaDownloadCompletion>
+  private let storageChanges: AsyncStream<MegaStorageState>
   private let state = Mutex(ClientState())
 
   public init(server: FakeMegaServer, fetchError: MegaError? = nil) {
@@ -30,11 +31,18 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     )
     completions = stream
     server.addCompletionStream(streamID, continuation)
+    let (states, stateContinuation) = AsyncStream.makeStream(
+      of: MegaStorageState.self,
+      bufferingPolicy: .unbounded
+    )
+    storageChanges = states
+    server.addStorageStream(streamID, stateContinuation)
   }
 
   deinit {
     server.removeCompletionStream(streamID)
     server.removeChangeListener(changeListenerID)
+    server.removeStorageStream(streamID)
   }
 
   public func signIn(email: String, password: String) async throws -> MegaSession {
@@ -44,6 +52,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       state.fetchedNodes = false
     }
     rebindChangeListener()
+    server.bindStorageStream(streamID, email: session.account.email)
     return session
   }
 
@@ -54,6 +63,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       state.fetchedNodes = false
     }
     rebindChangeListener()
+    server.bindStorageStream(streamID, email: account.email)
     return account.userHandle
   }
 
@@ -237,16 +247,19 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       return session.token
     }
     let wasValid = server.logout(token: token)
-    let cleared = state.withLock { state -> Bool in
+    let remainingEmail = state.withLock { state -> String? in
       // A concurrent sign-in may have started a newer Session; keep it.
       if state.session?.token == token {
         state.session = nil
         state.fetchedNodes = false
-        return true
+        return nil
       }
-      return false
+      return state.session?.account.email
     }
-    if cleared {
+    if let remainingEmail {
+      server.bindStorageStream(streamID, email: remainingEmail)
+    } else {
+      server.unbindStorageStream(streamID)
       server.removeChangeListener(changeListenerID)
     }
     if !wasValid {
@@ -273,6 +286,20 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       }
       return session.account.email
     }
+  }
+}
+
+extension FakeMega {
+  public func accountDetails() async throws -> MegaAccountDetails {
+    try server.accountDetails(for: try fetchedEmail())
+  }
+
+  public func storageState() async throws -> MegaStorageState {
+    try server.storageState(for: try fetchedEmail())
+  }
+
+  public func storageStateChanges() -> AsyncStream<MegaStorageState> {
+    storageChanges
   }
 }
 

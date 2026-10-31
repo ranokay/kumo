@@ -180,6 +180,18 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     }
   }
 
+  /// The Drive's root folder as Finder shows it, from
+  /// `NSFileProviderManager`'s user-visible URL.
+  func userVisibleRootURL(identifier: String) async -> URL? {
+    guard let manager = await manager(for: identifier) else { return nil }
+    let box = ManagerBox(manager)
+    return await withCheckedContinuation { continuation in
+      box.manager.getUserVisibleURL(for: .rootContainer) { url, _ in
+        continuation.resume(returning: url)
+      }
+    }
+  }
+
   private func manager(for identifier: String) async -> NSFileProviderManager? {
     guard
       let domain = try? await NSFileProviderManager.domains().first(where: {

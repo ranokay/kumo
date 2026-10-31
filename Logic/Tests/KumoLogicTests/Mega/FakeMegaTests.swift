@@ -47,6 +47,55 @@ struct FakeMegaTests {
     #expect(replacement.handle != child.handle)
   }
 
+  @Test func storageStatesReachOnlyTheAccountTheyBelongTo() async throws {
+    let firstFixture = MegaFixtures.firstAccount
+    let secondFixture = MegaFixtures.secondAccount
+    let server = FakeMegaServer(
+      accounts: [
+        FakeMegaAccount(fixture: firstFixture, password: MegaFixtures.fakePassword),
+        FakeMegaAccount(fixture: secondFixture, password: MegaFixtures.fakePassword),
+      ]
+    )
+    let first = FakeMega(server: server)
+    let second = FakeMega(server: server)
+    _ = try await first.signIn(
+      email: firstFixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    try await first.fetchNodes { _ in }
+    _ = try await second.signIn(
+      email: secondFixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    try await second.fetchNodes { _ in }
+
+    #expect(try await first.storageState() == .green)
+    #expect(try await second.storageState() == .green)
+    var firstChanges = first.storageStateChanges().makeAsyncIterator()
+    for state in [MegaStorageState.orange, .red, .paywall] {
+      server.setStorageState(state, for: firstFixture.account.email)
+      #expect(await firstChanges.next() == state, "the client did not receive \(state)")
+      #expect(try await first.storageState() == state)
+      #expect(try await second.storageState() == .green)
+    }
+
+    let secondChanges = second.storageStateChanges()
+    let received = await withTaskGroup(of: Bool.self) { group in
+      group.addTask {
+        var iterator = secondChanges.makeAsyncIterator()
+        return await iterator.next() != nil
+      }
+      group.addTask {
+        try? await Task.sleep(for: .milliseconds(200))
+        return false
+      }
+      let value = await group.next() ?? false
+      group.cancelAll()
+      return value
+    }
+    #expect(!received, "the other Account received a storage change")
+  }
+
   @Test func duplicateFolderNamesAreRefused() async throws {
     let fixture = MegaFixtures.secondAccount
     let (mega, _) = try await signedIn(fixture)

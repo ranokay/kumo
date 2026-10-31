@@ -171,6 +171,23 @@ struct ItemStoreTests {
     #expect(try reader.allItems(after: nil, limit: 10).items.count == nodes.count)
   }
 
+  /// The extension opens the store read-only and can't create these files.
+  @Test func theWALFilesOutliveTheLastWriterSoAReadOnlyReaderCanOpen() throws {
+    let directory = try makeTemporaryDirectory("store-persist-wal")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+
+    let root = MegaHandle(0xA700)
+    let writer = try ItemStoreWriter(url: url)
+    try writer.writeFullDrive(
+      root: root, items: [node(0xB700, parent: root, name: "Documents", kind: .folder)])
+
+    for suffix in ["-wal", "-shm"] {
+      #expect(FileManager.default.fileExists(atPath: url.path + suffix), "\(suffix) was deleted")
+    }
+    #expect(try ItemStoreReader(url: url).itemCount() == 1)
+  }
+
   @Test func epochIsMintedOnceAndAnchorAdvances() throws {
     let directory = try makeTemporaryDirectory("store-anchor")
     defer { try? FileManager.default.removeItem(at: directory) }

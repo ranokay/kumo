@@ -172,6 +172,12 @@ final class LiveApp {
     }
   }
 
+  /// Whether a Kumo Dev answers this run's token. A test may have quit it,
+  /// and the extension may have started another since.
+  func answers() -> Bool {
+    (try? driveStates()) != nil
+  }
+
   func driveStates() throws -> [DebugDriveState] {
     let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 10)
       .send(.driveStates(id: UUID()))

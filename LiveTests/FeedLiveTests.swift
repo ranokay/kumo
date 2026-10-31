@@ -7,7 +7,10 @@ import Testing
 /// rename or move keeps a downloaded file's bytes (ADR-0004).
 @Suite("Feed live", .serialized)
 struct FeedLiveTests {
-  @Test("FEED-1: a child that arrives before its parent's change is accepted")
+  @Test(
+    "FEED-1: a child that arrives before its parent's change is accepted",
+    .scenario("FEED-1")
+  )
   func childBeforeParentChange() async throws {
     try await withLiveApp { app, email, run in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
@@ -67,7 +70,10 @@ struct FeedLiveTests {
     }
   }
 
-  @Test("FEED-4: CLI changes reach Finder within five seconds of the store row")
+  @Test(
+    "FEED-4: CLI changes reach Finder within five seconds of the store row",
+    .scenario("FEED-4")
+  )
   func cliChangesReachFinder() async throws {
     try await withLiveApp { app, email, run in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
@@ -122,7 +128,10 @@ struct FeedLiveTests {
     }
   }
 
-  @Test("FEED-5: a rename or move keeps downloaded bytes without a second download")
+  @Test(
+    "FEED-5: a rename or move keeps downloaded bytes without a second download",
+    .scenario("FEED-5")
+  )
   func downloadedFileSurvivesRenameAndMove() async throws {
     try await withLiveApp { app, email, run in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)

@@ -65,13 +65,13 @@ public actor AccountEngine {
   private let registry: AccountRegistry
   private let sessions: any SessionStore
   let fileProvider: any FileProviderManaging
-  private let downloads: AccountDownloads
+  let downloads: AccountDownloads
   let pending = PendingWork()
   let clock: any KumoClock
   let logger: KumoLogger?
-  private var mega: (any MegaProtocol)?
-  private var record: AccountRecord?
-  private var downloadObserver: Task<Void, Never>?
+  var mega: (any MegaProtocol)?
+  var record: AccountRecord?
+  var downloadObserver: Task<Void, Never>?
   var changeApplier: StoreChangeApplier?
   var signalGeneration = 0
   var signalledGeneration = 0
@@ -79,6 +79,12 @@ public actor AccountEngine {
   var signalTask: Task<Void, Never>?
   var signalHeld = false
   var signalWaiters: [CheckedContinuation<Void, Never>] = []
+  private var storageObserver: Task<Void, Never>?
+  private var panelAccount: PanelAccount?
+  /// The Account as the panel renders it, republished whenever MEGA's storage
+  /// figures or storage state change.
+  public nonisolated let panelAccountChanges: AsyncStream<PanelAccount>
+  private nonisolated let panelAccountContinuation: AsyncStream<PanelAccount>.Continuation
 
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
@@ -102,6 +108,12 @@ public actor AccountEngine {
     self.fileProvider = fileProvider
     self.clock = clock
     self.logger = logger
+    let (panelAccountChanges, panelAccountContinuation) = AsyncStream.makeStream(
+      of: PanelAccount.self,
+      bufferingPolicy: .unbounded
+    )
+    self.panelAccountChanges = panelAccountChanges
+    self.panelAccountContinuation = panelAccountContinuation
     let domainIdentifier = self.domainIdentifier
     let storeURL = storeDirectory.appendingPathComponent("\(domainIdentifier).sqlite")
     self.downloads = AccountDownloads(
@@ -125,6 +137,11 @@ public actor AccountEngine {
 
   public var accountRecord: AccountRecord? {
     record
+  }
+
+  /// The Account as the panel renders it, or nil before sign-in or resume.
+  public var currentPanelAccount: PanelAccount? {
+    panelAccount
   }
 
   /// The store is named after the domain identifier, so an Account removed and
@@ -158,6 +175,7 @@ public actor AccountEngine {
       observeChanges(mega, holding: true)
       try await mega.fetchNodes(progress: progress)
       let account = try await mega.account()
+      let panelAccount = await loadPanelAccount(mega, email: account.email)
       let root = try await mega.rootNode()
       let nodes = try await cloudDriveNodes(mega, root: root.handle)
 
@@ -180,7 +198,7 @@ public actor AccountEngine {
         displayName: account.email
       )
       self.record = record
-      observeDownloads(mega)
+      startPanelAccount(panelAccount, mega: mega)
       await pending.end()
       return record
     } catch {
@@ -216,6 +234,7 @@ public actor AccountEngine {
     megaFactory.discardMega(for: domainIdentifier)
     self.mega = nil
     self.record = nil
+    self.panelAccount = nil
     changeApplier = nil
   }
 
@@ -248,6 +267,7 @@ public actor AccountEngine {
       let handle = try await mega.resume(session)
       observeChanges(mega, holding: false)
       try await mega.fetchNodes(progress: progress)
+      let panelAccount = await loadPanelAccount(mega, email: record.email)
 
       let root = try await mega.rootNode()
       let reader = ItemStoreReader(url: storeFileURL)
@@ -261,15 +281,9 @@ public actor AccountEngine {
         throw Failure.rootMismatch(expected: storedRoot, found: root.handle)
       }
 
-      let domains = try await fileProvider.domainIdentifiers()
-      if !domains.contains(record.domainIdentifier) {
-        try await fileProvider.addDomain(
-          identifier: record.domainIdentifier,
-          displayName: record.email
-        )
-      }
+      try await ensureDomain(record)
       self.record = record
-      observeDownloads(mega)
+      startPanelAccount(panelAccount, mega: mega)
       await downloads.sweepStaleFiles()
       await fileProvider.signalErrorResolved(
         driveIdentifier: record.domainIdentifier,
@@ -282,6 +296,9 @@ public actor AccountEngine {
     }
   }
 
+}
+
+extension AccountEngine {
   /// The row at a slash-separated path below the Cloud Drive root. Nothing is
   /// enumerated from File Provider; the lookup walks the item store.
   public func readRow(at path: String) throws -> StoredItem? {
@@ -299,73 +316,58 @@ public actor AccountEngine {
     return try await mega.rootNode()
   }
 
-}
-
-extension AccountEngine {
-  /// Downloads a file and hands back a clone of the bytes. A call that makes no
-  /// progress for 30 seconds fails with `DownloadFailure.noProgress` while the
-  /// SDK carries on (ADR-0013).
-  public func download(
-    item: ItemIdentifier,
-    call: UUID,
-    progress: @escaping @Sendable (MegaTransferProgress) -> Void
-  ) async throws -> DownloadedContents {
-    guard let mega, record != nil else {
-      throw MegaError.notSignedIn
+  private func ensureDomain(_ record: AccountRecord) async throws {
+    let domains = try await fileProvider.domainIdentifiers()
+    if !domains.contains(record.domainIdentifier) {
+      try await fileProvider.addDomain(
+        identifier: record.domainIdentifier,
+        displayName: record.email
+      )
     }
-    let reader = ItemStoreReader(url: storeURL(for: domainIdentifier))
-    guard let row = try reader.item(item) else {
-      throw DownloadFailure.itemMissing
-    }
-    return try await downloads.download(
-      item: item,
-      call: call,
-      row: row,
-      mega: mega,
-      progress: progress
-    )
   }
 
-  /// Cancels the download the call `call` is waiting on, throws away its staged
-  /// bytes and fails that call with `DownloadFailure.cancelled` (ADR-0013).
-  public func cancelDownload(item: ItemIdentifier, call: UUID) async {
-    guard let mega else { return }
-    await downloads.cancel(item: item, call: call, mega: mega)
+  /// Storage figures are a footer detail, not a condition of the Account
+  /// working. A failed read leaves them unknown, and the next storage event
+  /// fills them in.
+  private func loadPanelAccount(
+    _ mega: any MegaProtocol,
+    email: String
+  ) async -> PanelAccount {
+    let details = try? await mega.accountDetails()
+    let storageState = try? await mega.storageState()
+    return PanelAccount(email: email, storage: details, storageState: storageState)
   }
 
-  /// Retries MEGA's pending connections. Every extension request calls this
-  /// before it answers (#15).
-  public func retryPendingConnections() async {
-    guard let mega, record != nil else { return }
-    try? await mega.retryPendingConnections()
+  private func startPanelAccount(_ panelAccount: PanelAccount, mega: any MegaProtocol) {
+    self.panelAccount = panelAccount
+    observeDownloads(mega)
+    observeStorage(mega)
+    panelAccountContinuation.yield(panelAccount)
   }
 
-  /// Clears `error` on the Drive. The app calls it once it runs, so the
-  /// extension's `serverUnreachable` answers get retried (ADR-0002).
-  public func signalErrorResolved(_ error: FileProviderResolvedError) async {
-    await fileProvider.signalErrorResolved(
-      driveIdentifier: domainIdentifier,
-      error: error
-    )
-  }
-
-  /// Turns a downloaded item back into a Placeholder.
-  public func evictItem(_ item: ItemIdentifier) async throws {
-    try await fileProvider.evictItem(
-      driveIdentifier: domainIdentifier,
-      itemIdentifier: item.hex
-    )
-  }
-
-  private func observeDownloads(_ mega: any MegaProtocol) {
-    // The client owns one stream; cancelling its iteration ends it, so reuse it.
-    guard downloadObserver == nil else { return }
-    downloadObserver = Task { [weak self] in
-      for await completion in mega.downloadCompletions() {
+  /// Watches MEGA's pushed storage changes. Each one refreshes the Account's
+  /// details, so the footer follows an upgrade or a freed-up Account without
+  /// polling (ADR-0014).
+  private func observeStorage(_ mega: any MegaProtocol) {
+    guard storageObserver == nil else { return }
+    storageObserver = Task { [weak self] in
+      for await state in mega.storageStateChanges() {
         guard let self else { return }
-        await self.downloads.landResumed(path: completion.path, handle: completion.handle)
+        let details = try? await mega.accountDetails()
+        await self.recordStorageChange(details: details, state: state)
       }
     }
+  }
+
+  private func recordStorageChange(details: MegaAccountDetails?, state: MegaStorageState) {
+    guard let panelAccount else { return }
+    let updated = PanelAccount(
+      email: panelAccount.email,
+      storage: details ?? panelAccount.storage,
+      storageState: state
+    )
+    self.panelAccount = updated
+    panelAccountContinuation.yield(updated)
   }
 
 }
