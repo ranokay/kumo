@@ -117,3 +117,37 @@ private final class MegaDownloadRecorder: @unchecked Sendable {
     }
   }
 }
+
+extension MegaContract {
+  /// MEGA-11: both test Accounts hold the sample tree, so both report used
+  /// storage, and neither is over quota.
+  public static func accountStorage(_ context: MegaContractContext) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in }
+      let details = try await mega.accountDetails()
+      #expect(details.storageUsed > 0, "the Account reported no used storage")
+      #expect(
+        details.storageTotal > details.storageUsed,
+        "the Account's total \(details.storageTotal) does not exceed its used \(details.storageUsed)"
+      )
+    }
+  }
+
+  /// MEGA-12: both test Accounts are far from full, so MEGA reports green. A
+  /// mapping mistake such as raw 0 becoming orange fails here.
+  public static func accountStorageIsGreen(_ context: MegaContractContext) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in }
+      let state = try await mega.storageState()
+      #expect(state == .green, "the Account's storage state is \(state), not green")
+    }
+  }
+}

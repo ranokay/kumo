@@ -19,6 +19,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   private let streamID = UUID()
   private let changeListenerID = UUID()
   private let completions: AsyncStream<MegaDownloadCompletion>
+  private let storageChanges: AsyncStream<MegaStorageState>
   private let state = Mutex(ClientState())
 
   public init(server: FakeMegaServer, fetchError: MegaError? = nil) {
@@ -30,11 +31,18 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     )
     completions = stream
     server.addCompletionStream(streamID, continuation)
+    let (states, stateContinuation) = AsyncStream.makeStream(
+      of: MegaStorageState.self,
+      bufferingPolicy: .unbounded
+    )
+    storageChanges = states
+    server.addStorageStream(streamID, stateContinuation)
   }
 
   deinit {
     server.removeCompletionStream(streamID)
     server.removeChangeListener(changeListenerID)
+    server.removeStorageStream(streamID)
   }
 
   public func signIn(email: String, password: String) async throws -> MegaSession {
@@ -108,6 +116,18 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       }
       return session.account
     }
+  }
+
+  public func accountDetails() async throws -> MegaAccountDetails {
+    try server.accountDetails(for: try fetchedEmail())
+  }
+
+  public func storageState() async throws -> MegaStorageState {
+    try server.storageState(for: try fetchedEmail())
+  }
+
+  public func storageStateChanges() -> AsyncStream<MegaStorageState> {
+    storageChanges
   }
 
   public func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {

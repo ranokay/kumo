@@ -45,6 +45,16 @@ final class AccountService {
     try await engine(for: record).resume(record, progress: progress)
   }
 
+  /// The Account as the panel renders it, after sign-in or resume.
+  func panelAccount(for record: AccountRecord) async -> PanelAccount? {
+    await engine(for: record).currentPanelAccount
+  }
+
+  /// The engine's panel values, republished when MEGA's storage changes.
+  func panelAccountChanges(for record: AccountRecord) -> AsyncStream<PanelAccount> {
+    engine(for: record).panelAccountChanges
+  }
+
   func hasSignedInEngine() async -> Bool {
     for engine in engines.values {
       guard await engine.isSignedIn else { continue }

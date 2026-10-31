@@ -27,6 +27,16 @@ struct FakeMegaContractTests {
   }
 
   @Test(arguments: MegaFixtures.all)
+  func accountStorage(fixture: MegaFixture) async {
+    await MegaContract.accountStorage(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func accountStorageIsGreen(fixture: MegaFixture) async {
+    await MegaContract.accountStorageIsGreen(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func readsRequireFetch(fixture: MegaFixture) async {
     await MegaContract.readsRequireFetch(context(for: fixture))
   }

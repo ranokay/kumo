@@ -6,6 +6,23 @@ extension MegaSDKAdapter {
     MegaAccount(userHandle: MegaHandle(account.userHandle), email: account.email)
   }
 
+  static func accountDetails(_ details: KumoMegaAccountDetails) -> MegaAccountDetails {
+    MegaAccountDetails(
+      storageUsed: details.storageUsed,
+      storageTotal: details.storageTotal
+    )
+  }
+
+  static func storageState(_ state: KumoMegaStorageState) -> MegaStorageState {
+    switch state {
+    case .orange: return .orange
+    case .red: return .red
+    case .paywall: return .paywall
+    case .green: return .green
+    @unknown default: return .green
+    }
+  }
+
   static func node(_ node: KumoMegaNode) -> MegaNode {
     let kind: MegaNodeKind = node.kind == .folder ? .folder : .file
     return MegaNode(
@@ -41,17 +58,25 @@ extension MegaSDKAdapter {
   }
 
   static func localError(_ code: KumoMegaClientCode, node: MegaHandle?) -> MegaError? {
-    switch code {
-    case .notSignedIn: return .notSignedIn
-    case .nodesNotFetched: return .nodesNotFetched
-    case .nodeNotFound: return node.map { .nodeNotFound($0) }
-    case .missingSessionKey: return .missingSessionKey
-    case .missingUserHandle: return .missingUserHandle
-    case .sessionRowMissing: return .sessionRowMissing
-    case .missingAccountEmail: return .missingAccountEmail
-    case .missingUserAgent: return .missingUserAgent
-    case .cancelled: return .cancelled
-    @unknown default: return nil
+    if case .nodeNotFound = code {
+      return node.map { .nodeNotFound($0) }
     }
+    return clientError(code)
+  }
+
+  private static let clientErrors: [KumoMegaClientCode: MegaError] = [
+    .notSignedIn: .notSignedIn,
+    .nodesNotFetched: .nodesNotFetched,
+    .missingSessionKey: .missingSessionKey,
+    .missingUserHandle: .missingUserHandle,
+    .sessionRowMissing: .sessionRowMissing,
+    .missingAccountEmail: .missingAccountEmail,
+    .missingAccountDetails: .missingAccountDetails,
+    .missingUserAgent: .missingUserAgent,
+    .cancelled: .cancelled,
+  ]
+
+  private static func clientError(_ code: KumoMegaClientCode) -> MegaError? {
+    clientErrors[code]
   }
 }

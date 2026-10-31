@@ -181,6 +181,21 @@ From [Opening a Placeholder downloads it](https://github.com/ranokay/kumo/issues
 | OPEN-6 | When the socket doesn't answer, the extension starts the app that contains its `.appex` at most once a minute, across extension processes, and otherwise answers `serverUnreachable`; a launch that brings the app up inside the bounded wait returns the staged file | Extension |
 | OPEN-7 | A call whose row moved on returns the downloaded content version; a second fetch of a landed download answers from the staged file without another download | Logic, Extension |
 
+### PANEL: the menu-bar panel and Settings
+
+From [The menu-bar panel and Settings window](https://github.com/ranokay/kumo/issues/63) and ADR-0014. The status model is a pure value in, value out seam in `KumoLogic`; the views render its snapshot.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| PANEL-1 | Banners show errors before warnings, and the newest first within a level | Logic |
+| PANEL-2 | At most three banners show, with a "Show N more" row carrying the rest; expanding shows all | Logic |
+| PANEL-3 | An Account's chip keeps that Account's banners and the banners that belong to no single Account | Logic |
+| PANEL-4 | A banner carries an email only when Kumo has several Accounts | Logic |
+| PANEL-5 | The menu bar state picks error over warning over the grey paused dot over normal | Logic |
+| PANEL-6 | The header lists All and one chip per Account, and the footer has one row per Account with storage and MEGA's storage tone | Logic |
+| PANEL-7 | Appearance defaults to System and keeps a saved choice | Logic |
+| PANEL-8 | The engine publishes an Account's details and storage state at sign-in and resume, and republishes it when MEGA reports a storage-state change | Logic |
+
 ### ACCOUNT: signing in and out
 
 From [How do agents test Kumo without File Provider Testing Mode?](https://github.com/ranokay/kumo/issues/20), whose manual checklist ADR-0007 moved to live runs once Kumo Dev's Drives arrive enabled, and ADR-0010.
@@ -280,6 +295,8 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-8 | The current session reads `Kumo/<version> (macOS <version>)` in MEGA's session list | SDK |
 | MEGA-9 | A download writes the file's bytes and reports monotonic progress that ends complete | Logic, SDK |
 | MEGA-10 | A cancelled download stops and leaves no complete file | Logic, SDK |
+| MEGA-11 | Both test accounts report storage used > 0 and storage total > used, because each holds the sample tree. The fake serves fixture values of the same shape. | Logic, SDK |
+| MEGA-12 | Both test accounts report MEGA's storage state as green, because each is far from full. The fake runs the same body and a fake-only test sets orange, red and the paywall state and shows each reaches a signed-in client. | Logic, SDK |
 
 ## Measured once
 

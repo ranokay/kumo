@@ -47,6 +47,19 @@ struct FakeMegaTests {
     #expect(replacement.handle != child.handle)
   }
 
+  @Test func storageStatesCanBeSetAndReachASignedInClient() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let (mega, server) = try await signedIn(fixture)
+    #expect(try await mega.storageState() == .green)
+
+    var changes = mega.storageStateChanges().makeAsyncIterator()
+    for state in [MegaStorageState.orange, .red, .paywall] {
+      server.setStorageState(state, for: fixture.account.email)
+      #expect(await changes.next() == state, "the client did not receive \(state)")
+      #expect(try await mega.storageState() == state)
+    }
+  }
+
   @Test func duplicateFolderNamesAreRefused() async throws {
     let fixture = MegaFixtures.secondAccount
     let (mega, _) = try await signedIn(fixture)

@@ -43,6 +43,8 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
   let client: KumoMegaClient
   let completions: AsyncStream<MegaDownloadCompletion>
   let completionContinuation: AsyncStream<MegaDownloadCompletion>.Continuation
+  let storageChanges: AsyncStream<MegaStorageState>
+  let storageContinuation: AsyncStream<MegaStorageState>.Continuation
 
   /// A call that joined a download the SDK was already running. The global
   /// listener forwards its progress and finish here.
@@ -75,6 +77,15 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     )
     completions = stream
     completionContinuation = continuation
+    let (states, stateContinuation) = AsyncStream.makeStream(
+      of: MegaStorageState.self,
+      bufferingPolicy: .unbounded
+    )
+    storageChanges = states
+    storageContinuation = stateContinuation
+    client.setStorageStateHandler { state in
+      stateContinuation.yield(MegaSDKAdapter.storageState(state))
+    }
     client.setResumedDownloadHandler(
       { [weak self] path, handle, size, cancelled, failure in
         self?.finishActiveDownload(
@@ -93,6 +104,11 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
         )
       }
     )
+  }
+
+  deinit {
+    completionContinuation.finish()
+    storageContinuation.finish()
   }
 
   /// The exact user agent this adapter's client sends, including MEGA's suffix.
@@ -261,25 +277,6 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
         } else {
           continuation.resume()
         }
-      }
-    }
-  }
-
-  /// The user agent of this adapter's current session, as MEGA's session list
-  /// reports it. Used by the SDK suite to prove ADR-0010's string.
-  public func currentSessionUserAgent() async throws -> String {
-    try await withCheckedThrowingContinuation {
-      (continuation: CheckedContinuation<String, Error>) in
-      client.currentSessionUserAgent { userAgent, failure in
-        if let failure {
-          continuation.resume(throwing: Self.generalError(failure))
-          return
-        }
-        guard let userAgent else {
-          continuation.resume(throwing: MegaError.missingUserAgent)
-          return
-        }
-        continuation.resume(returning: userAgent)
       }
     }
   }

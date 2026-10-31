@@ -226,6 +226,18 @@ final class GatedMega: MegaProtocol, @unchecked Sendable {
     try await inner.account()
   }
 
+  func accountDetails() async throws -> MegaAccountDetails {
+    try await inner.accountDetails()
+  }
+
+  func storageState() async throws -> MegaStorageState {
+    try await inner.storageState()
+  }
+
+  func storageStateChanges() -> AsyncStream<MegaStorageState> {
+    inner.storageStateChanges()
+  }
+
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {
     try await inner.createFolder(named: name, in: parent)
   }

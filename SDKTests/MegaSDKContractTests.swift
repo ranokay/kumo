@@ -34,6 +34,20 @@ struct MegaSDKContractTests {
   }
 
   @Test(arguments: TestAccount.all)
+  func accountStorage(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.accountStorage(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func accountStorageIsGreen(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.accountStorageIsGreen(context)
+  }
+
+  @Test(arguments: TestAccount.all)
   func readsRequireFetch(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)
     defer { directory.remove() }

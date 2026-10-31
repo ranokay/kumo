@@ -16,6 +16,12 @@ public struct MegaFixture: Sendable, Equatable {
   /// A file large enough that a download is still running when a test cancels
   /// it, or nil when the Account has none.
   public let cancelFileHandle: MegaHandle?
+  /// The storage figures the fake reports for the Account. The shape matters
+  /// to the contract: the sample tree gives every test Account some used space,
+  /// and neither is full.
+  public let accountDetails: MegaAccountDetails
+  /// The storage state the fake reports until a test changes it.
+  public let storageState: MegaStorageState
 
   public init(
     account: MegaAccount,
@@ -24,9 +30,16 @@ public struct MegaFixture: Sendable, Equatable {
     fileHandle: MegaHandle,
     nodes: [MegaNode],
     fileContents: [MegaHandle: Data] = [:],
-    cancelFileHandle: MegaHandle? = nil
+    cancelFileHandle: MegaHandle? = nil,
+    accountDetails: MegaAccountDetails = MegaAccountDetails(
+      storageUsed: 6_000_000_000,
+      storageTotal: 20_000_000_000
+    ),
+    storageState: MegaStorageState = .green
   ) {
     self.cancelFileHandle = cancelFileHandle
+    self.accountDetails = accountDetails
+    self.storageState = storageState
     self.account = account
     self.rootHandle = rootHandle
     self.folderHandle = folderHandle

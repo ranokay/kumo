@@ -31,6 +31,8 @@ struct KumoMegaClientState {
   std::map<uint64_t, int> activeDownloadTags;
   void (^activeProgress)(uint64_t, long long, long long);
   void (^activeFinish)(NSString *, uint64_t, long long, BOOL, KumoMegaFailure *);
+  /// The app's `EVENT_STORAGE` callback. Guarded by `activeMutex`.
+  void (^storageStateHandler)(KumoMegaStorageState);
   /// Every transfer this client starts carries this in its app data, so the
   /// global listener can tell its own downloads from a resumed one.
   NSString *__strong runID;
@@ -67,6 +69,12 @@ struct KumoMegaClientState {
 @property (nonatomic, readwrite) uint64_t userHandle;
 @property (nonatomic, copy, readwrite) NSString *email;
 - (instancetype)initWithUserHandle:(uint64_t)userHandle email:(NSString *)email;
+@end
+
+@interface KumoMegaAccountDetails ()
+@property (nonatomic, readwrite) long long storageUsed;
+@property (nonatomic, readwrite) long long storageTotal;
+- (instancetype)initWithStorageUsed:(long long)storageUsed storageTotal:(long long)storageTotal;
 @end
 
 @interface KumoMegaFetchProgress ()
@@ -130,6 +138,17 @@ struct KumoMegaClientState {
   if (self) {
     _userHandle = userHandle;
     _email = [email copy];
+  }
+  return self;
+}
+@end
+
+@implementation KumoMegaAccountDetails
+- (instancetype)initWithStorageUsed:(long long)storageUsed storageTotal:(long long)storageTotal {
+  self = [super init];
+  if (self) {
+    _storageUsed = storageUsed;
+    _storageTotal = storageTotal;
   }
   return self;
 }
@@ -322,6 +341,7 @@ class KumoTransferListener : public mega::MegaTransferListener {
 
 KumoMegaFailure *KumoFailureFromError(mega::MegaError *error);
 KumoMegaNode *KumoNode(mega::MegaNode *node);
+KumoMegaStorageState KumoStorageState(int value);
 
 /// Reports node changes on the SDK thread. `MegaApi::addListener` keeps this
 /// listener on the caller's thread, so the block's store transaction finishes
@@ -435,6 +455,30 @@ class KumoResumedDownloadListener : public mega::MegaListener {
     return state_->activeFinish;
   }
 
+  void (^KumoStorageHandler())(KumoMegaStorageState) {
+    std::lock_guard<std::mutex> lock(state_->activeMutex);
+    return state_->storageStateHandler;
+  }
+
+  void onEvent(mega::MegaApi *, mega::MegaEvent *event) override {
+    if (!event || event->getType() != mega::MegaEvent::EVENT_STORAGE) {
+      return;
+    }
+    auto handler = KumoStorageHandler();
+    if (!handler) {
+      return;
+    }
+    int value = static_cast<int>(event->getNumber());
+    if (value < mega::MegaApi::STORAGE_STATE_GREEN ||
+        value > mega::MegaApi::STORAGE_STATE_PAYWALL ||
+        value == mega::MegaApi::STORAGE_STATE_CHANGE) {
+      return;
+    }
+    @autoreleasepool {
+      handler(KumoStorageState(value));
+    }
+  }
+
   KumoMegaClientState *state_;
 };
 
@@ -484,6 +528,29 @@ KumoMegaFailure *KumoFailureFromError(mega::MegaError *error) {
   }
   const char *text = error->getErrorString();
   return KumoFailure(code, text ? @(text) : @"");
+}
+
+KumoMegaStorageState KumoStorageState(int value) {
+  switch (value) {
+    case mega::MegaApi::STORAGE_STATE_ORANGE:
+      return KumoMegaStorageStateOrange;
+    case mega::MegaApi::STORAGE_STATE_RED:
+      return KumoMegaStorageStateRed;
+    case mega::MegaApi::STORAGE_STATE_PAYWALL:
+      return KumoMegaStorageStatePaywall;
+    default:
+      return KumoMegaStorageStateGreen;
+  }
+}
+
+/// The failure for an Account read that only needs a Session, as
+/// `getAccountDetails` and `getUserAttribute` do.
+KumoMegaFailure *KumoSignedInFailure(mega::MegaApi *api) {
+  mega::MegaHandle user = api->getMyUserHandleBinary();
+  if (user == 0 || user == mega::INVALID_HANDLE) {
+    return KumoFailure(KumoMegaClientCodeNotSignedIn, @"Not signed in");
+  }
+  return nil;
 }
 
 /// The failure for a node or Account read, or nil when the tree is available.
@@ -774,6 +841,86 @@ NSString *KumoUserAgent() {
     return;
   }
   completion(account, nil);
+}
+
+- (void)accountDetailsWithCompletion:
+    (void (^)(KumoMegaAccountDetails *_Nullable, KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoSignedInFailure(api);
+  if (notReady) {
+    completion(nil, notReady);
+    return;
+  }
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    if (failure) {
+      completion(nil, failure);
+      return;
+    }
+    std::unique_ptr<mega::MegaAccountDetails> details(request->getMegaAccountDetails());
+    if (!details) {
+      completion(nil, KumoFailure(KumoMegaClientCodeMissingAccountDetails,
+                                  @"MEGA returned no account details"));
+      return;
+    }
+    completion([[KumoMegaAccountDetails alloc] initWithStorageUsed:details->getStorageUsed()
+                                                     storageTotal:details->getStorageMax()],
+               nil);
+  }, nil, _state->accountLabel);
+  api->getAccountDetails(listener);
+}
+
+- (void)storageStateWithCompletion:(void (^)(KumoMegaStorageState,
+                                            KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoSignedInFailure(api);
+  if (notReady) {
+    completion(KumoMegaStorageStateGreen, notReady);
+    return;
+  }
+  std::unique_ptr<mega::MegaUser> user(api->getMyUser());
+  if (!user) {
+    completion(KumoMegaStorageStateGreen,
+               KumoFailure(KumoMegaClientCodeMissingUserHandle,
+                           @"MEGA has no user for the signed-in Account"));
+    return;
+  }
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
+    // MEGA stores no STORAGE_STATE attribute while the Account is green
+    // (`CommandGetUserData` removes an empty one), and the SDK itself reads
+    // that absence as STORAGE_GREEN.
+    if (error && error->getErrorCode() == mega::MegaError::API_ENOENT) {
+      completion(KumoMegaStorageStateGreen, nil);
+      return;
+    }
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    if (failure) {
+      completion(KumoMegaStorageStateGreen, failure);
+      return;
+    }
+    int value = static_cast<int>(request->getNumber());
+    if (value < mega::MegaApi::STORAGE_STATE_GREEN ||
+        value > mega::MegaApi::STORAGE_STATE_PAYWALL ||
+        value == mega::MegaApi::STORAGE_STATE_CHANGE) {
+      completion(KumoMegaStorageStateGreen,
+                 KumoFailure(-1, @"MEGA reported an unknown storage state"));
+      return;
+    }
+    completion(KumoStorageState(value), nil);
+  }, nil, _state->accountLabel);
+  api->getUserAttribute(user.get(), mega::MegaApi::USER_ATTR_STORAGE_STATE, listener);
+}
+
+- (void)setStorageStateHandler:(void (^)(KumoMegaStorageState))handler {
+  {
+    std::lock_guard<std::mutex> lock(_state->activeMutex);
+    _state->storageStateHandler = handler;
+  }
+  if (!_state->resumedDownloads) {
+    auto *listener = new KumoResumedDownloadListener(_state.get());
+    _state->resumedDownloads.reset(listener);
+    _state->api->addListener(listener);
+  }
 }
 
 - (void)createFolderWithName:(NSString *)name

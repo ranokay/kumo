@@ -33,6 +33,16 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
   KumoMegaClientCodeMissingUserAgent = -1007,
   /// The transfer ended because Kumo cancelled it.
   KumoMegaClientCodeCancelled = -1009,
+  /// `getAccountDetails` completed but returned no details.
+  KumoMegaClientCodeMissingAccountDetails = -1010,
+};
+
+/// MEGA's storage state (`MegaApi::STORAGE_STATE_*`).
+typedef NS_ENUM(NSInteger, KumoMegaStorageState) {
+  KumoMegaStorageStateGreen = 0,
+  KumoMegaStorageStateOrange = 1,
+  KumoMegaStorageStateRed = 2,
+  KumoMegaStorageStatePaywall = 4,
 };
 
 /// A copied snapshot of one MEGA node. The SDK's node is released before this
@@ -55,6 +65,12 @@ typedef NS_ENUM(NSInteger, KumoMegaClientCode) {
 @interface KumoMegaAccount : NSObject
 @property (nonatomic, readonly) uint64_t userHandle;
 @property (nonatomic, copy, readonly) NSString *email;
+@end
+
+/// The storage figures MEGA reports for an Account.
+@interface KumoMegaAccountDetails : NSObject
+@property (nonatomic, readonly) long long storageUsed;
+@property (nonatomic, readonly) long long storageTotal;
 @end
 
 /// One row of MEGA's session list.
@@ -160,6 +176,19 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
                                  KumoMegaFailure *_Nullable failure))completion;
 - (void)accountWithCompletion:(void (^)(KumoMegaAccount *_Nullable account,
                                         KumoMegaFailure *_Nullable failure))completion;
+
+/// MEGA's storage figures for the Account, requested from MEGA.
+- (void)accountDetailsWithCompletion:
+    (void (^)(KumoMegaAccountDetails *_Nullable details,
+              KumoMegaFailure *_Nullable failure))completion;
+
+/// MEGA's storage state for the Account, read from the `STORAGE_STATE` user
+/// attribute MEGA keeps for it.
+- (void)storageStateWithCompletion:(void (^)(KumoMegaStorageState state,
+                                            KumoMegaFailure *_Nullable failure))completion;
+
+/// Receives MEGA's `EVENT_STORAGE` state changes on the SDK thread.
+- (void)setStorageStateHandler:(void (^)(KumoMegaStorageState state))handler;
 
 - (void)createFolderWithName:(NSString *)name
                       parent:(uint64_t)parentHandle
