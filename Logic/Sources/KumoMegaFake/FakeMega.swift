@@ -120,18 +120,6 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     }
   }
 
-  public func accountDetails() async throws -> MegaAccountDetails {
-    try server.accountDetails(for: try fetchedEmail())
-  }
-
-  public func storageState() async throws -> MegaStorageState {
-    try server.storageState(for: try fetchedEmail())
-  }
-
-  public func storageStateChanges() -> AsyncStream<MegaStorageState> {
-    storageChanges
-  }
-
   public func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {
     _ = try fetchedEmail()
     return try server.createFolder(named: name, in: parent, token: try signedInToken())
@@ -298,6 +286,20 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       }
       return session.account.email
     }
+  }
+}
+
+extension FakeMega {
+  public func accountDetails() async throws -> MegaAccountDetails {
+    try server.accountDetails(for: try fetchedEmail())
+  }
+
+  public func storageState() async throws -> MegaStorageState {
+    try server.storageState(for: try fetchedEmail())
+  }
+
+  public func storageStateChanges() -> AsyncStream<MegaStorageState> {
+    storageChanges
   }
 }
 

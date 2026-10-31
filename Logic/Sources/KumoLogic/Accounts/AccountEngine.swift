@@ -281,13 +281,7 @@ public actor AccountEngine {
         throw Failure.rootMismatch(expected: storedRoot, found: root.handle)
       }
 
-      let domains = try await fileProvider.domainIdentifiers()
-      if !domains.contains(record.domainIdentifier) {
-        try await fileProvider.addDomain(
-          identifier: record.domainIdentifier,
-          displayName: record.email
-        )
-      }
+      try await ensureDomain(record)
       self.record = record
       startPanelAccount(panelAccount, mega: mega)
       await downloads.sweepStaleFiles()
@@ -302,6 +296,9 @@ public actor AccountEngine {
     }
   }
 
+}
+
+extension AccountEngine {
   /// The row at a slash-separated path below the Cloud Drive root. Nothing is
   /// enumerated from File Provider; the lookup walks the item store.
   public func readRow(at path: String) throws -> StoredItem? {
@@ -319,9 +316,16 @@ public actor AccountEngine {
     return try await mega.rootNode()
   }
 
-}
+  private func ensureDomain(_ record: AccountRecord) async throws {
+    let domains = try await fileProvider.domainIdentifiers()
+    if !domains.contains(record.domainIdentifier) {
+      try await fileProvider.addDomain(
+        identifier: record.domainIdentifier,
+        displayName: record.email
+      )
+    }
+  }
 
-extension AccountEngine {
   /// Storage figures are a footer detail, not a condition of the Account
   /// working. A failed read leaves them unknown, and the next storage event
   /// fills them in.
@@ -367,4 +371,3 @@ extension AccountEngine {
   }
 
 }
-
