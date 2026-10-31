@@ -1,7 +1,6 @@
 import Foundation
 import KumoLogic
 import KumoMegaFake
-import Synchronization
 import Testing
 
 @Suite("Account panel values")
