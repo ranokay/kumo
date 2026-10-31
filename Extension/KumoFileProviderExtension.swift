@@ -167,6 +167,7 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
       }
       row = found
     } catch {
+      logger.error("extension could not read an item row", .error(error))
       completionHandler(nil, nil, NSFileProviderError(.serverUnreachable))
       return Progress()
     }
@@ -208,6 +209,10 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     return Progress()
   }
 
+  /// Kumo doesn't delete items on MEGA yet, so it rejects every deletion with
+  /// the item's current metadata and the system puts the item back on disk.
+  /// Any other error leaves the deletion pending: fileproviderd retries it
+  /// forever and never answers `waitForStabilization` for the Drive.
   func deleteItem(
     identifier: NSFileProviderItemIdentifier,
     baseVersion version: NSFileProviderItemVersion,
@@ -215,8 +220,16 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     request: NSFileProviderRequest,
     completionHandler: @escaping (Error?) -> Void
   ) -> Progress {
-    completionHandler(CocoaError(.featureUnsupported))
-    return Progress()
+    item(for: identifier, request: request) { item, error in
+      if let item {
+        completionHandler(NSError.fileProviderErrorForRejectedDeletion(of: item))
+      } else if (error as? NSFileProviderError)?.code == .noSuchItem {
+        // MEGA no longer has the item, so the deletion already holds.
+        completionHandler(nil)
+      } else {
+        completionHandler(error)
+      }
+    }
   }
 
   func enumerator(
@@ -231,6 +244,7 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
         return EmptyEnumerator()
       }
       guard let account else {
+        logger.error("extension has no Account store to enumerate")
         throw NSFileProviderError(.serverUnreachable)
       }
       if containerItemIdentifier == .workingSet {

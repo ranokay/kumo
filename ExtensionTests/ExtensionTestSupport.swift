@@ -107,6 +107,22 @@ struct ExtensionFixture {
     }
   }
 
+  /// The error `deleteItem` completes with, or nil when it accepts.
+  func delete(_ identifier: NSFileProviderItemIdentifier) async -> (any Error)? {
+    let provider = extensionInstance()
+    let version = NSFileProviderItemVersion(contentVersion: Data(), metadataVersion: Data())
+    return await withCheckedContinuation { continuation in
+      _ = provider.deleteItem(
+        identifier: identifier,
+        baseVersion: version,
+        options: [.recursive],
+        request: NSFileProviderRequest()
+      ) { error in
+        continuation.resume(returning: error)
+      }
+    }
+  }
+
   func enumerator(for container: NSFileProviderItemIdentifier) throws
     -> any NSFileProviderEnumerator
   {

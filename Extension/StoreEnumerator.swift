@@ -3,8 +3,8 @@ import Foundation
 import KumoLogic
 
 /// Lists one folder or one file from the item store. Folder and single-item
-/// enumerators only list; every change reaches Finder through the working set
-/// (ADR-0004).
+/// enumerators report no changes; every change reaches Finder through the
+/// working set (ADR-0004).
 final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
   private enum Content {
     case folder(ItemIdentifier?)
@@ -24,6 +24,7 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
       do {
         _ = try account.reader.anchor()
       } catch {
+        logger.error("extension could not read the store's anchor", .error(error))
         throw NSFileProviderError(.serverUnreachable)
       }
       return StoreEnumerator(account: account, content: .folder(nil), logger: logger)
@@ -40,6 +41,7 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
     } catch let error as NSFileProviderError {
       throw error
     } catch {
+      logger.error("extension could not read a folder row", .error(error))
       throw NSFileProviderError(.serverUnreachable)
     }
   }
@@ -89,6 +91,37 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
       )
     }
   }
+
+  /// Every change reaches Finder through the working set, so a folder reports
+  /// none and moves the system to the store's current anchor. The system
+  /// still calls this for open folders, and an enumerator without it fails
+  /// those calls as unreachable, which marks the whole Drive offline: opening
+  /// a Placeholder then fails before the extension is asked for its contents.
+  func enumerateChanges(
+    for observer: any NSFileProviderChangeObserver,
+    from anchor: NSFileProviderSyncAnchor
+  ) {
+    do {
+      let current = try reader.anchor()
+      guard let requested = ItemStoreAnchor(data: anchor.rawValue),
+        requested.epoch == current.epoch
+      else {
+        observer.finishEnumeratingWithError(NSFileProviderError(.syncAnchorExpired))
+        return
+      }
+      observer.finishEnumeratingChanges(
+        upTo: NSFileProviderSyncAnchor(current.data),
+        moreComing: false
+      )
+    } catch {
+      observer.finishEnumeratingWithError(NSFileProviderError(.serverUnreachable))
+      logger.error("extension folder change enumeration failed", .error(error))
+    }
+  }
+
+  func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
+    completionHandler((try? reader.anchor()).map { NSFileProviderSyncAnchor($0.data) })
+  }
 }
 
 /// The working set's enumerator: every item, plus the change journal above the
@@ -103,6 +136,7 @@ final class WorkingSetEnumerator: NSObject, NSFileProviderEnumerator {
     do {
       _ = try account.reader.anchor()
     } catch {
+      logger.error("extension could not read the store's anchor", .error(error))
       throw NSFileProviderError(.serverUnreachable)
     }
     return WorkingSetEnumerator(reader: account.reader, logger: logger)
