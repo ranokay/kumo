@@ -167,7 +167,11 @@ final class AppRuntime: ObservableObject {
         return
       }
       logger.info("app opened the Drive folder", .path(url.path))
-      NSWorkspace.shared.open(url)
+      // A sandboxed app cannot hand a File Provider path to its default
+      // handler: the path carries a com.apple.macl entry the main app is not
+      // in, and macOS shows a permission alert. Ask Finder to root a window at
+      // the folder by path instead, which needs no file access.
+      NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path)
     }
   }
 
