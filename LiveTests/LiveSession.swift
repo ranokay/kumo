@@ -17,6 +17,7 @@ final class LiveSession: @unchecked Sendable {
   static let stableTimeout: TimeInterval = 120
 
   private let lock = NSLock()
+  private let operationLock = AsyncLock()
   private var app: LiveApp?
   private var email: String?
   private var settled = false
@@ -26,6 +27,25 @@ final class LiveSession: @unchecked Sendable {
     // Swift Testing has no hook after the last test, so Kumo Dev quits when
     // the test process exits.
     atexit { LiveSession.shared.stop() }
+  }
+
+  /// Runs one test while holding the shared app. Swift Testing may run
+  /// independent suites concurrently even when each suite is `.serialized`,
+  /// so the lock covers the test body and its cleanup as well as `ready`.
+  func withApp<T>(
+    config: LiveConfig,
+    _ body: (LiveApp, String) async throws -> T
+  ) async throws -> T {
+    await operationLock.acquire()
+    do {
+      let (app, email) = try ready(config: config)
+      let value = try await body(app, email)
+      await operationLock.release()
+      return value
+    } catch {
+      await operationLock.release()
+      throw error
+    }
   }
 
   /// The running, signed-in app with its Drive stable, for one test.
@@ -68,5 +88,28 @@ final class LiveSession: @unchecked Sendable {
     app?.stop()
     app = nil
     email = nil
+  }
+}
+
+/// An async lock. The live tests cross async work while they own Kumo Dev, so
+/// they cannot hold `NSLock` across a suspension.
+private actor AsyncLock {
+  private var held = false
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+
+  func acquire() async {
+    if !held {
+      held = true
+      return
+    }
+    await withCheckedContinuation { waiters.append($0) }
+  }
+
+  func release() {
+    if waiters.isEmpty {
+      held = false
+    } else {
+      waiters.removeFirst().resume()
+    }
   }
 }

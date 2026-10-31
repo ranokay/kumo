@@ -11,6 +11,13 @@ usage() {
 }
 
 # --only takes scenario IDs and areas from docs/testing.md, comma-separated.
+# Keep this registry in step with the .scenario() IDs in LiveTests.
+known_scenarios=(
+  OPEN-1 OPEN-2 OPEN-3
+  BROWSE-6 BROWSE-7
+  FEED-1 FEED-4 FEED-5
+)
+known_areas=(OPEN BROWSE FEED)
 release_gate=0
 scenarios=()
 arguments=("$@")
@@ -25,6 +32,18 @@ while ((index < ${#arguments[@]})); do
       ((${#scenarios[@]} > 0)) || usage
       for scenario in "${scenarios[@]}"; do
         [[ "$scenario" =~ ^[A-Z]+(-[0-9]+)?$ ]] || usage
+        case " ${known_scenarios[*]} " in
+          *" $scenario "*) ;;
+          *)
+            case " ${known_areas[*]} " in
+              *" $scenario "*) ;;
+              *)
+                echo "live tests: --only names no live scenario or area: $scenario" >&2
+                usage
+                ;;
+            esac
+            ;;
+        esac
       done
       ;;
     *) usage ;;
