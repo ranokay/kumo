@@ -188,8 +188,8 @@ actor FetchGate {
   }
 }
 
-final class GatedMega: MegaProtocol, @unchecked Sendable {
-  private let inner: FakeMega
+final class GatedMega: ForwardingMega, @unchecked Sendable {
+  let inner: any MegaProtocol
   private let gate: FetchGate
 
   init(inner: FakeMega, gate: FetchGate) {
@@ -268,20 +268,6 @@ final class GatedMega: MegaProtocol, @unchecked Sendable {
 
   func remove(_ handle: MegaHandle) async throws {
     try await inner.remove(handle)
-  }
-
-  func observeNodeEvents(
-    _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
-  ) {
-    inner.observeNodeEvents(handler)
-  }
-
-  func catchup() async throws {
-    try await inner.catchup()
-  }
-
-  func reload() async throws {
-    try await inner.reload()
   }
 
   func download(

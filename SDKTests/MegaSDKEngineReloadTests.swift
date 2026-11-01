@@ -108,7 +108,7 @@ final class SDKTestMegaFactory: MegaFactory, @unchecked Sendable {
     return adapter
   }
 
-  func discardMega(for domainIdentifier: String) {
+  func discardMega(for _: String) {
     // The test never discards a signed-in Account.
   }
 
@@ -124,7 +124,9 @@ final class SDKTestMegaFactory: MegaFactory, @unchecked Sendable {
 final class SDKTestFileProvider: FileProviderManaging, @unchecked Sendable {
   init() {}
 
-  func addDomain(identifier: String, displayName: String) async throws {}
+  func addDomain(identifier _: String, displayName _: String) async throws {
+    // The engine's sign-in adds the Drive; this test has no domains.
+  }
 
   func domainIdentifiers() async throws -> [String] {
     []
@@ -134,16 +136,24 @@ final class SDKTestFileProvider: FileProviderManaging, @unchecked Sendable {
     []
   }
 
-  func waitForStabilization(identifier: String, timeout: TimeInterval) async throws {}
+  func waitForStabilization(identifier _: String, timeout _: TimeInterval) async throws {
+    // The engine does not wait for the system in this test.
+  }
 
-  func requestDownloadForItem(driveIdentifier: String, itemIdentifier: String) async {}
+  func requestDownloadForItem(driveIdentifier _: String, itemIdentifier _: String) async {
+    // This test never downloads an item.
+  }
 
   func signalErrorResolved(
-    driveIdentifier: String,
-    error: FileProviderResolvedError
-  ) async {}
+    driveIdentifier _: String,
+    error _: FileProviderResolvedError
+  ) async {
+    // This test never reports a resolved error.
+  }
 
-  func evictItem(driveIdentifier: String, itemIdentifier: String) async throws {}
+  func evictItem(driveIdentifier _: String, itemIdentifier _: String) async throws {
+    // This test never evicts an item.
+  }
 
   func signalWorkingSet(driveIdentifier: String) async -> Bool {
     true

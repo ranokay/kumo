@@ -10,60 +10,47 @@ import Testing
 struct AccountCatchUpTests {
   @Test("FEED-2: a wake catch-up brings in changes made meanwhile")
   func wakeCatchUp() async throws {
-    let mac = FakeMac()
-    let harness = try makeHarness(macEvents: mac)
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
+    try await runCatchUpScenario(
+      .woke,
+      name: "after-wake.txt",
+      message: "the wake catch-up brought in no row"
     )
-    try await waitForSubscribers(mac)
-    let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
-
-    harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
-    let writer = try await secondWriter(harness, name: "after-wake.txt")
-    mac.emit(.woke)
-
-    let row = try #require(
-      await waitForRow(reader, ["Documents", "after-wake.txt"]),
-      "the wake catch-up brought in no row")
-    #expect(row.handle == writer.handle)
-    #expect(harness.server.catchUpCount(for: harness.fixture.account.email) == 1)
   }
 
   @Test("FEED-2: a network change catch-up brings in changes made meanwhile")
   func networkCatchUp() async throws {
-    let mac = FakeMac()
-    let harness = try makeHarness(macEvents: mac)
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
+    try await runCatchUpScenario(
+      .networkRestored,
+      name: "after-network.txt",
+      message: "the network catch-up brought in no row"
     )
-    try await waitForSubscribers(mac)
+  }
+
+  private func runCatchUpScenario(
+    _ event: MacEvent,
+    name: String,
+    message: Comment
+  ) async throws {
+    let mac = FakeMac()
+    let (harness, record) = try await signedInHarness(mac)
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
     let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
+    let email = harness.fixture.account.email
 
-    harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
-    let writer = try await secondWriter(harness, name: "after-network.txt")
-    mac.emit(.networkRestored)
+    harness.server.pauseChangeDelivery(for: email)
+    let writer = try await uploadAsSecondWriter(harness, name: name)
+    mac.emit(event)
 
-    let row = try #require(
-      await waitForRow(reader, ["Documents", "after-network.txt"]),
-      "the network catch-up brought in no row")
+    let row = try #require(await waitForRow(reader, ["Documents", name]), message)
     #expect(row.handle == writer.handle)
-    #expect(harness.server.catchUpCount(for: harness.fixture.account.email) == 1)
+    #expect(harness.server.catchUpCount(for: email) == 1)
   }
 
   @Test("sign-in and resume run no catch-up by themselves")
   func launchAddsNothingExtra() async throws {
     let mac = FakeMac()
-    let harness = try makeHarness(macEvents: mac)
+    let (harness, record) = try await signedInHarness(mac)
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    try await waitForSubscribers(mac)
     try await Task.sleep(for: .milliseconds(100))
     #expect(harness.server.catchUpCount(for: harness.fixture.account.email) == 0)
 
@@ -86,13 +73,8 @@ struct AccountCatchUpTests {
   @Test("one catch-up runs per Account until it times out")
   func catchUpsCoalesce() async throws {
     let mac = FakeMac()
-    let harness = try makeHarness(macEvents: mac)
+    let (harness, _) = try await signedInHarness(mac)
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    _ = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    try await waitForSubscribers(mac)
     let email = harness.fixture.account.email
     harness.server.holdCatchups(for: email)
 
@@ -122,22 +104,19 @@ struct AccountCatchUpTests {
     )
     let mac = FakeMac()
     let clock = ManualKumoClock()
-    let firstHarness = try makeHarness(
-      server: server, clock: clock, fixture: first, macEvents: mac)
-    let secondHarness = try makeHarness(
-      server: server, clock: clock, fixture: second, macEvents: mac)
+    let (firstHarness, _) = try await signedInHarness(
+      mac, server: server, clock: clock, fixture: first)
+    let (secondHarness, secondRecord) = try await signedInHarness(
+      mac, server: server, clock: clock, fixture: second)
     defer {
       try? FileManager.default.removeItem(at: firstHarness.directory)
       try? FileManager.default.removeItem(at: secondHarness.directory)
     }
-    _ = try await firstHarness.engine.signIn(
-      email: first.account.email, password: MegaFixtures.fakePassword)
-    let secondRecord = try await secondHarness.engine.signIn(
-      email: second.account.email, password: MegaFixtures.fakePassword)
     try await waitForSubscribers(mac, count: 2)
 
     server.pauseChangeDelivery(for: second.account.email)
-    let writer = try await secondWriter(secondHarness, name: "second-account.txt")
+    let writer = try await uploadAsSecondWriter(
+      secondHarness, name: "second-account.txt")
     server.holdCatchups(for: first.account.email)
 
     mac.emit(.woke)
@@ -163,6 +142,22 @@ struct AccountCatchUpTests {
 }
 
 extension AccountCatchUpTests {
+  func signedInHarness(
+    _ mac: FakeMac,
+    server: FakeMegaServer? = nil,
+    clock: ManualKumoClock? = nil,
+    fixture: MegaFixture = MegaFixtures.firstAccount
+  ) async throws -> (harness: Harness, record: AccountRecord) {
+    let harness = try makeHarness(
+      server: server, clock: clock, fixture: fixture, macEvents: mac)
+    let record = try await harness.engine.signIn(
+      email: fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    try await waitForSubscribers(mac)
+    return (harness, record)
+  }
+
   func waitForSubscribers(
     _ mac: FakeMac,
     count: Int = 1,
@@ -192,44 +187,5 @@ extension AccountCatchUpTests {
       try await Task.sleep(for: .milliseconds(5))
     }
     Issue.record("the Account made \(server.catchUpCount(for: email)) catch-up calls, not \(count)")
-  }
-
-  func waitForRow(
-    _ reader: ItemStoreReader,
-    _ path: [String],
-    timeout: TimeInterval = 2
-  ) async -> StoredItem? {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if let row = try? reader.item(at: path) {
-        return row
-      }
-      try? await Task.sleep(for: .milliseconds(5))
-    }
-    return nil
-  }
-
-  /// A second client of the same fake server, signed in and fetched, so its
-  /// writes arrive as another device's change.
-  func secondWriter(_ harness: Harness, name: String) async throws -> MegaNode {
-    let client = FakeMega(server: harness.server)
-    _ = try await client.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    try await client.fetchNodes { _ in
-      // The test does not need fetch progress.
-    }
-    let url = FileManager.default.temporaryDirectory
-      .appendingPathComponent("kumo-catchup-\(UUID().uuidString)")
-    try Data("change".utf8).write(to: url)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let node = try await client.uploadFile(
-      at: url,
-      named: name,
-      in: harness.fixture.folderHandle
-    )
-    try? await client.logout()
-    return node
   }
 }

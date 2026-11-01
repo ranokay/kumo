@@ -12,12 +12,9 @@ struct AccountReloadTests {
   func serverReloadReconcilesTheStore() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    let email = harness.fixture.account.email
-    let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
+    let session = try await signedIn(harness)
+    let email = session.email
+    let reader = session.reader
     let oldAnchor = try reader.anchor()
     let oldBudget = try #require(try reader.item(at: ["Documents", "budget.csv"]))
     let oldVersioned = try #require(try reader.item(at: ["Documents", "versioned.txt"]))
@@ -29,26 +26,22 @@ struct AccountReloadTests {
 
     harness.server.forceServerReload(for: email)
 
-    let invoice = try #require(
-      await waitForRow(reader, ["Documents", "invoice.csv"]),
-      "the reload did not rename budget.csv")
+    let invoice = try await requireRow(
+      reader, ["Documents", "invoice.csv"], "the reload did not rename budget.csv")
     #expect(invoice.identifier == oldBudget.identifier, "the rename changed the identifier")
 
-    let version = try #require(
-      await waitForRow(reader, ["Documents", "versioned.txt"]),
-      "the reload dropped versioned.txt")
+    let version = try await requireRow(
+      reader, ["Documents", "versioned.txt"], "the reload dropped versioned.txt")
     #expect(version.identifier == oldVersioned.identifier, "the new Version changed the identifier")
     #expect(version.handle == changes.version.handle, "the reload kept the old Version's handle")
     #expect(version.size == changes.version.size)
 
-    let projects = try #require(
-      await waitForRow(reader, ["Documents", "Reports", "Projects"]),
-      "the reload did not move Projects")
+    let projects = try await requireRow(
+      reader, ["Documents", "Reports", "Projects"], "the reload did not move Projects")
     #expect(projects.identifier == oldProjects.identifier, "the move changed the identifier")
 
-    let added = try #require(
-      await waitForRow(reader, ["Documents", "added.txt"]),
-      "the reload did not add added.txt")
+    let added = try await requireRow(
+      reader, ["Documents", "added.txt"], "the reload did not add added.txt")
     #expect(added.sequence > oldAnchor.sequence)
 
     #expect(try reader.item(at: ["Empty Folder"]) == nil, "the removed folder is still a row")
@@ -72,15 +65,10 @@ struct AccountReloadTests {
   func forcedReloadReconcilesTheStore() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
+    let reader = try await signedIn(harness).reader
     let oldBudget = try #require(try reader.item(at: ["Documents", "budget.csv"]))
-    let writer = try await secondWriter(harness)
-    harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
-    _ = try await writer.rename(harness.fixture.fileHandle, to: "forced.csv")
+    try await pausedWriter(
+      harness, email: harness.fixture.account.email, renameTo: "forced.csv")
 
     try await harness.engine.forceReload()
 
@@ -93,15 +81,10 @@ struct AccountReloadTests {
   func batchesBeforeTheNullAreDropped() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    let email = harness.fixture.account.email
-    let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
-    harness.server.pauseChangeDelivery(for: email)
-    let writer = try await secondWriter(harness)
-    _ = try await writer.rename(harness.fixture.fileHandle, to: "after-reload.csv")
+    let session = try await signedIn(harness)
+    let email = session.email
+    let reader = session.reader
+    try await pausedWriter(harness, email: email, renameTo: "after-reload.csv")
 
     let dropped = node(0xE100, parent: harness.fixture.folderHandle, name: "dropped.txt")
     harness.server.beginServerReload(for: email)
@@ -111,9 +94,8 @@ struct AccountReloadTests {
     )
     harness.server.finishServerReload(for: email)
 
-    _ = try #require(
-      await waitForRow(reader, ["Documents", "after-reload.csv"]),
-      "the reload did not read the renamed tree")
+    _ = try await requireRow(
+      reader, ["Documents", "after-reload.csv"], "the reload did not read the renamed tree")
     #expect(
       try reader.item(at: ["Documents", "dropped.txt"]) == nil,
       "a batch from before the reload's NULL survived")
@@ -123,15 +105,10 @@ struct AccountReloadTests {
   func batchesAfterTheNullApplyAfterTheReconcile() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    let email = harness.fixture.account.email
-    let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
-    harness.server.pauseChangeDelivery(for: email)
-    let writer = try await secondWriter(harness)
-    _ = try await writer.rename(harness.fixture.fileHandle, to: "reconciled.csv")
+    let session = try await signedIn(harness)
+    let email = session.email
+    let reader = session.reader
+    try await pausedWriter(harness, email: email, renameTo: "reconciled.csv")
 
     harness.server.holdNodeReads(for: email)
     harness.server.beginServerReload(for: email)
@@ -145,12 +122,10 @@ struct AccountReloadTests {
     )
     harness.server.releaseNodeReads(for: email)
 
-    let renamed = try #require(
-      await waitForRow(reader, ["Documents", "reconciled.csv"]),
-      "the reload did not write the rename")
-    let added = try #require(
-      await waitForRow(reader, ["Documents", "after-null.txt"]),
-      "the batch after the NULL was lost")
+    let renamed = try await requireRow(
+      reader, ["Documents", "reconciled.csv"], "the reload did not write the rename")
+    let added = try await requireRow(
+      reader, ["Documents", "after-null.txt"], "the batch after the NULL was lost")
     #expect(
       added.sequence > renamed.sequence,
       "the after-NULL batch was applied before the reconciliation")
@@ -160,12 +135,9 @@ struct AccountReloadTests {
   func nullWithoutReloadChangesNothing() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    let email = harness.fixture.account.email
-    let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
+    let session = try await signedIn(harness)
+    let email = session.email
+    let reader = session.reader
     let anchor = try reader.anchor()
     let reads = harness.server.childrenReadCount(for: email)
 
@@ -183,11 +155,9 @@ struct AccountReloadTests {
   func routineFetchNullsAreIgnored() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let record = try await harness.engine.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    let email = harness.fixture.account.email
+    let session = try await signedIn(harness)
+    let email = session.email
+    let record = session.record
     let afterSignIn = harness.server.childrenReadCount(for: email)
     try await Task.sleep(for: .milliseconds(100))
     #expect(harness.server.childrenReadCount(for: email) == afterSignIn)
@@ -214,6 +184,32 @@ struct AccountReloadTests {
 extension AccountReloadTests {
   struct ReloadChanges {
     let version: MegaNode
+  }
+
+  struct SignedIn {
+    let email: String
+    let reader: ItemStoreReader
+    let record: AccountRecord
+  }
+
+  func signedIn(_ harness: Harness) async throws -> SignedIn {
+    let record = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    return SignedIn(
+      email: harness.fixture.account.email,
+      reader: ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier)),
+      record: record
+    )
+  }
+
+  func requireRow(
+    _ reader: ItemStoreReader,
+    _ path: [String],
+    _ message: Comment
+  ) async throws -> StoredItem {
+    try #require(await waitForRow(reader, path), message)
   }
 
   /// A second writer changes the tree while the feed is paused, so the store
@@ -252,6 +248,18 @@ extension AccountReloadTests {
     return ReloadChanges(version: version)
   }
 
+  /// Pauses the feed, then renames a file with a second writer, so the store
+  /// is stale until the reload.
+  func pausedWriter(
+    _ harness: Harness,
+    email: String,
+    renameTo name: String
+  ) async throws {
+    harness.server.pauseChangeDelivery(for: email)
+    let writer = try await secondWriter(harness)
+    _ = try await writer.rename(harness.fixture.fileHandle, to: name)
+  }
+
   func secondWriter(_ harness: Harness) async throws -> FakeMega {
     let client = FakeMega(server: harness.server)
     _ = try await client.signIn(
@@ -275,21 +283,6 @@ extension AccountReloadTests {
       modificationDate: Date(timeIntervalSince1970: 1_800_000_000),
       fingerprint: nil
     )
-  }
-
-  func waitForRow(
-    _ reader: ItemStoreReader,
-    _ path: [String],
-    timeout: TimeInterval = 2
-  ) async -> StoredItem? {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if let row = try? reader.item(at: path) {
-        return row
-      }
-      try? await Task.sleep(for: .milliseconds(5))
-    }
-    return nil
   }
 
   func waitForNodeRead(_ harness: Harness, timeout: TimeInterval = 2) async throws {

@@ -165,36 +165,27 @@ public final class FakeMegaServer: Sendable {
     state.withLock { _ = $0.changeListeners.removeValue(forKey: id) }
   }
 
-  /// Delivers `batch` to the live clients signed in to `email`, as MEGA's
-  /// change feed does. A paused client keeps it for its next catch-up. A
-  /// mutation in one Account never reaches another's tree.
   func emit(_ batch: MegaNodeChangeBatch, from email: String) {
-    guard !batch.changes.isEmpty else { return }
-    var deliveries: [(handler: @Sendable (MegaNodeEvent) -> Void, event: MegaNodeEvent)] = []
-    state.withLock { state in
-      for id in Array(state.changeListeners.keys) {
-        guard var listener = state.changeListeners[id], listener.email == email else { continue }
-        if listener.paused {
-          listener.pending.append(batch)
-          state.changeListeners[id] = listener
-        } else {
-          deliveries.append((listener.handler, .changes(batch)))
-        }
-      }
-    }
-    for delivery in deliveries {
-      delivery.handler(delivery.event)
-    }
+    deliver(batch) { $0.email == email }
   }
 
   /// A test-only delivery, such as the action packets a resume replays. It has
   /// no Account of its own, so every live client sees it.
   func emitToAll(_ batch: MegaNodeChangeBatch) {
+    deliver(batch) { _ in true }
+  }
+
+  /// Delivers a batch to the listeners `matches` selects. A paused listener
+  /// keeps it for its next catch-up.
+  private func deliver(
+    _ batch: MegaNodeChangeBatch,
+    where matches: (ChangeListener) -> Bool
+  ) {
     guard !batch.changes.isEmpty else { return }
     var deliveries: [(handler: @Sendable (MegaNodeEvent) -> Void, event: MegaNodeEvent)] = []
     state.withLock { state in
       for id in Array(state.changeListeners.keys) {
-        guard var listener = state.changeListeners[id] else { continue }
+        guard var listener = state.changeListeners[id], matches(listener) else { continue }
         if listener.paused {
           listener.pending.append(batch)
           state.changeListeners[id] = listener

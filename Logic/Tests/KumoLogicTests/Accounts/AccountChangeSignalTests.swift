@@ -16,7 +16,7 @@ struct AccountChangeSignalTests {
       password: MegaFixtures.fakePassword
     )
     let reader = ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
-    let writer = try await secondWriter(harness, name: "first.txt")
+    let writer = try await uploadAsSecondWriter(harness, name: "first.txt")
 
     try await waitUntil { (try? reader.item(at: ["Documents", "first.txt"])) != nil }
     #expect(writer.handle != MegaHandle(0))
@@ -32,8 +32,8 @@ struct AccountChangeSignalTests {
     #expect(harness.manager.workingSetSignals == [record.domainIdentifier])
 
     // Two changes inside the next second still make one signal.
-    _ = try await secondWriter(harness, name: "second.txt")
-    _ = try await secondWriter(harness, name: "third.txt")
+    _ = try await uploadAsSecondWriter(harness, name: "second.txt")
+    _ = try await uploadAsSecondWriter(harness, name: "third.txt")
     try await Task.sleep(for: .milliseconds(50))
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(2))
@@ -51,12 +51,12 @@ struct AccountChangeSignalTests {
     )
     harness.manager.holdWorkingSetSignals()
 
-    _ = try await secondWriter(harness, name: "held.txt")
+    _ = try await uploadAsSecondWriter(harness, name: "held.txt")
     try await waitForSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(1))
 
-    _ = try await secondWriter(harness, name: "during.txt")
+    _ = try await uploadAsSecondWriter(harness, name: "during.txt")
     try await Task.sleep(for: .milliseconds(50))
     #expect(harness.manager.maxSignalsInFlight == 1)
     #expect(harness.manager.workingSetSignals.count == 1)
@@ -78,7 +78,7 @@ struct AccountChangeSignalTests {
     )
     harness.manager.failSignals = true
 
-    _ = try await secondWriter(harness, name: "retry.txt")
+    _ = try await uploadAsSecondWriter(harness, name: "retry.txt")
     try await waitForSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(1))
@@ -107,7 +107,7 @@ struct AccountChangeSignalTests {
     )
     harness.manager.failSignals = true
 
-    _ = try await secondWriter(harness, name: "recover.txt")
+    _ = try await uploadAsSecondWriter(harness, name: "recover.txt")
     for _ in 1...5 {
       try await waitForSleeper(harness.clock)
       harness.clock.advance(by: 1)
@@ -132,7 +132,7 @@ struct AccountChangeSignalTests {
       password: MegaFixtures.fakePassword
     )
 
-    _ = try await secondWriter(harness, name: "stable.txt")
+    _ = try await uploadAsSecondWriter(harness, name: "stable.txt")
     try await waitForSleeper(harness.clock)
 
     let stable = Task { try await harness.engine.waitUntilStable(timeout: 30) }
@@ -211,27 +211,6 @@ struct AccountChangeSignalTests {
 }
 
 extension AccountChangeSignalTests {
-  /// A second client of the same fake server, signed in and fetched, so its
-  /// writes arrive as another device's change.
-  func secondWriter(_ harness: Harness, name: String) async throws -> MegaNode {
-    let client = FakeMega(server: harness.server)
-    _ = try await client.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    try await client.fetchNodes { _ in }
-    let url = FileManager.default.temporaryDirectory
-      .appendingPathComponent("kumo-change-\(UUID().uuidString)")
-    try Data("change".utf8).write(to: url)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let node = try await client.uploadFile(
-      at: url,
-      named: name,
-      in: harness.fixture.folderHandle
-    )
-    try? await client.logout()
-    return node
-  }
 
   func waitUntil(
     timeout: TimeInterval = 2,

@@ -1,5 +1,6 @@
 import Foundation
 import KumoLogic
+import KumoMega
 
 /// The writes the test CLI and the contract suite use as a second writer.
 extension MegaSDKAdapter {
@@ -91,22 +92,25 @@ extension MegaSDKAdapter {
   }
 
   public func catchup() async throws {
-    try await withCheckedThrowingContinuation {
-      (continuation: CheckedContinuation<Void, Error>) in
-      client.catchup { failure in
-        if let failure {
-          continuation.resume(throwing: Self.generalError(failure))
-        } else {
-          continuation.resume()
-        }
-      }
+    try await awaitRequest { finish in
+      client.catchup(completion: finish)
     }
   }
 
   public func reload() async throws {
+    try await awaitRequest { finish in
+      client.reload(completion: finish)
+    }
+  }
+
+  /// Awaits an SDK request whose only result is a failure. `catchup` and
+  /// `reload` share that shape.
+  private func awaitRequest(
+    _ start: (@escaping (KumoMegaFailure?) -> Void) -> Void
+  ) async throws {
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, Error>) in
-      client.reload { failure in
+      start { failure in
         if let failure {
           continuation.resume(throwing: Self.generalError(failure))
         } else {
@@ -115,5 +119,4 @@ extension MegaSDKAdapter {
       }
     }
   }
-
 }

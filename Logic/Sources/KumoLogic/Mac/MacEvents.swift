@@ -28,14 +28,17 @@ public final class MacEventBroadcaster: @unchecked Sendable {
 
   public func events() -> AsyncStream<MacEvent> {
     let id = UUID()
-    return AsyncStream { continuation in
-      state.withLock { $0.continuations[id] = continuation }
-      continuation.onTermination = { [weak self] _ in
-        self?.state.withLock { state in
-          _ = state.continuations.removeValue(forKey: id)
-        }
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: MacEvent.self,
+      bufferingPolicy: .unbounded
+    )
+    state.withLock { $0.continuations[id] = continuation }
+    continuation.onTermination = { [weak self] _ in
+      self?.state.withLock { state in
+        _ = state.continuations.removeValue(forKey: id)
       }
     }
+    return stream
   }
 
   public func send(_ event: MacEvent) {

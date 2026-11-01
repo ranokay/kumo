@@ -18,7 +18,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await writing.fetchNodes { _ in }
+      try await writing.fetchNodes { _ in
+        // The scenario does not need fetch progress.
+      }
       let root = try await writing.rootNode()
       let tests = try await MegaTestRun.ensureTestsFolder(writing, root: root)
 
@@ -28,7 +30,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await watching.fetchNodes { _ in }
+      try await watching.fetchNodes { _ in
+        // The scenario does not need fetch progress.
+      }
       let recorder = MegaChangeRecorder()
       watching.observeNodeChanges { batch in
         recorder.record(batch)
@@ -87,14 +91,17 @@ extension MegaContract {
       "the watcher saw no removal for \(added.handle)")
   }
 
-  /// FEED-2 at the protocol seam: a catch-up completes only when MEGA's
-  /// pending action packets are in the tree and in the watcher's feed.
-  public static func catchUpBringsInChanges(_ context: MegaContractContext) async {
-    var writer: (any MegaProtocol)?
-    var watcher: (any MegaProtocol)?
+  /// Runs a scenario with a writing client and a watching client, both signed
+  /// in and fetched, inside a fresh run folder. The watcher records every node
+  /// event; both clients log out on every path.
+  private static func withWriterAndWatcher<T>(
+    _ context: MegaContractContext,
+    suffix: String,
+    _ body: (any MegaProtocol, any MegaProtocol, MegaChangeRecorder, MegaNode) async throws -> T
+  ) async throws -> T {
+    let writing = try await context.makeMega()
+    let watching = try await context.makeMega()
     do {
-      let writing = try await context.makeMega()
-      writer = writing
       _ = try await writing.signIn(
         email: context.credentials.email,
         password: context.credentials.password
@@ -104,9 +111,6 @@ extension MegaContract {
       }
       let root = try await writing.rootNode()
       let tests = try await MegaTestRun.ensureTestsFolder(writing, root: root)
-
-      let watching = try await context.makeMega()
-      watcher = watching
       _ = try await watching.signIn(
         email: context.credentials.email,
         password: context.credentials.password
@@ -116,12 +120,29 @@ extension MegaContract {
       }
       let recorder = MegaChangeRecorder()
       watching.observeNodeEvents { recorder.record($0) }
-
-      try await MegaTestRun.withRun(
+      let value = try await MegaTestRun.withRun(
         writing,
         testsFolder: tests,
-        runID: MegaTestRun.runID(at: Date(), suffix: "catchup")
+        runID: MegaTestRun.runID(at: Date(), suffix: suffix)
       ) { run in
+        try await body(writing, watching, recorder, run)
+      }
+      try? await watching.logout()
+      try? await writing.logout()
+      return value
+    } catch {
+      try? await watching.logout()
+      try? await writing.logout()
+      throw error
+    }
+  }
+
+  /// FEED-2 at the protocol seam: a catch-up completes only when MEGA's
+  /// pending action packets are in the tree and in the watcher's feed.
+  public static func catchUpBringsInChanges(_ context: MegaContractContext) async {
+    do {
+      try await withWriterAndWatcher(context, suffix: "catchup") {
+        writing, watching, recorder, run in
         let local = try writeChangeFile(named: "caught-up.txt")
         defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
         let added = try await writing.uploadFile(
@@ -141,45 +162,14 @@ extension MegaContract {
     } catch {
       Issue.record("catch-up scenario failed: \(error)")
     }
-    try? await watcher?.logout()
-    try? await writer?.logout()
   }
 
   /// FEED-3 at the protocol seam: a reload asks for the whole tree again and
   /// ends with the `NULL` batch the engine reconciles.
   public static func reloadRereadsTheTree(_ context: MegaContractContext) async {
-    var writer: (any MegaProtocol)?
-    var watcher: (any MegaProtocol)?
     do {
-      let writing = try await context.makeMega()
-      writer = writing
-      _ = try await writing.signIn(
-        email: context.credentials.email,
-        password: context.credentials.password
-      )
-      try await writing.fetchNodes { _ in
-        // The scenario does not need fetch progress.
-      }
-      let root = try await writing.rootNode()
-      let tests = try await MegaTestRun.ensureTestsFolder(writing, root: root)
-
-      let watching = try await context.makeMega()
-      watcher = watching
-      _ = try await watching.signIn(
-        email: context.credentials.email,
-        password: context.credentials.password
-      )
-      try await watching.fetchNodes { _ in
-        // The scenario does not need fetch progress.
-      }
-      let recorder = MegaChangeRecorder()
-      watching.observeNodeEvents { recorder.record($0) }
-
-      try await MegaTestRun.withRun(
-        writing,
-        testsFolder: tests,
-        runID: MegaTestRun.runID(at: Date(), suffix: "reload")
-      ) { run in
+      try await withWriterAndWatcher(context, suffix: "reload") {
+        writing, watching, recorder, run in
         let local = try writeChangeFile(named: "reloaded.txt")
         defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
         let added = try await writing.uploadFile(
@@ -197,8 +187,6 @@ extension MegaContract {
     } catch {
       Issue.record("reload scenario failed: \(error)")
     }
-    try? await watcher?.logout()
-    try? await writer?.logout()
   }
 
   static func writeChangeFile(named name: String = "change.txt") throws -> URL {

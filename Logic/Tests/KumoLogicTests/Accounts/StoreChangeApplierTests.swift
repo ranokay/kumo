@@ -4,6 +4,11 @@ import Testing
 
 @testable import KumoLogic
 
+/// The applier tests never reconcile a reload.
+private func ignoreReload() {
+  // Nothing to reconcile.
+}
+
 /// A write failure keeps the batch at the head of the applier's queue, so a
 /// later batch retries it before applying itself and the journal stays ordered.
 @Suite("Store change applier")
@@ -24,7 +29,7 @@ struct StoreChangeApplierTests {
       onWrite: {
         writes.withLock { $0 += 1 }
       },
-      onReload: {}
+      onReload: ignoreReload
     )
 
     let root = MegaHandle(0xA100)
@@ -64,7 +69,7 @@ struct StoreChangeApplierTests {
       onWrite: {
         writes.withLock { $0 += 1 }
       },
-      onReload: {}
+      onReload: ignoreReload
     )
 
     let root = MegaHandle(0xA100)
