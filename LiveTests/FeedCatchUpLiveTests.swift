@@ -32,13 +32,15 @@ extension FeedLiveTests {
       }
 
       try cli.run(["add", runPath, local.path])
-      let added = try await waitForRow(
-        app, account: email, path: "\(runPath)/\(name)")
 
-      // The production wake/network path: one catch-up per Account, bounded by
-      // Kumo's own timeout. The change made before it must be in the store and
-      // then reach Finder.
+      // Read once, immediately after catch-up returns. The live feed may also
+      // deliver the change, but `catchup` promises the SDK is up to date as of
+      // the call (docs/research/mega-sdk-resume-and-accounts.md), so the row
+      // must be in the store without waiting.
       try app.forceCatchUp(account: email)
+      let added = try app.readRow(account: email, path: "\(runPath)/\(name)")
+      #expect(added.name == name, "catch-up returned before the row was written")
+
       try app.releaseWorkingSetSignal(account: email)
       released = true
 
