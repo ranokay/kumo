@@ -9,7 +9,7 @@ import Testing
 /// the held change to the resume reconcile. UPLOAD-11's replay re-clones over a
 /// stale staged file.
 @Suite("Account upload feed")
-struct AccountUploadFeedTests {
+struct AccountUploadFeedTests {  // swiftlint:disable:this type_body_length
 
   @Test(
     "UPLOAD-10: the feed reporting Kumo's own new file changes nothing and requests no download"
@@ -256,5 +256,86 @@ struct AccountUploadFeedTests {
     #expect(node.size == Int64(secondContents.count))
     try? await client.logout()
     _ = record
+  }
+
+  @Test(
+    "UPLOAD-10: a cancel that lands during a supersede keeps the held changes until the commit"
+  )
+  // swiftlint:disable:next function_body_length
+  func aCancelDuringSupersedeKeepsTheHeldChanges() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let name = "shared.txt"
+    let oldContents = Data("first!".utf8)
+    let template = UUID().uuidString
+    let pending = try await harness.engine.beginCreation(
+      template: template,
+      parent: documents.identifier,
+      name: name,
+      kind: .file
+    )
+    let item = pending.identifier
+    let staged = try stageUpload(oldContents, for: item, in: harness)
+
+    // Start a creation whose own node change is held, then let another writer
+    // make a same-name node that the old claim also holds.
+    harness.server.uploads.holdNextUpload()
+    let oldTask = Task {
+      try await harness.engine.upload(
+        item: item,
+        template: template,
+        parent: documents.identifier,
+        name: name,
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeld())
+    let client = try await uploadSecondClient(harness)
+    let foreignSource = FileManager.default.temporaryDirectory
+      .appendingPathComponent("kumo-foreign-\(UUID().uuidString).txt")
+    try oldContents.write(to: foreignSource)
+    defer { try? FileManager.default.removeItem(at: foreignSource) }
+    let foreign = try await client.uploadFile(
+      at: foreignSource, named: name, in: documents.handle)
+    #expect(try reader.item(at: ["Documents", name]) == nil)
+
+    // A newer save supersedes. The older transfer is cancelled and the new
+    // claim inherits everything the old one held.
+    let newContents = Data("second and longer".utf8)
+    try FileManager.default.removeItem(at: staged)
+    try newContents.write(to: staged)
+    harness.server.uploads.holdNextUpload()
+    let newTask = Task {
+      try await harness.engine.upload(
+        item: item,
+        template: template,
+        parent: documents.identifier,
+        name: name,
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while harness.server.uploads.heldUploads < 2, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(harness.server.uploads.cancelledUploads >= 1)
+    #expect(
+      try reader.item(at: ["Documents", name]) == nil,
+      "a held change escaped before the newer run committed")
+
+    harness.server.uploads.releaseUploads()
+    let oldResult = try await oldTask.value
+    let newResult = try await newTask.value
+    #expect(oldResult == newResult)
+    #expect(oldResult.handle == newResult.handle)
+    #expect(oldResult.size == Int64(newContents.count))
+    #expect(try reader.item(at: ["Documents", name])?.handle == newResult.handle)
+    #expect(foreign.handle != newResult.handle)
+    try? await client.logout()
   }
 }

@@ -72,10 +72,14 @@ extension AccountUploads {
     kind: MegaNodeKind,
     stagedPath: URL?
   ) throws -> StoredItem? {
+    let reader = ItemStoreReader(url: storeURL)
     guard template != nil,
-      let sameName = try ItemStoreReader(url: storeURL).item(named: name, parent: parent),
+      let pending = try reader.pendingUpload(identifier: item),
+      let sameName = try reader.item(named: name, parent: parent),
       sameName.kind == kind,
-      sameName.identifier != item
+      sameName.identifier != item,
+      sameName.creationDate >= pending.createdAt,
+      kind == .folder || fileMatches(sameName, stagedPath: stagedPath)
     else {
       return nil
     }
@@ -106,6 +110,22 @@ extension AccountUploads {
       .identifier(row.handle.hex)
     )
     return row
+  }
+
+  /// A file this creation could have made has the staged clone's size and
+  /// modification time. A same-name file the user just met on MEGA does not
+  /// pass, so its bytes are uploaded instead of silently adopted (ADR-0005).
+  func fileMatches(_ row: StoredItem, stagedPath: URL?) -> Bool {
+    guard let stagedPath,
+      let attributes = try? FileManager.default.attributesOfItem(atPath: stagedPath.path),
+      let size = (attributes[.size] as? NSNumber)?.int64Value,
+      row.size == size,
+      let stagedDate = attributes[.modificationDate] as? Date,
+      let rowDate = row.modificationDate
+    else {
+      return false
+    }
+    return abs(stagedDate.timeIntervalSince(rowDate)) <= 2
   }
 
   func sourceStamp(for url: URL) throws -> SourceStamp {

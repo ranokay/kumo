@@ -13,6 +13,7 @@ public final class FakeUploadControl: Sendable {
     var uploadWaiters: [MegaUploadToken: CheckedContinuation<Bool, Never>] = [:]
     var cancelledUploads: Set<MegaUploadToken> = []
     var cancelCount = 0
+    var uploadRequests: [String: Int] = [:]
     /// Folder names whose creation parks until the test releases them.
     var heldFolders: Set<String> = []
     var folderWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -84,6 +85,18 @@ public final class FakeUploadControl: Sendable {
 
   public var cancelledUploads: Int {
     state.withLock { $0.cancelCount }
+  }
+
+  public var heldUploads: Int {
+    state.withLock { $0.uploadsHeld }
+  }
+
+  public func uploadRequests(named name: String) -> Int {
+    state.withLock { $0.uploadRequests[name] ?? 0 }
+  }
+
+  func recordUpload(named name: String) {
+    state.withLock { $0.uploadRequests[name, default: 0] += 1 }
   }
 
   /// Parks a creation of `name` in `parent` until the test releases folder

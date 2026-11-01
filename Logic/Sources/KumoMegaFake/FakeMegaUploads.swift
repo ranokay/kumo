@@ -16,6 +16,7 @@ extension FakeMega {
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode {
     _ = try fetchedEmail()
+    server.uploads.recordUpload(named: name)
     let size =
       (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
       .int64Value ?? 0

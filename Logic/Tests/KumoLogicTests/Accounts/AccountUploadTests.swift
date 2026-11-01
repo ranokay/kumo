@@ -300,4 +300,57 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
     #expect(row.handle == committed.handle)
     #expect(harness.server.uploads.createFolderRequests(named: "Once") == 1)
   }
+
+  @Test(
+    "UPLOAD-8: a same-name file that predates the creation is uploaded, never adopted"
+  )
+  func aSameNameFileThatPredatesTheCreationIsUploaded() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let name = "report.pdf"
+    let client = try await uploadSecondClient(harness)
+    let oldContents = Data("MEGA's older report".utf8)
+    let oldSource = FileManager.default.temporaryDirectory
+      .appendingPathComponent("kumo-old-\(UUID().uuidString).pdf")
+    try oldContents.write(to: oldSource)
+    defer { try? FileManager.default.removeItem(at: oldSource) }
+    let old = try await client.uploadFile(
+      at: oldSource, named: name, in: documents.handle)
+    let oldRow = try #require(await waitForRow(reader, ["Documents", name]))
+    #expect(oldRow.handle == old.handle)
+
+    let template = UUID().uuidString
+    let pending = try await harness.engine.beginCreation(
+      template: template,
+      parent: documents.identifier,
+      name: name,
+      kind: .file
+    )
+    let userContents = Data("the user's new report, longer than MEGA's".utf8)
+    let staged = try stageUpload(userContents, for: pending.identifier, in: harness)
+    let uploadsBefore = harness.server.uploads.uploadRequests(named: name)
+
+    let row = try await harness.engine.upload(
+      item: pending.identifier,
+      template: template,
+      parent: documents.identifier,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+
+    #expect(
+      harness.server.uploads.uploadRequests(named: name) == uploadsBefore + 1,
+      "the creation adopted a file that predates it and uploaded nothing")
+    #expect(row.handle != old.handle)
+    #expect(row.size == Int64(userContents.count))
+    #expect(row.identifier == pending.identifier)
+    let children = try await client.children(of: documents.handle)
+    #expect(
+      children.contains { $0.handle == row.handle && $0.size == Int64(userContents.count) })
+    try? await client.logout()
+  }
 }

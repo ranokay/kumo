@@ -98,12 +98,24 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
     let documents = context.documents
     let template = UUID().uuidString
     let name = "Foreign Folder"
+    // The creation started long before MEGA made the folder in this test.
+    let pendingID = ItemIdentifier.random()
+    _ = try ItemStoreWriter(url: harness.engine.storeURL(for: record.domainIdentifier))
+      .beginUpload(
+        identifier: pendingID,
+        templateIdentifier: template,
+        parent: documents.identifier,
+        name: name,
+        kind: .folder,
+        now: Date(timeIntervalSince1970: 1_700_000_000)
+      )
     let pending = try await harness.engine.beginCreation(
       template: template,
       parent: documents.identifier,
       name: name,
       kind: .folder
     )
+    #expect(pending.identifier == pendingID)
 
     // MEGA makes the folder while the app is dead: the store learns it only
     // from the resume reconcile.

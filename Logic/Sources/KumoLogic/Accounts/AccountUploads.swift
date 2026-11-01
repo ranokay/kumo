@@ -189,18 +189,21 @@ actor AccountUploads {
       return try await wait(
         item: request.item, call: call, kind: request.kind, progress: progress)
     }
-    if let older = running[request.item] {
+    let older = running[request.item]
+    // Take the older run out of the slot and install the newer run, whose
+    // claim inherits the held changes, before any suspension. A cancelled
+    // older task must never find itself current.
+    running[request.item] = nil
+    let run = start(request, callID: call, progress: progress)
+    running[request.item] = run
+    if let older {
       // A newer save replaces the source file while the older transfer is
-      // still reading it. Stop that transfer in the SDK; its held changes pass
-      // to the new claim.
+      // still reading it. Stop that transfer in the SDK.
       older.task.cancel()
       if let token = older.token {
         await older.mega.cancelUpload(as: token)
       }
-      running[request.item] = nil
     }
-    let run = start(request, callID: call, progress: progress)
-    running[request.item] = run
     return try await wait(
       item: request.item, call: call, kind: request.kind, progress: progress)
   }
