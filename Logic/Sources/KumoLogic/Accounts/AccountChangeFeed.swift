@@ -25,6 +25,7 @@ extension AccountEngine {
       clock: clock,
       logger: logger,
       holding: holding,
+      claims: uploadClaims,
       onWrite: { [weak self] in
         Task { [weak self] in
           await self?.storeDidChange()

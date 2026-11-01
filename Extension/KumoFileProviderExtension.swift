@@ -9,10 +9,10 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
   let domain: NSFileProviderDomain
 
   let logger: KumoLogger
-  private let variant: Variant?
-  private let account: AccountDomain?
-  private let isAccountDomain: Bool
-  private let connection: AppConnection?
+  let variant: Variant?
+  let account: AccountDomain?
+  let isAccountDomain: Bool
+  let connection: AppConnection?
 
   required convenience init(domain: NSFileProviderDomain) {
     self.init(domain: domain, variant: try? Variant.current())
@@ -189,8 +189,11 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
-    completionHandler(nil, [], false, CocoaError(.featureUnsupported))
-    return Progress()
+    forwardCreate(
+      basedOn: itemTemplate,
+      contents: url,
+      completionHandler: completionHandler
+    )
   }
 
   // The File Provider protocol fixes this signature.
@@ -205,8 +208,22 @@ final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtensi
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
-    completionHandler(nil, [], false, CocoaError(.featureUnsupported))
-    return Progress()
+    if newContents == nil {
+      // The system propagates a local mtime change after an upload this way.
+      // Kumo has nothing to store for it, and refusing would keep fileproviderd
+      // retrying the item forever.
+      forwardMetadataModify(
+        item,
+        changedFields: changedFields,
+        completionHandler: completionHandler
+      )
+    } else {
+      forwardModify(
+        item,
+        contents: newContents,
+        completionHandler: completionHandler
+      )
+    }
   }
 
   /// Kumo doesn't delete items on MEGA yet, so it rejects every deletion with

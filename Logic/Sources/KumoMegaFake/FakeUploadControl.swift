@@ -1,0 +1,153 @@
+import Foundation
+import KumoLogic
+import Synchronization
+
+/// Holds upload work so the engine's own-upload ordering is deterministic: a
+/// file upload can park after its node change reached the feed and before its
+/// call finishes, and a folder request can park before MEGA creates anything.
+public final class FakeUploadControl: Sendable {
+  private struct State {
+    /// Park the next file upload after the tree change is emitted.
+    var holdNextUpload = false
+    var uploadsHeld = 0
+    var uploadWaiters: [MegaUploadToken: CheckedContinuation<Bool, Never>] = [:]
+    var cancelledUploads: Set<MegaUploadToken> = []
+    var cancelCount = 0
+    var uploadRequests: [String: Int] = [:]
+    /// Folder names whose creation parks until the test releases them.
+    var heldFolders: Set<String> = []
+    var folderWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    var folderRequests: [String: Int] = [:]
+  }
+
+  private let state = Mutex(State())
+
+  public init() {}
+
+  /// Parks the next upload after its change batch, modelling MEGA reporting the
+  /// node before the transfer finishes.
+  public func holdNextUpload() {
+    state.withLock { $0.holdNextUpload = true }
+  }
+
+  public func waitUntilUploadHeld(timeout: TimeInterval = 10) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if state.withLock({ $0.uploadsHeld > 0 }) { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return false
+  }
+
+  public func releaseUploads() {
+    let waiters = state.withLock {
+      state -> [MegaUploadToken: CheckedContinuation<Bool, Never>] in
+      state.uploadsHeld = 0
+      let waiters = state.uploadWaiters
+      state.uploadWaiters.removeAll()
+      return waiters
+    }
+    for waiter in waiters.values {
+      waiter.resume(returning: false)
+    }
+  }
+
+  func waitIfUploadHeld(token: MegaUploadToken) async -> Bool {
+    await withCheckedContinuation { continuation in
+      var immediate: Bool?
+      state.withLock { state in
+        if state.cancelledUploads.contains(token) {
+          immediate = true
+        } else if state.holdNextUpload {
+          state.holdNextUpload = false
+          state.uploadsHeld += 1
+          state.uploadWaiters[token] = continuation
+        } else {
+          immediate = false
+        }
+      }
+      if let immediate {
+        continuation.resume(returning: immediate)
+      }
+    }
+  }
+
+  /// Stops a parked upload, as the SDK's cancel token does. The node the fake
+  /// already put in its tree stays; MEGA's own cancel would stop it earlier.
+  public func cancel(_ token: MegaUploadToken) {
+    let waiter = state.withLock { state -> CheckedContinuation<Bool, Never>? in
+      state.cancelledUploads.insert(token)
+      state.cancelCount += 1
+      return state.uploadWaiters.removeValue(forKey: token)
+    }
+    waiter?.resume(returning: true)
+  }
+
+  public var cancelledUploads: Int {
+    state.withLock { $0.cancelCount }
+  }
+
+  public var heldUploads: Int {
+    state.withLock { $0.uploadsHeld }
+  }
+
+  public func uploadRequests(named name: String) -> Int {
+    state.withLock { $0.uploadRequests[name] ?? 0 }
+  }
+
+  func recordUpload(named name: String) {
+    state.withLock { $0.uploadRequests[name, default: 0] += 1 }
+  }
+
+  /// Parks a creation of `name` in `parent` until the test releases folder
+  /// creations.
+  public func holdCreateFolder(named name: String) {
+    state.withLock { _ = $0.heldFolders.insert(name) }
+  }
+
+  public func waitUntilCreateFolderHeld(named name: String, timeout: TimeInterval = 10) async
+    -> Bool
+  {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if state.withLock({ state in
+        state.folderWaiters[name]?.isEmpty == false
+      }) {
+        return true
+      }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return false
+  }
+
+  public func releaseCreateFolders() {
+    let waiters = state.withLock { state -> [String: [CheckedContinuation<Void, Never>]] in
+      state.heldFolders.removeAll()
+      defer { state.folderWaiters.removeAll() }
+      return state.folderWaiters
+    }
+    for group in waiters.values {
+      for waiter in group {
+        waiter.resume()
+      }
+    }
+  }
+
+  public func createFolderRequests(named name: String) -> Int {
+    state.withLock { $0.folderRequests[name] ?? 0 }
+  }
+
+  func waitIfCreateFolderHeld(named name: String) async {
+    await withCheckedContinuation { continuation in
+      let held = state.withLock { state -> Bool in
+        state.folderRequests[name, default: 0] += 1
+        guard state.heldFolders.contains(name) else { return false }
+        state.folderWaiters[name, default: []].append(continuation)
+        return true
+      }
+      if !held {
+        continuation.resume()
+      }
+    }
+  }
+}

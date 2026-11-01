@@ -7,13 +7,17 @@ import Foundation
 /// Account and forwards events.
 public actor AccountEngine {
   public nonisolated let domainIdentifier: String
-  private let megaFactory: any MegaFactory
+  let megaFactory: any MegaFactory
   private let storeDirectory: URL
   private let downloadStagingDirectory: URL
+  let uploadStagingDirectory: URL
   private let registry: AccountRegistry
-  private let sessions: any SessionStore
+  let sessions: any SessionStore
   let fileProvider: any FileProviderManaging
   let downloads: AccountDownloads
+  let uploads: AccountUploads
+  let uploadClaims = UploadClaims()
+  private let uploadCallbacks = AccountUploadCallbacks()
   let pending = PendingWork()
   let clock: any KumoClock
   let logger: KumoLogger?
@@ -41,11 +45,12 @@ public actor AccountEngine {
 
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
-  public init(
+  public init(  // swiftlint:disable:this function_body_length
     domainIdentifier: String? = nil,
     megaFactory: any MegaFactory,
     storeDirectory: URL,
     downloadStagingDirectory: URL,
+    uploadStagingDirectory: URL? = nil,
     registry: AccountRegistry,
     sessions: any SessionStore,
     fileProvider: any FileProviderManaging,
@@ -57,6 +62,12 @@ public actor AccountEngine {
     self.megaFactory = megaFactory
     self.storeDirectory = storeDirectory
     self.downloadStagingDirectory = downloadStagingDirectory
+    // Tests that pass no upload folder keep one beside the download folder.
+    let uploadDirectory =
+      uploadStagingDirectory
+      ?? downloadStagingDirectory.deletingLastPathComponent()
+      .appendingPathComponent("Uploads", isDirectory: true)
+    self.uploadStagingDirectory = uploadDirectory
     self.registry = registry
     self.sessions = sessions
     self.fileProvider = fileProvider
@@ -82,6 +93,27 @@ public actor AccountEngine {
       fileProvider: fileProvider,
       clock: clock,
       pending: pending
+    )
+    self.uploads = AccountUploads(
+      storeURL: storeURL,
+      // Each Account owns its staging folder, as downloads do.
+      stagingURL: uploadDirectory.appendingPathComponent(
+        domainIdentifier, isDirectory: true),
+      clock: clock,
+      pending: pending,
+      claims: uploadClaims,
+      logger: logger,
+      callbacks: uploadCallbacks
+    )
+    uploadCallbacks.set(
+      AccountUploadCallbacks.Handlers(
+        storeDidChange: { [weak self] in
+          await self?.storeDidChange()
+        },
+        heldChanges: { [weak self] changes in
+          Task { await self?.releaseHeldUploadChanges(changes) }
+        }
+      )
     )
   }
 
@@ -166,7 +198,7 @@ public actor AccountEngine {
   /// A store written before the change journal lacks its tombstones table and
   /// sequence column. The extension only reads, so the app migrates it here,
   /// before fileproviderd can ask the extension to enumerate changes.
-  private func migrateStore(at url: URL) throws {
+  func migrateStore(at url: URL) throws {
     guard FileManager.default.fileExists(atPath: url.path) else {
       throw ItemStoreError.notInitialized(url.path)
     }
@@ -194,65 +226,6 @@ public actor AccountEngine {
     changeApplier = nil
   }
 
-  /// Resumes an Account without its password. It migrates an older store,
-  /// fetches the nodes and registers the change feed before the fetch, so the
-  /// action packets MEGA replayed while Kumo was quit reach the store (ADR-0004).
-  public func resume(
-    _ record: AccountRecord,
-    progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in
-      // The caller does not need progress.
-    }
-  ) async throws {
-    guard record.domainIdentifier == domainIdentifier else {
-      throw Failure.domainMismatch(
-        expected: domainIdentifier, found: record.domainIdentifier)
-    }
-    guard let token = try sessions.token(for: record.userHandle) else {
-      throw Failure.sessionMissing(record.userHandle)
-    }
-    let storeFileURL = storeURL(for: record.domainIdentifier)
-    try migrateStore(at: storeFileURL)
-    let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
-    self.mega = mega
-    let session = MegaSession(
-      token: token,
-      account: MegaAccount(userHandle: record.userHandle, email: record.email)
-    )
-    await pending.begin()
-    do {
-      let handle = try await mega.resume(session)
-      observeChanges(mega, holding: false)
-      try await mega.fetchNodes(progress: progress)
-      let panelAccount = await loadPanelAccount(mega, email: record.email)
-
-      let root = try await mega.rootNode()
-      let reader = ItemStoreReader(url: storeFileURL)
-      guard let storedRoot = try reader.rootHandle() else {
-        throw ItemStoreError.notInitialized(reader.url.path)
-      }
-      guard handle == record.userHandle else {
-        throw Failure.userMismatch(expected: record.userHandle, found: handle)
-      }
-      guard storedRoot == root.handle else {
-        throw Failure.rootMismatch(expected: storedRoot, found: root.handle)
-      }
-
-      try await ensureDomain(record)
-      self.record = record
-      startPanelAccount(panelAccount, mega: mega)
-      startObservingMacEvents()
-      await downloads.sweepStaleFiles()
-      await fileProvider.signalErrorResolved(
-        driveIdentifier: record.domainIdentifier,
-        error: .serverUnreachable
-      )
-      await pending.end()
-    } catch {
-      await pending.end()
-      throw error
-    }
-  }
-
 }
 
 extension AccountEngine {
@@ -273,7 +246,7 @@ extension AccountEngine {
     return try await mega.rootNode()
   }
 
-  private func ensureDomain(_ record: AccountRecord) async throws {
+  func ensureDomain(_ record: AccountRecord) async throws {
     let domains = try await fileProvider.domainIdentifiers()
     if !domains.contains(record.domainIdentifier) {
       try await fileProvider.addDomain(
@@ -286,7 +259,7 @@ extension AccountEngine {
   /// Storage figures are a footer detail, not a condition of the Account
   /// working. A failed read leaves them unknown, and the next storage event
   /// fills them in.
-  private func loadPanelAccount(
+  func loadPanelAccount(
     _ mega: any MegaProtocol,
     email: String
   ) async -> PanelAccount {
@@ -295,7 +268,7 @@ extension AccountEngine {
     return PanelAccount(email: email, storage: details, storageState: storageState)
   }
 
-  private func startPanelAccount(_ panelAccount: PanelAccount, mega: any MegaProtocol) {
+  func startPanelAccount(_ panelAccount: PanelAccount, mega: any MegaProtocol) {
     self.panelAccount = panelAccount
     observeDownloads(mega)
     observeStorage(mega)

@@ -83,7 +83,9 @@
     }
 
     @MainActor
-    func handleDebug(_ request: DebugRequest) async -> DebugAnswer {
+    func handleDebug(  // swiftlint:disable:this cyclomatic_complexity
+      _ request: DebugRequest
+    ) async -> DebugAnswer {
       switch request {
       case .signIn(let id, let email, let password):
         return await handleSignIn(id: id, email: email, password: password)
@@ -95,6 +97,9 @@
         return await handleReadRow(id: id, account: account, path: path)
       case .evictItem(let id, let account, let path):
         return await handleEvictItem(id: id, account: account, path: path)
+      case .evictIdentifier(let id, let account, let identifier):
+        return await handleEvictIdentifier(
+          id: id, account: account, identifier: identifier)
       case .holdWorkingSetSignal(let id, let account):
         return await handleWorkingSetSignal(id: id, account: account, hold: true)
       case .releaseWorkingSetSignal(let id, let account):
@@ -103,6 +108,33 @@
         return await handleForceCatchUp(id: id, account: account)
       case .forceReload(let id, let account):
         return await handleForceReload(id: id, account: account)
+      case .placeItem(let id, let account, let path, let source, let kind):
+        return await handlePlaceItem(
+          id: id, account: account, path: path, source: source, kind: kind)
+      }
+    }
+
+    private func handlePlaceItem(
+      id: UUID,
+      account: String,
+      path: String,
+      source: String?,
+      kind: String
+    ) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.placeItem(
+          email: account, path: path, source: source, kind: kind)
+        logger.info("debug placed an item", .path(path), .answer(kind))
+        return .itemPlaced(id: id)
+      } catch {
+        // The system error names the item's full path, which holds the
+        // Account's email; the answer still carries the reason.
+        logger.error(
+          "debug place item failed",
+          .path(path)
+        )
+        return .failure(id: id, reason: String(describing: error))
       }
     }
 
@@ -205,6 +237,26 @@
       }
     }
 
+    private func handleEvictIdentifier(
+      id: UUID,
+      account: String,
+      identifier: String
+    ) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.evictItem(email: account, identifier: identifier)
+        return .evicted(id: id)
+      } catch {
+        // The system error names the item's full path, which holds the
+        // Account's email; the answer still carries the reason.
+        logger.error(
+          "debug evict by identifier failed",
+          .identifier(identifier)
+        )
+        return .failure(id: id, reason: String(describing: error))
+      }
+    }
+
     private func handleEvictItem(id: UUID, account: String, path: String) async -> DebugAnswer {
       guard let service else { return serviceFailure(id: id) }
       do {
@@ -253,110 +305,4 @@
     }
   }
 
-  enum AccountLookupError: Error, CustomStringConvertible {
-    case missing(String)
-    case missingItem(String)
-
-    var description: String {
-      switch self {
-      case .missing(let email): return "no Account for \(email)"
-      case .missingItem(let path): return "no item at \(path)"
-      }
-    }
-  }
-
-  extension AccountService {
-    /// Finder's Remove Download, driven by a live test through the debug
-    /// socket. Release Kumo never asks: the system evicts on its own.
-    func evictItem(email: String, path: String) async throws {
-      guard let record = account(email: email) else {
-        throw AccountLookupError.missing(email)
-      }
-      let engine = engine(for: record)
-      guard let row = try await engine.readRow(at: path) else {
-        throw AccountLookupError.missingItem(path)
-      }
-      try await engine.evictItem(row.identifier)
-    }
-
-    func account(email: String) -> AccountRecord? {
-      accounts().first { $0.email == email }
-    }
-
-    func isSignedIn(email: String) async -> Bool {
-      guard let record = account(email: email) else { return false }
-      return await engine(for: record).isSignedIn
-    }
-
-    func domainStates() async throws -> [FileProviderDomainState] {
-      try await fileProvider.domainStates()
-    }
-
-    func waitUntilStable(email: String, timeout: TimeInterval) async throws
-      -> AccountEngine.StabilityReport
-    {
-      guard let record = account(email: email) else {
-        throw AccountLookupError.missing(email)
-      }
-      return try await engine(for: record).waitUntilStable(timeout: timeout)
-    }
-
-    func readRow(email: String, path: String) async throws -> StoredItem? {
-      guard let record = account(email: email) else {
-        throw AccountLookupError.missing(email)
-      }
-      return try await engine(for: record).readRow(at: path)
-    }
-
-    /// Runs the production wake/network catch-up for one Account.
-    func catchUp(email: String) async throws {
-      guard let record = account(email: email) else {
-        throw AccountLookupError.missing(email)
-      }
-      try await engine(for: record).forceCatchUp()
-    }
-
-    /// Re-reads the tree and reconciles the store, as a server-forced reload
-    /// does.
-    func reload(email: String) async throws {
-      guard let record = account(email: email) else {
-        throw AccountLookupError.missing(email)
-      }
-      try await engine(for: record).forceReload()
-    }
-
-    /// Holds or releases the Drive's working-set signal. A live test uses it as
-    /// a named stop point while it makes several changes.
-    func setWorkingSetSignalHeld(email: String, held: Bool) async throws {
-      guard let record = account(email: email) else {
-        throw AccountLookupError.missing(email)
-      }
-      let engine = engine(for: record)
-      if held {
-        await engine.holdWorkingSetSignal()
-      } else {
-        await engine.releaseWorkingSetSignal()
-      }
-    }
-
-    /// Signs the Account in or resumes the one the registry already holds. The
-    /// password is used only for a new sign-in and is never stored.
-    func debugSignIn(email: String, password: String) async throws -> (
-      record: AccountRecord, path: DebugSignInPath
-    ) {
-      if let record = account(email: email) {
-        if await isSignedIn(email: email) {
-          return (record, .resumed)
-        }
-        try await resume(record) { _ in
-          // The debug socket does not report fetch progress.
-        }
-        return (record, .resumed)
-      }
-      let record = try await signIn(email: email, password: password) { _ in
-        // The debug socket does not report fetch progress.
-      }
-      return (record, .signedIn)
-    }
-  }
 #endif

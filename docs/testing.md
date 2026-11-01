@@ -49,7 +49,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - `mise run extension-tests` runs the extension class against temporary item stores, in a test process with no fileproviderd.
 - `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
 - `mise run live-tests` runs the live suite against Kumo Dev installed at `~/Applications/Kumo Dev/Kumo.app`. Add `-- --release-gate` to run the `large`-tagged scenarios. Add `-- --only OPEN-1,FEED` to run only the named scenarios and areas, which is how the merge gate runs the areas a change touches. It takes the live lock, builds and installs Kumo Dev from its own worktree, asks the running app for every Drive's `userEnabled` over the debug socket before any scenario work, and stops naming each turned-off Drive and its Finder folder. It reads `kumo-test-mega`'s password from the login keychain, sends it to the app's `signIn` command, and never retries a failed test. It saves `/usr/bin/log show --info` for the run window to `build/live/<run id>/kumo-window.log` beside its results.
-- `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- sessions kumo-test-mega` lists the account's sessions, including the CLI's own. `mise run cli -- mkdir|add|version|rename|move|remove ...` are the write commands a second writer uses; `version` uploads a local file as a new Version of the file at the path. Each refuses any path outside `/Kumo tests/`, so the read-only fixtures cannot be changed or deleted. `scripts/run-live-tests.sh` builds this CLI before the live suite, and `KUMO_MEGA_CLI` overrides its path.
+- `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- versions kumo-test-mega "/Kumo tests/<run>/<file>"` lists a file's Version chain, current first, through MEGA's `getVersions`. `mise run cli -- sessions kumo-test-mega` lists the account's sessions, including the CLI's own. `mise run cli -- mkdir|add|version|rename|move|remove ...` are the write commands a second writer uses; `version` uploads a local file as a new Version of the file at the path. Each refuses any path outside `/Kumo tests/`, so the read-only fixtures cannot be changed or deleted. `scripts/run-live-tests.sh` builds this CLI before the live suite, and `KUMO_MEGA_CLI` overrides its path.
 - Each SDK or live run works only inside `/Kumo tests/<run id>/` in the test account's Cloud Drive, and deletes that folder for good when done. Each run first deletes run folders older than a day.
 - The sample tree and the three sample Shared folders from [Create a test MEGA account for agents](https://github.com/ranokay/kumo/issues/10) are read-only fixtures. A scenario that changes or revokes access makes a fresh Shared folder from the second account, named with the run ID, so its rescue lands in its own `Recovered/<name>`.
 - One live run at a time. `mise run live-tests` takes `~/Library/Caches/dev.ranokay.kumo/live.lock` outside `~/Library/CloudStorage/`, then installs Kumo Dev from its own worktree. A second session waits up to 30 minutes, printing the holder's worktree and PID, then fails.
@@ -163,6 +163,16 @@ From ADR-0012, which leaves these to Kumo Dev because the header leaves them ope
 | UPLOAD-5 | The default number of upload slots | Live |
 | UPLOAD-6 | Whether Finder shows Kumo's own text for each error code, a paused upload's included | Live |
 | UPLOAD-7 | A cloud version written right after a renaming completion doesn't collide with the file before Finder renames it | Live |
+| UPLOAD-8 | A file and a folder created in the Drive upload; `createItem` completes only after MEGA has the node and the store holds its handle, and the answer's content version is that handle | Logic, Extension, Live |
+| UPLOAD-9 | A creation replayed with the same template identifier finds the same pending row and identifier | Logic |
+| UPLOAD-10 | The node feed reporting Kumo's own upload, before or after its call completes, writes nothing and requests no download; a new Version does the same with versioning on and off | Logic |
+| UPLOAD-11 | A saved edit uploads a new Version, keeps the identifier, and MEGA keeps the earlier Version when versioning is on | Logic, SDK, Live |
+| UPLOAD-12 | A new folder uploads; a content-less change MEGA hasn't answered within 10 seconds fails its call with `serverUnreachable` while the request carries on, and the retry completes | Logic |
+| UPLOAD-13 | While an upload's call is open, Finder reports it uploading with its progress and refuses Remove Download | Live |
+
+UPLOAD-5 measured 2026-11-01: with `NSExtensionFileProviderUploadPipelineDepth` absent from the extension's Info.plist, eight 8 MB files placed at once ran at most 4 uploads at a time (`build/live/2026-11-01T05-52-05Z-live/kumo-window.log`). The system's default is 4, and Kumo sets 4 explicitly; the download depth stays 8.
+
+After an upload the system propagates the local modification date as a `modifyItem` with no content. Kumo acknowledges it with its own row and no second upload; a rename or move without content is still refused until its ticket, and the extension suite covers both (UPLOAD-8).
 
 ### TRANSFER: Pause and Cancel
 
@@ -303,6 +313,9 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-10 | A cancelled download stops and leaves no complete file | Logic, SDK |
 | MEGA-11 | Both test accounts report storage used > 0 and storage total > used, because each holds the sample tree. The fake serves fixture values of the same shape. | Logic, SDK |
 | MEGA-12 | Both test accounts report MEGA's storage state as green, because each is far from full. The fake runs the same body and a fake-only test sets orange, red and the paywall state and shows each reaches a signed-in client. | Logic, SDK |
+| MEGA-13 | A new file uploads with monotonic progress that ends complete, and MEGA lists it in its folder | Logic, SDK |
+| MEGA-14 | A second upload of the same name becomes a new Version with a new handle, one file in the folder, and the earlier Version kept under it when versioning is on | Logic, SDK |
+| MEGA-15 | A new folder uploads and holds a file | Logic, SDK |
 
 ## Measured once
 

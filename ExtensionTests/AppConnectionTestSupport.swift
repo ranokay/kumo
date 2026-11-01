@@ -82,22 +82,47 @@ final class FetchExpectation: @unchecked Sendable {
   }
 }
 
+struct RecordedCreation: Sendable, Equatable {
+  let id: UUID
+  let domain: String
+  let template: String
+  let parent: String?
+  let name: String
+  let kind: String
+}
+
+struct RecordedUpload: Sendable, Equatable {
+  let id: UUID
+  let domain: String
+  let item: String
+  let template: String?
+  let parent: String?
+  let name: String
+  let kind: String
+  let path: String?
+}
+
 /// A fake app on the extension's socket. It reports 38 of 76 bytes, optionally
 /// holds the call until a test releases or cancels it, then answers with a
-/// staged file.
+/// staged file or a committed row.
 final class FakeExtensionApp: @unchecked Sendable {
   let stagedPath: URL
+  let creationIdentifier: ItemIdentifier
 
   private struct State {
     var cancelled = false
     var contentsAnswers = 0
     var cancels = 0
+    var creations: [RecordedCreation] = []
+    var uploads: [RecordedUpload] = []
   }
 
   private var server: ExtensionSocketServer?
   private let handle: MegaHandle
   private let holds: Bool
   private let answersFailure: Bool
+  private let holdsUpload: Bool
+  private let answersUploadFailure: SocketUploadFailureCode?
   private let gate = DispatchSemaphore(value: 0)
   private let held = DispatchSemaphore(value: 0)
   private let state = Mutex(State())
@@ -107,43 +132,20 @@ final class FakeExtensionApp: @unchecked Sendable {
     staged: URL,
     handle: MegaHandle,
     holds: Bool,
-    answersFailure: Bool = false
+    answersFailure: Bool = false,
+    creationIdentifier: ItemIdentifier = ItemIdentifier(rawValue: 0xFFFF_0000_0000_0200),
+    holdsUpload: Bool = false,
+    answersUploadFailure: SocketUploadFailureCode? = nil
   ) throws {
     self.stagedPath = staged
     self.handle = handle
     self.holds = holds
     self.answersFailure = answersFailure
-    server = try ExtensionSocketServer(path: socketURL) { [self] message, send in
-      guard case .request(let request) = message else { return [] }
-      switch request {
-      case .appDescription(let id):
-        return [.answer(.appDescription(id: id, text: "fake app"))]
-      case .fetchContents(let id, _, _):
-        if answersFailure {
-          return [.answer(.failure(id: id, reason: "no MEGA"))]
-        }
-        send(.progress(.started(id: id)))
-        send(.progress(.download(id: id, transferred: 38, total: 76)))
-        if holds {
-          held.signal()
-          _ = gate.wait(timeout: .now() + 10)
-        }
-        if state.withLock({ $0.cancelled }) {
-          return [.answer(.cancelled(id: id))]
-        }
-        send(.progress(.download(id: id, transferred: 76, total: 76)))
-        state.withLock { $0.contentsAnswers += 1 }
-        return [
-          .answer(.contents(id: id, path: stagedPath.path, handle: handle.hex))
-        ]
-      case .cancelFetch(let id, _, _):
-        state.withLock {
-          $0.cancelled = true
-          $0.cancels += 1
-        }
-        gate.signal()
-        return [.answer(.cancelled(id: id))]
-      }
+    self.holdsUpload = holdsUpload
+    self.answersUploadFailure = answersUploadFailure
+    self.creationIdentifier = creationIdentifier
+    server = try ExtensionSocketServer(path: socketURL) { [weak self] message, send in
+      self?.handle(message, send: send) ?? []
     }
     server?.start()
   }
@@ -164,7 +166,156 @@ final class FakeExtensionApp: @unchecked Sendable {
     state.withLock { $0.contentsAnswers }
   }
 
+  var creationRequests: [RecordedCreation] {
+    state.withLock { $0.creations }
+  }
+
+  var uploadRequests: [RecordedUpload] {
+    state.withLock { $0.uploads }
+  }
+
   func stop() {
     server?.stop()
+  }
+
+  private func handle(
+    _ message: SocketMessage,
+    send: @escaping @Sendable (SocketMessage) -> Void
+  ) -> [SocketMessage] {
+    guard case .request(let request) = message else { return [] }
+    switch request {
+    case .appDescription(let id):
+      return [.answer(.appDescription(id: id, text: "fake app"))]
+    case .fetchContents(let id, _, _):
+      return fetchContents(id: id, send: send)
+    case .cancelFetch(let id, _, _):
+      return cancelFetch(id: id)
+    case .beginCreation(let id, let domain, let template, let parent, let name, let kind):
+      return beginCreation(
+        id: id, domain: domain, template: template, parent: parent, name: name, kind: kind)
+    case .upload(
+      let id, let domain, let item, let template, let parent, let name, let kind, let path):
+      return upload(
+        id: id,
+        domain: domain,
+        item: item,
+        template: template,
+        parent: parent,
+        name: name,
+        kind: kind,
+        path: path,
+        send: send
+      )
+    }
+  }
+
+  private func fetchContents(
+    id: UUID,
+    send: @escaping @Sendable (SocketMessage) -> Void
+  ) -> [SocketMessage] {
+    if answersFailure {
+      return [.answer(.failure(id: id, reason: "no MEGA"))]
+    }
+    send(.progress(.started(id: id)))
+    send(.progress(.download(id: id, transferred: 38, total: 76)))
+    if holds {
+      held.signal()
+      _ = gate.wait(timeout: .now() + 10)
+    }
+    if state.withLock({ $0.cancelled }) {
+      return [.answer(.cancelled(id: id))]
+    }
+    send(.progress(.download(id: id, transferred: 76, total: 76)))
+    state.withLock { $0.contentsAnswers += 1 }
+    return [.answer(.contents(id: id, path: stagedPath.path, handle: handle.hex))]
+  }
+
+  private func cancelFetch(id: UUID) -> [SocketMessage] {
+    state.withLock {
+      $0.cancelled = true
+      $0.cancels += 1
+    }
+    gate.signal()
+    return [.answer(.cancelled(id: id))]
+  }
+
+  // The socket request's fields arrive one by one.
+  // swiftlint:disable:next function_parameter_count
+  private func beginCreation(
+    id: UUID,
+    domain: String,
+    template: String,
+    parent: String?,
+    name: String,
+    kind: String
+  ) -> [SocketMessage] {
+    state.withLock {
+      $0.creations.append(
+        RecordedCreation(
+          id: id,
+          domain: domain,
+          template: template,
+          parent: parent,
+          name: name,
+          kind: kind
+        )
+      )
+    }
+    return [.answer(.creationBegun(id: id, item: creationIdentifier.hex))]
+  }
+
+  // The socket request's fields arrive one by one.
+  // swiftlint:disable:next function_parameter_count
+  private func upload(
+    id: UUID,
+    domain: String,
+    item: String,
+    template: String?,
+    parent: String?,
+    name: String,
+    kind: String,
+    path: String?,
+    send: @escaping @Sendable (SocketMessage) -> Void
+  ) -> [SocketMessage] {
+    state.withLock {
+      $0.uploads.append(
+        RecordedUpload(
+          id: id,
+          domain: domain,
+          item: item,
+          template: template,
+          parent: parent,
+          name: name,
+          kind: kind,
+          path: path
+        )
+      )
+    }
+    if let answersUploadFailure {
+      return [.answer(.uploadFailure(id: id, reason: "fake app", code: answersUploadFailure))]
+    }
+    send(.progress(.upload(id: id, transferred: 38, total: 76)))
+    if holdsUpload {
+      held.signal()
+      _ = gate.wait(timeout: .now() + 10)
+    }
+    send(.progress(.upload(id: id, transferred: 76, total: 76)))
+    return [
+      .answer(
+        .uploaded(
+          id: id,
+          item: SocketItem(
+            identifier: item,
+            parent: parent,
+            name: name,
+            kind: kind,
+            size: 76,
+            creationDate: 1_800_000_000,
+            modificationDate: 1_800_000_001,
+            handle: handle.hex
+          )
+        )
+      )
+    ]
   }
 }

@@ -213,13 +213,25 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
                   completion:(void (^)(KumoMegaNode *_Nullable folder,
                                        KumoMegaFailure *_Nullable failure))completion;
 
-/// Uploads a local file under `parent`. The test CLI and the contract suite use
-/// it as a second writer; the app's own uploads arrive with a later ticket.
+/// Uploads a local file under `parent`, reporting the bytes MEGA has taken. A
+/// file of the same name in `parent` becomes the new Version of that file, or
+/// replaces it when versioning is off.
 - (void)uploadFileAtPath:(NSString *)path
                     name:(NSString *)name
                   parent:(uint64_t)parentHandle
+             cancelToken:(uint64_t)cancelToken
+                progress:(void (^_Nullable)(long long transferred, long long total))progress
               completion:(void (^)(KumoMegaNode *_Nullable node,
                                    KumoMegaFailure *_Nullable failure))completion;
+
+/// Stops the upload whose cancel token is `cancelToken`. The token stays alive
+/// until the transfer's finish, as the SDK requires.
+- (void)cancelUploadWithToken:(uint64_t)cancelToken;
+
+/// All Versions of a file, current first, as MEGA's `getVersions` reports them.
+- (void)versionsOfNodeWithHandle:(uint64_t)handle
+                      completion:(void (^)(NSArray<KumoMegaNode *> *_Nullable versions,
+                                           KumoMegaFailure *_Nullable failure))completion;
 
 /// Renames a node in place, keeping its handle.
 - (void)renameNodeWithHandle:(uint64_t)handle

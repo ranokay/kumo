@@ -14,6 +14,30 @@ public enum SocketRequest: Sendable, Equatable {
   case fetchContents(id: UUID, domain: String, item: String)
   /// The system cancelled the call `id`; the app cancels its download.
   case cancelFetch(id: UUID, domain: String, item: String)
+  /// The extension asks the app to record a creation and return the item
+  /// identifier the call must use. A replay with the same template identifier
+  /// gets the identifier recorded before a crash (ADR-0003).
+  case beginCreation(
+    id: UUID,
+    domain: String,
+    template: String,
+    parent: String?,
+    name: String,
+    kind: String
+  )
+  /// The extension cloned the system's content into the upload staging folder
+  /// and asks the app to upload it. The call completes once MEGA has the node
+  /// and the app wrote its row (ADR-0012).
+  case upload(
+    id: UUID,
+    domain: String,
+    item: String,
+    template: String?,
+    parent: String?,
+    name: String,
+    kind: String,
+    path: String?
+  )
 }
 
 /// Work the app reports before it answers.
@@ -21,25 +45,74 @@ public enum SocketProgress: Sendable, Equatable {
   case started(id: UUID)
   /// The bytes a download has written and the size it is heading for.
   case download(id: UUID, transferred: Int64, total: Int64)
+  /// The bytes MEGA has taken of an upload and the file's size.
+  case upload(id: UUID, transferred: Int64, total: Int64)
 }
 
-extension SocketRequest {
-  public var requestID: UUID {
-    switch self {
-    case .appDescription(let id),
-      .fetchContents(let id, _, _),
-      .cancelFetch(let id, _, _):
-      return id
-    }
+/// The File Provider error an upload failure maps to (ADR-0012).
+public enum SocketUploadFailureCode: String, Sendable, Equatable, Codable {
+  case serverUnreachable
+  case notAuthenticated
+  case insufficientQuota
+  case cannotSynchronize
+}
+
+/// One item as the socket carries it after an upload committed. It is the
+/// store row without its journal sequence, which Finder never reads.
+public struct SocketItem: Sendable, Equatable, Codable {
+  public let identifier: String
+  public let parent: String?
+  public let name: String
+  public let kind: String
+  public let size: Int64?
+  public let creationDate: Double
+  public let modificationDate: Double?
+  public let handle: String
+
+  public init(
+    identifier: String,
+    parent: String?,
+    name: String,
+    kind: String,
+    size: Int64?,
+    creationDate: Double,
+    modificationDate: Double?,
+    handle: String
+  ) {
+    self.identifier = identifier
+    self.parent = parent
+    self.name = name
+    self.kind = kind
+    self.size = size
+    self.creationDate = creationDate
+    self.modificationDate = modificationDate
+    self.handle = handle
   }
 
-  /// The command name, safe for a log line.
-  public var commandName: String {
-    switch self {
-    case .appDescription: return "appDescription"
-    case .fetchContents: return "fetchContents"
-    case .cancelFetch: return "cancelFetch"
-    }
+  public init(_ item: StoredItem) {
+    self.identifier = item.identifier.hex
+    self.parent = item.parent?.hex
+    self.name = item.name
+    self.kind = item.kind == .folder ? "folder" : "file"
+    self.size = item.size
+    self.creationDate = item.creationDate.timeIntervalSince1970
+    self.modificationDate = item.modificationDate?.timeIntervalSince1970
+    self.handle = item.handle.hex
+  }
+
+  public var stored: StoredItem {
+    StoredItem(
+      identifier: ItemIdentifier(hex: identifier) ?? ItemIdentifier(rawValue: 1),
+      handle: MegaHandle(hex: handle) ?? MegaHandle(0),
+      parent: parent.flatMap(ItemIdentifier.init(hex:)),
+      name: name,
+      kind: kind == "folder" ? .folder : .file,
+      size: size,
+      creationDate: Date(timeIntervalSince1970: creationDate),
+      modificationDate: modificationDate.map(Date.init(timeIntervalSince1970:)),
+      fingerprint: nil,
+      sequence: 0
+    )
   }
 }
 
@@ -52,6 +125,11 @@ public enum SocketAnswer: Sendable, Equatable {
   case contents(id: UUID, path: String, handle: String)
   case cancelled(id: UUID)
   case failure(id: UUID, reason: String)
+  /// The identifier the call must use for its creation.
+  case creationBegun(id: UUID, item: String)
+  /// The committed row, whose handle is MEGA's new content version.
+  case uploaded(id: UUID, item: SocketItem)
+  case uploadFailure(id: UUID, reason: String, code: SocketUploadFailureCode)
 }
 
 /// One frame on the socket: `{"request": {...}}`, `{"progress": {...}}` or
@@ -67,203 +145,26 @@ public enum SocketFrameError: Error, Equatable {
   case malformedFrame
 }
 
-extension SocketRequest: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case kind
-    case id
-    case domain
-    case item
-  }
-
-  private enum Kind: String, Codable {
-    case appDescription
-    case fetchContents
-    case cancelFetch
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    let id = try container.decode(UUID.self, forKey: .id)
-    switch try container.decode(Kind.self, forKey: .kind) {
-    case .appDescription:
-      self = .appDescription(id: id)
-    case .fetchContents:
-      self = .fetchContents(
-        id: id,
-        domain: try container.decode(String.self, forKey: .domain),
-        item: try container.decode(String.self, forKey: .item)
-      )
-    case .cancelFetch:
-      self = .cancelFetch(
-        id: id,
-        domain: try container.decode(String.self, forKey: .domain),
-        item: try container.decode(String.self, forKey: .item)
-      )
-    }
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
+extension SocketRequest {
+  public var requestID: UUID {
     switch self {
-    case .appDescription(let id):
-      try container.encode(Kind.appDescription, forKey: .kind)
-      try container.encode(id, forKey: .id)
-    case .fetchContents(let id, let domain, let item):
-      try container.encode(Kind.fetchContents, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(domain, forKey: .domain)
-      try container.encode(item, forKey: .item)
-    case .cancelFetch(let id, let domain, let item):
-      try container.encode(Kind.cancelFetch, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(domain, forKey: .domain)
-      try container.encode(item, forKey: .item)
-    }
-  }
-}
-
-extension SocketProgress: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case kind
-    case id
-    case transferred
-    case total
-  }
-
-  private enum Kind: String, Codable {
-    case started
-    case download
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    let id = try container.decode(UUID.self, forKey: .id)
-    switch try container.decode(Kind.self, forKey: .kind) {
-    case .started:
-      self = .started(id: id)
-    case .download:
-      self = .download(
-        id: id,
-        transferred: try container.decode(Int64.self, forKey: .transferred),
-        total: try container.decode(Int64.self, forKey: .total)
-      )
+    case .appDescription(let id),
+      .fetchContents(let id, _, _),
+      .cancelFetch(let id, _, _),
+      .beginCreation(let id, _, _, _, _, _),
+      .upload(let id, _, _, _, _, _, _, _):
+      return id
     }
   }
 
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
+  /// The command name, safe for a log line.
+  public var commandName: String {
     switch self {
-    case .started(let id):
-      try container.encode(Kind.started, forKey: .kind)
-      try container.encode(id, forKey: .id)
-    case .download(let id, let transferred, let total):
-      try container.encode(Kind.download, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(transferred, forKey: .transferred)
-      try container.encode(total, forKey: .total)
-    }
-  }
-}
-
-extension SocketAnswer: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case kind
-    case id
-    case text
-    case path
-    case handle
-    case reason
-  }
-
-  private enum Kind: String, Codable {
-    case appDescription
-    case contents
-    case cancelled
-    case failure
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    let id = try container.decode(UUID.self, forKey: .id)
-    switch try container.decode(Kind.self, forKey: .kind) {
-    case .appDescription:
-      self = .appDescription(
-        id: id,
-        text: try container.decode(String.self, forKey: .text)
-      )
-    case .contents:
-      self = .contents(
-        id: id,
-        path: try container.decode(String.self, forKey: .path),
-        handle: try container.decode(String.self, forKey: .handle)
-      )
-    case .cancelled:
-      self = .cancelled(id: id)
-    case .failure:
-      self = .failure(
-        id: id,
-        reason: try container.decode(String.self, forKey: .reason)
-      )
-    }
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    switch self {
-    case .appDescription(let id, let text):
-      try container.encode(Kind.appDescription, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(text, forKey: .text)
-    case .contents(let id, let path, let handle):
-      try container.encode(Kind.contents, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(path, forKey: .path)
-      try container.encode(handle, forKey: .handle)
-    case .cancelled(let id):
-      try container.encode(Kind.cancelled, forKey: .kind)
-      try container.encode(id, forKey: .id)
-    case .failure(let id, let reason):
-      try container.encode(Kind.failure, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(reason, forKey: .reason)
-    }
-  }
-}
-
-extension SocketMessage: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case request
-    case progress
-    case answer
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    if container.contains(.request) {
-      self = .request(try container.decode(SocketRequest.self, forKey: .request))
-    } else if container.contains(.progress) {
-      self = .progress(try container.decode(SocketProgress.self, forKey: .progress))
-    } else if container.contains(.answer) {
-      self = .answer(try container.decode(SocketAnswer.self, forKey: .answer))
-    } else {
-      throw DecodingError.dataCorrupted(
-        DecodingError.Context(
-          codingPath: decoder.codingPath,
-          debugDescription: "SocketMessage needs a request, progress or answer key"
-        )
-      )
-    }
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    switch self {
-    case .request(let value):
-      try container.encode(value, forKey: .request)
-    case .progress(let value):
-      try container.encode(value, forKey: .progress)
-    case .answer(let value):
-      try container.encode(value, forKey: .answer)
+    case .appDescription: return "appDescription"
+    case .fetchContents: return "fetchContents"
+    case .cancelFetch: return "cancelFetch"
+    case .beginCreation: return "beginCreation"
+    case .upload: return "upload"
     }
   }
 }

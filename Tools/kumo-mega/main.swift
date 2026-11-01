@@ -13,6 +13,7 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
     case .usage:
       return """
         usage: kumo-mega list <keychain-service> <path> [--recursive]
+               kumo-mega versions <keychain-service> <path>
                kumo-mega sessions <keychain-service>
                kumo-mega download <keychain-service> <path> <destination>
                kumo-mega mkdir <keychain-service> <parent-path> <name>
@@ -46,7 +47,7 @@ enum KumoMegaCLI {
       throw KumoMegaCLIError.usage
     }
     switch command {
-    case "list", "sessions", "download":
+    case "list", "versions", "sessions", "download":
       try await readCommand(command, arguments)
     case "mkdir", "add":
       try await createCommand(command, arguments)
@@ -66,6 +67,9 @@ enum KumoMegaCLI {
         path: arguments[2],
         recursive: arguments.contains("--recursive")
       )
+    case "versions":
+      guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
+      try await versions(service: arguments[1], path: arguments[2])
     case "sessions":
       try await sessions(service: arguments[1])
     case "download":
@@ -309,6 +313,21 @@ enum KumoMegaCLI {
 
   private static func epoch(_ date: Date) -> Int64 {
     Int64(date.timeIntervalSince1970.rounded())
+  }
+}
+
+extension KumoMegaCLI {
+  /// The file's Version chain, current first: each older Version is a child of
+  /// the next newer node (`docs/research/mega-node-handles.md`).
+  static func versions(service: String, path: String) async throws {
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let node = try await resolve(path, in: mega)
+      guard node.kind == .file else { throw KumoMegaCLIError.notAFile(path: path) }
+      for version in try await mega.versions(of: node.handle) {
+        print("VERSION \(describe(version))")
+      }
+    }
   }
 }
 

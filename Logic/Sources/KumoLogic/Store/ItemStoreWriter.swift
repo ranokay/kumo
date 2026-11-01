@@ -91,7 +91,7 @@ public struct ItemStoreWriter: Sendable {
 
   /// Runs one write in a transaction on its own connection, so no SQLite
   /// handle crosses an isolation boundary.
-  private func inTransaction<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
+  func inTransaction<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
     let handle = try ItemStoreDatabase.open(url, readOnly: false)
     defer { sqlite3_close(handle) }
     try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
@@ -128,7 +128,7 @@ public struct ItemStoreWriter: Sendable {
 
   /// The current journal position. A store that predates the journal has every
   /// row at sequence 1 and starts from its existing metadata sequence.
-  private func sequence(_ handle: OpaquePointer) throws -> UInt64 {
+  func sequence(_ handle: OpaquePointer) throws -> UInt64 {
     guard let text = try ItemStoreDatabase.metadata(handle, key: "sequence"),
       let value = UInt64(text)
     else {

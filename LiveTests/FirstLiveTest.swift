@@ -16,7 +16,7 @@ struct FirstLiveTest {
   )
   func rowInNeverOpenedFolder() async throws {
     let config = try LiveConfig.load()
-    try await withLiveApp { app, email, _ in
+    try await withLiveApp { app, email, _, _ in
       let row = try app.readRow(account: email, path: itemPath)
       let folder = try app.driveFolder(for: email)
       let url = Self.itemURL(folder: folder, path: itemPath)
@@ -35,7 +35,7 @@ struct FirstLiveTest {
     .scenario("BROWSE-7")
   )
   func largeVideoRow() async throws {
-    try await withLiveApp { app, email, _ in
+    try await withLiveApp { app, email, _, _ in
       let row = try app.readRow(account: email, path: largeVideoPath)
       #expect(row.kind == "file")
       #expect(row.size == 602_422_957)

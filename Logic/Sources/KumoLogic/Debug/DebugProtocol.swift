@@ -11,6 +11,10 @@
     /// Finder's Remove Download, so a live test can evict without a sandboxed
     /// app's domain access.
     case evictItem(id: UUID, account: String, path: String)
+    /// Remove Download for an item the store has no row for yet, such as a
+    /// file whose create call is still open. The identifier comes from
+    /// `fileproviderctl evaluate`.
+    case evictIdentifier(id: UUID, account: String, identifier: String)
     /// A named stop point: keeps the Drive's working-set signal until the
     /// matching release, so a live test can put several changes in the store
     /// before fileproviderd enumerates them.
@@ -21,6 +25,10 @@
     /// Re-reads the whole tree and reconciles the store, as a server-forced
     /// reload does.
     case forceReload(id: UUID, account: String)
+    /// Puts a file or folder into the Drive's user-visible folder, as a user
+    /// would, so an upload scenario needs no sandbox exception. The source is
+    /// a path in the app group; a folder has none.
+    case placeItem(id: UUID, account: String, path: String, source: String?, kind: String)
   }
 
   extension DebugRequest: CustomStringConvertible, CustomDebugStringConvertible {
@@ -32,10 +40,12 @@
       case .waitUntilStable: return "waitUntilStable"
       case .readRow: return "readRow"
       case .evictItem: return "evictItem"
+      case .evictIdentifier: return "evictIdentifier"
       case .holdWorkingSetSignal: return "holdWorkingSetSignal"
       case .releaseWorkingSetSignal: return "releaseWorkingSetSignal"
       case .forceCatchUp: return "forceCatchUp"
       case .forceReload: return "forceReload"
+      case .placeItem: return "placeItem"
       }
     }
 
@@ -46,10 +56,12 @@
         .waitUntilStable(let id, _, _),
         .readRow(let id, _, _),
         .evictItem(let id, _, _),
+        .evictIdentifier(let id, _, _),
         .holdWorkingSetSignal(let id, _),
         .releaseWorkingSetSignal(let id, _),
         .forceCatchUp(let id, _),
-        .forceReload(let id, _):
+        .forceReload(let id, _),
+        .placeItem(let id, _, _, _, _):
         return id
       }
     }
@@ -66,6 +78,9 @@
         return "readRow(id: \(id.uuidString), account: \(account), path: \(path))"
       case .evictItem(let id, let account, let path):
         return "evictItem(id: \(id.uuidString), account: \(account), path: \(path))"
+      case .evictIdentifier(let id, let account, let identifier):
+        return
+          "evictIdentifier(id: \(id.uuidString), account: \(account), identifier: \(identifier))"
       case .holdWorkingSetSignal(let id, let account):
         return "holdWorkingSetSignal(id: \(id.uuidString), account: \(account))"
       case .releaseWorkingSetSignal(let id, let account):
@@ -74,6 +89,9 @@
         return "forceCatchUp(id: \(id.uuidString), account: \(account))"
       case .forceReload(let id, let account):
         return "forceReload(id: \(id.uuidString), account: \(account))"
+      case .placeItem(let id, let account, let path, let source, let kind):
+        return
+          "placeItem(id: \(id.uuidString), account: \(account), path: \(path), source: \(source ?? "-"), kind: \(kind))"
       }
     }
 
@@ -98,6 +116,7 @@
     case signalReleased(id: UUID)
     case caughtUp(id: UUID)
     case reloaded(id: UUID)
+    case itemPlaced(id: UUID)
     case failure(id: UUID, reason: String)
   }
 
@@ -118,263 +137,4 @@
     case answer(DebugAnswer)
   }
 
-  extension DebugRequest: Codable {
-    private enum CodingKeys: String, CodingKey {
-      case kind
-      case id
-      case email
-      case password
-      case account
-      case timeout
-      case path
-    }
-
-    private enum Kind: String, Codable {
-      case signIn
-      case driveStates
-      case waitUntilStable
-      case readRow
-      case evictItem
-      case holdWorkingSetSignal
-      case releaseWorkingSetSignal
-      case forceCatchUp
-      case forceReload
-    }
-
-    public init(from decoder: any Decoder) throws {
-      let container = try decoder.container(keyedBy: CodingKeys.self)
-      let id = try container.decode(UUID.self, forKey: .id)
-      switch try container.decode(Kind.self, forKey: .kind) {
-      case .signIn:
-        self = .signIn(
-          id: id,
-          email: try container.decode(String.self, forKey: .email),
-          password: try container.decode(String.self, forKey: .password)
-        )
-      case .driveStates:
-        self = .driveStates(id: id)
-      case .waitUntilStable:
-        self = .waitUntilStable(
-          id: id,
-          account: try container.decode(String.self, forKey: .account),
-          timeout: try container.decode(TimeInterval.self, forKey: .timeout)
-        )
-      case .readRow:
-        self = .readRow(
-          id: id,
-          account: try container.decode(String.self, forKey: .account),
-          path: try container.decode(String.self, forKey: .path)
-        )
-      case .evictItem:
-        self = .evictItem(
-          id: id,
-          account: try container.decode(String.self, forKey: .account),
-          path: try container.decode(String.self, forKey: .path)
-        )
-      case .holdWorkingSetSignal:
-        self = .holdWorkingSetSignal(
-          id: id,
-          account: try container.decode(String.self, forKey: .account)
-        )
-      case .releaseWorkingSetSignal:
-        self = .releaseWorkingSetSignal(
-          id: id,
-          account: try container.decode(String.self, forKey: .account)
-        )
-      case .forceCatchUp:
-        self = .forceCatchUp(
-          id: id,
-          account: try container.decode(String.self, forKey: .account)
-        )
-      case .forceReload:
-        self = .forceReload(
-          id: id,
-          account: try container.decode(String.self, forKey: .account)
-        )
-      }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-      var container = encoder.container(keyedBy: CodingKeys.self)
-      switch self {
-      case .signIn(let id, let email, let password):
-        try container.encode(Kind.signIn, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(email, forKey: .email)
-        try container.encode(password, forKey: .password)
-      case .driveStates(let id):
-        try container.encode(Kind.driveStates, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .waitUntilStable(let id, let account, let timeout):
-        try container.encode(Kind.waitUntilStable, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-        try container.encode(timeout, forKey: .timeout)
-      case .readRow(let id, let account, let path):
-        try container.encode(Kind.readRow, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-        try container.encode(path, forKey: .path)
-      case .evictItem(let id, let account, let path):
-        try container.encode(Kind.evictItem, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-        try container.encode(path, forKey: .path)
-      case .holdWorkingSetSignal(let id, let account):
-        try container.encode(Kind.holdWorkingSetSignal, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-      case .releaseWorkingSetSignal(let id, let account):
-        try container.encode(Kind.releaseWorkingSetSignal, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-      case .forceCatchUp(let id, let account):
-        try container.encode(Kind.forceCatchUp, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-      case .forceReload(let id, let account):
-        try container.encode(Kind.forceReload, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(account, forKey: .account)
-      }
-    }
-  }
-
-  extension DebugAnswer: Codable {
-    private enum CodingKeys: String, CodingKey {
-      case kind
-      case id
-      case email
-      case path
-      case drives
-      case elapsed
-      case row
-      case reason
-    }
-
-    private enum Kind: String, Codable {
-      case signedIn
-      case driveStates
-      case stable
-      case row
-      case evicted
-      case signalHeld
-      case signalReleased
-      case caughtUp
-      case reloaded
-      case failure
-    }
-
-    public init(from decoder: any Decoder) throws {
-      let container = try decoder.container(keyedBy: CodingKeys.self)
-      let id = try container.decode(UUID.self, forKey: .id)
-      switch try container.decode(Kind.self, forKey: .kind) {
-      case .signedIn:
-        self = .signedIn(
-          id: id,
-          email: try container.decode(String.self, forKey: .email),
-          path: try container.decode(DebugSignInPath.self, forKey: .path)
-        )
-      case .driveStates:
-        self = .driveStates(
-          id: id,
-          drives: try container.decode([DebugDriveState].self, forKey: .drives)
-        )
-      case .stable:
-        self = .stable(id: id, elapsed: try container.decode(TimeInterval.self, forKey: .elapsed))
-      case .row:
-        self = .row(id: id, row: try container.decode(DebugRow.self, forKey: .row))
-      case .evicted:
-        self = .evicted(id: id)
-      case .signalHeld:
-        self = .signalHeld(id: id)
-      case .signalReleased:
-        self = .signalReleased(id: id)
-      case .caughtUp:
-        self = .caughtUp(id: id)
-      case .reloaded:
-        self = .reloaded(id: id)
-      case .failure:
-        self = .failure(
-          id: id,
-          reason: try container.decode(String.self, forKey: .reason)
-        )
-      }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-      var container = encoder.container(keyedBy: CodingKeys.self)
-      switch self {
-      case .signedIn(let id, let email, let path):
-        try container.encode(Kind.signedIn, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(email, forKey: .email)
-        try container.encode(path, forKey: .path)
-      case .driveStates(let id, let drives):
-        try container.encode(Kind.driveStates, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(drives, forKey: .drives)
-      case .stable(let id, let elapsed):
-        try container.encode(Kind.stable, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(elapsed, forKey: .elapsed)
-      case .row(let id, let row):
-        try container.encode(Kind.row, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(row, forKey: .row)
-      case .evicted(let id):
-        try container.encode(Kind.evicted, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .signalHeld(let id):
-        try container.encode(Kind.signalHeld, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .signalReleased(let id):
-        try container.encode(Kind.signalReleased, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .caughtUp(let id):
-        try container.encode(Kind.caughtUp, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .reloaded(let id):
-        try container.encode(Kind.reloaded, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .failure(let id, let reason):
-        try container.encode(Kind.failure, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(reason, forKey: .reason)
-      }
-    }
-  }
-
-  extension DebugMessage: Codable {
-    private enum CodingKeys: String, CodingKey {
-      case request
-      case answer
-    }
-
-    public init(from decoder: any Decoder) throws {
-      let container = try decoder.container(keyedBy: CodingKeys.self)
-      if container.contains(.request) {
-        self = .request(try container.decode(DebugRequestEnvelope.self, forKey: .request))
-      } else if container.contains(.answer) {
-        self = .answer(try container.decode(DebugAnswer.self, forKey: .answer))
-      } else {
-        throw DecodingError.dataCorrupted(
-          DecodingError.Context(
-            codingPath: decoder.codingPath,
-            debugDescription: "DebugMessage needs a request or answer key"
-          )
-        )
-      }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-      var container = encoder.container(keyedBy: CodingKeys.self)
-      switch self {
-      case .request(let value):
-        try container.encode(value, forKey: .request)
-      case .answer(let value):
-        try container.encode(value, forKey: .answer)
-      }
-    }
-  }
 #endif

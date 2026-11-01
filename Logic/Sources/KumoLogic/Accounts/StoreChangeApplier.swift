@@ -37,6 +37,7 @@ final class StoreChangeApplier: @unchecked Sendable {
   private let storeURL: URL
   private let clock: any KumoClock
   private let logger: KumoLogger?
+  private let claims: UploadClaims
   private let onWrite: @Sendable () -> Void
   private let onReload: @Sendable () -> Void
   private let state: Mutex<State>
@@ -46,12 +47,14 @@ final class StoreChangeApplier: @unchecked Sendable {
     clock: any KumoClock,
     logger: KumoLogger?,
     holding: Bool,
+    claims: UploadClaims = UploadClaims(),
     onWrite: @escaping @Sendable () -> Void,
     onReload: @escaping @Sendable () -> Void
   ) {
     self.storeURL = storeURL
     self.clock = clock
     self.logger = logger
+    self.claims = claims
     self.onWrite = onWrite
     self.onReload = onReload
     self.state = Mutex(State(holding: holding))
@@ -66,16 +69,7 @@ final class StoreChangeApplier: @unchecked Sendable {
     state.withLock { state in
       switch event {
       case .changes(let batch):
-        if state.holding {
-          state.held.append(batch)
-        } else if state.reloadBeforeEnd {
-          dropped = true
-        } else if state.reloadAfterEnd {
-          state.afterReload.append(batch)
-        } else {
-          state.queue.append(batch)
-          flush(&state)
-        }
+        handle(batch, state: &state, dropped: &dropped)
       case .reloading:
         guard !state.holding, !state.reloadBeforeEnd, !state.reloadAfterEnd else { return }
         state.reloadBeforeEnd = true
@@ -91,6 +85,50 @@ final class StoreChangeApplier: @unchecked Sendable {
     }
     if reloadEnded {
       onReload()
+    }
+  }
+
+  /// Places one batch in the queue its phase calls for, and keeps an upload's
+  /// own nodes out of the journal until its claim ends.
+  private func handle(
+    _ batch: MegaNodeChangeBatch,
+    state: inout State,
+    dropped: inout Bool
+  ) {
+    if state.holding {
+      state.held.append(batch)
+    } else if state.reloadBeforeEnd {
+      dropped = true
+    } else if state.reloadAfterEnd {
+      state.afterReload.append(batch)
+    } else {
+      let kept = batch.changes.filter { !claims.route($0) }
+      for change in kept {
+        // A newer state for this node makes anything held for it stale.
+        claims.discard(handle: change.node.handle)
+      }
+      if !kept.isEmpty {
+        state.queue.append(MegaNodeChangeBatch(changes: kept))
+        flush(&state)
+      }
+    }
+  }
+
+  /// Applies the changes an upload claimed, after its row is committed or its
+  /// call failed. A reload in flight supersedes them, because the tree it reads
+  /// already holds the result; one that has passed its `NULL` waits for the
+  /// reconciliation, like any other batch.
+  func releaseHeld(_ changes: [MegaNodeChange]) {
+    guard !changes.isEmpty else { return }
+    let batch = MegaNodeChangeBatch(changes: changes)
+    state.withLock { state in
+      guard !state.holding, !state.reloadBeforeEnd else { return }
+      if state.reloadAfterEnd {
+        state.afterReload.append(batch)
+        return
+      }
+      state.queue.append(batch)
+      flush(&state)
     }
   }
 

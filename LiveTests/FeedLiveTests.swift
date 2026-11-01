@@ -12,7 +12,7 @@ struct FeedLiveTests {
     .scenario("FEED-1")
   )
   func childBeforeParentChange() async throws {
-    try await withLiveApp { app, email, run in
+    try await withLiveApp { app, email, run, _ in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"
@@ -75,7 +75,7 @@ struct FeedLiveTests {
     .scenario("FEED-4")
   )
   func cliChangesReachFinder() async throws {
-    try await withLiveApp { app, email, run in
+    try await withLiveApp { app, email, run, _ in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"
@@ -133,7 +133,7 @@ struct FeedLiveTests {
     .scenario("FEED-5")
   )
   func downloadedFileSurvivesRenameAndMove() async throws {
-    try await withLiveApp { app, email, run in
+    try await withLiveApp { app, email, run, _ in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"
@@ -187,7 +187,7 @@ struct FeedLiveTests {
     .scenario("FEED-14")
   )
   func newVersionKeepsIdentifier() async throws {
-    try await withLiveApp { app, email, run in
+    try await withLiveApp { app, email, run, _ in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"

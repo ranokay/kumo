@@ -59,39 +59,77 @@ final class AnswerServer: @unchecked Sendable {
   nonisolated private static func logSent(_ message: SocketMessage, logger: KumoLogger) {
     switch message {
     case .progress(let progress):
-      switch progress {
-      case .started(let id):
-        logger.info("app sent started", .identifier(id.uuidString))
-      case .download(let id, let transferred, let total):
-        logger.info(
-          "app sent download progress",
-          .identifier(id.uuidString),
-          .count(Int(transferred)),
-          .count(Int(total))
-        )
-      }
+      logProgress(progress, logger: logger)
     case .answer(let answer):
-      switch answer {
-      case .appDescription(let id, let text):
-        logger.info("app sent answer", .identifier(id.uuidString), .answer(text))
-      case .contents(let id, let path, let handle):
-        logger.info(
-          "app sent contents",
-          .identifier(id.uuidString),
-          .path(path),
-          .identifier(handle)
-        )
-      case .cancelled(let id):
-        logger.info("app sent cancelled", .identifier(id.uuidString))
-      case .failure(let id, let reason):
-        logger.info(
-          "app sent failure",
-          .identifier(id.uuidString),
-          .error(domain: "socket", code: 0, description: reason)
-        )
-      }
+      logAnswer(answer, logger: logger)
     case .request:
       break
+    }
+  }
+
+  nonisolated private static func logProgress(
+    _ progress: SocketProgress,
+    logger: KumoLogger
+  ) {
+    switch progress {
+    case .started(let id):
+      logger.info("app sent started", .identifier(id.uuidString))
+    case .download(let id, let transferred, let total):
+      logger.info(
+        "app sent download progress",
+        .identifier(id.uuidString),
+        .count(Int(transferred)),
+        .count(Int(total))
+      )
+    case .upload(let id, let transferred, let total):
+      logger.info(
+        "app sent upload progress",
+        .identifier(id.uuidString),
+        .count(Int(transferred)),
+        .count(Int(total))
+      )
+    }
+  }
+
+  nonisolated private static func logAnswer(_ answer: SocketAnswer, logger: KumoLogger) {
+    switch answer {
+    case .appDescription(let id, let text):
+      logger.info("app sent answer", .identifier(id.uuidString), .answer(text))
+    case .contents(let id, let path, let handle):
+      logger.info(
+        "app sent contents",
+        .identifier(id.uuidString),
+        .path(path),
+        .identifier(handle)
+      )
+    case .cancelled(let id):
+      logger.info("app sent cancelled", .identifier(id.uuidString))
+    case .failure(let id, let reason):
+      logger.info(
+        "app sent failure",
+        .identifier(id.uuidString),
+        .error(domain: "socket", code: 0, description: reason)
+      )
+    case .creationBegun(let id, let item):
+      logger.info(
+        "app sent creation begun",
+        .identifier(id.uuidString),
+        .identifier(item)
+      )
+    case .uploaded(let id, let item):
+      logger.info(
+        "app sent uploaded item",
+        .identifier(id.uuidString),
+        .identifier(item.identifier),
+        .identifier(item.handle)
+      )
+    case .uploadFailure(let id, let reason, let code):
+      logger.info(
+        "app sent upload failure",
+        .identifier(id.uuidString),
+        .answer(code.rawValue),
+        .error(domain: "socket", code: 0, description: reason)
+      )
     }
   }
 }

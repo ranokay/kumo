@@ -69,6 +69,9 @@ public final class FakeMegaServer: Sendable {
   /// Downloads a test can hold, resume or cancel.
   public let downloads = FakeDownloadControl()
 
+  /// Uploads and folder requests a test can hold.
+  public let uploads = FakeUploadControl()
+
   public init(accounts: [FakeMegaAccount]) {
     var accountsByEmail: [String: Account] = [:]
     for account in accounts {

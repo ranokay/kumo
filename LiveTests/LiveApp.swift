@@ -40,6 +40,7 @@ final class LiveApp {
   let token: String
   let tokenURL: URL
   let appGroup: String
+  let containerURL: URL
 
   private var process: Process?
   private var drives: [DebugDriveState] = []
@@ -65,6 +66,7 @@ final class LiveApp {
     else {
       throw LiveFailure.appGroupMissing(group)
     }
+    containerURL = container
     let variant = Variant(
       appBundleID: LiveApp.bundleIdentifier,
       appGroup: group,

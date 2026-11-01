@@ -1,0 +1,344 @@
+@preconcurrency import FileProvider
+import Foundation
+import KumoLogic
+import Testing
+import UniformTypeIdentifiers
+
+/// UPLOAD-8, UPLOAD-11: the extension's half of a create and a saved edit. It
+/// asks the app for the identifier, clones the system's content under that
+/// identifier, forwards the upload and reports the app's answer (ADR-0002,
+/// ADR-0012).
+@Suite("Extension uploads")
+struct UploadExtensionTests {
+  private let sourceContents = Data("the file the user saved".utf8)
+
+  @Test("UPLOAD-8: createItem clones under the answered identifier and forwards it")
+  func createItemClonesAndForwards() throws {  // swiftlint:disable:this function_body_length
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let handle = MegaHandle(0xFFFF_0000_0000_0001)
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: handle,
+      holds: false
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "notes.txt")
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "notes.txt",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    let provider = fixture.extensionInstance()
+
+    let progress = provider.createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(progress.totalUnitCount > 0 || progress.totalUnitCount == -1)
+    #expect(completion.wait())
+    #expect(completion.error == nil)
+
+    let item = try #require(completion.item)
+    #expect(item.itemIdentifier.rawValue == app.creationIdentifier.hex)
+    #expect(item.filename == "notes.txt")
+    #expect(item.parentItemIdentifier.rawValue == fixture.folderIdentifier.hex)
+    let version = try #require(item.itemVersion)
+    #expect(version.contentVersion == Data(handle.hex.utf8))
+
+    let creation = try #require(app.creationRequests.first)
+    #expect(creation.template == template.itemIdentifier.rawValue)
+    #expect(creation.parent == fixture.folderIdentifier.hex)
+    #expect(creation.name == "notes.txt")
+    #expect(creation.kind == "file")
+
+    let upload = try #require(app.uploadRequests.first)
+    #expect(upload.item == app.creationIdentifier.hex)
+    #expect(upload.template == template.itemIdentifier.rawValue)
+    #expect(upload.parent == fixture.folderIdentifier.hex)
+    #expect(upload.name == "notes.txt")
+    #expect(upload.kind == "file")
+    let staged = try #require(upload.path.map(URL.init(fileURLWithPath:)))
+    #expect(staged.lastPathComponent == app.creationIdentifier.hex)
+    #expect(
+      staged.deletingLastPathComponent().lastPathComponent == fixture.domain.identifier.rawValue)
+    #expect(try Data(contentsOf: staged) == sourceContents)
+    #expect(completion.shouldFetchContent == false)
+  }
+
+  @Test("UPLOAD-11: a replayed create re-clones over the stale staged file")
+  func replayedCreateReplacesTheStaleClone() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { app.stop() }
+    let staged = fixture.variant.uploadStagingURL
+      .appendingPathComponent(fixture.domain.identifier.rawValue, isDirectory: true)
+      .appendingPathComponent(app.creationIdentifier.hex)
+    try FileManager.default.createDirectory(
+      at: staged.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("a stale clone from before the crash".utf8).write(to: staged)
+    let staleInode = try inode(of: staged)
+
+    let source = try sourceFile(fixture, name: "notes.txt")
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "notes.txt",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+
+    #expect(completion.wait())
+    #expect(try Data(contentsOf: staged) == sourceContents)
+    #expect(try inode(of: staged) != staleInode, "the stale clone was uploaded in place")
+    #expect(app.uploadRequests.first?.path == staged.path)
+  }
+
+  @Test("UPLOAD-11: modifyItem uploads the row's name and parent with no template")
+  func modifyItemForwardsTheRow() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let handle = MegaHandle(0xFFFF_0000_0000_0002)
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: handle,
+      holds: false
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "budget.csv")
+    let item = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "budget.csv",
+      contentType: .commaSeparatedText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().modifyItem(
+      item,
+      baseVersion: NSFileProviderItemVersion(
+        contentVersion: Data("000000000000c100".utf8),
+        metadataVersion: Data()
+      ),
+      changedFields: [.contents],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+
+    #expect(completion.wait())
+    #expect(completion.error == nil)
+    let completionItem = try #require(completion.item)
+    #expect(completionItem.itemIdentifier.rawValue == fixture.fileIdentifier.hex)
+    let version = try #require(completionItem.itemVersion)
+    #expect(version.contentVersion == Data(handle.hex.utf8))
+
+    #expect(app.creationRequests.isEmpty, "a saved edit began a creation")
+    let upload = try #require(app.uploadRequests.first)
+    #expect(upload.item == fixture.fileIdentifier.hex)
+    #expect(upload.template == nil)
+    #expect(upload.parent == fixture.folderIdentifier.hex)
+    #expect(upload.name == "budget.csv")
+    #expect(upload.kind == "file")
+    #expect(try Data(contentsOf: URL(fileURLWithPath: try #require(upload.path))) == sourceContents)
+  }
+
+  @Test("UPLOAD-8: the app's upload failure maps to its File Provider error")
+  func anUploadFailureMapsToAFileProviderError() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      holds: false,
+      answersUploadFailure: .notAuthenticated
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "notes.txt")
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "notes.txt",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+
+    #expect(completion.wait())
+    let error = try #require(completion.error as? NSFileProviderError)
+    #expect(error.code == .notAuthenticated)
+  }
+
+  @Test("UPLOAD-13: the call's progress follows the app's byte counts")
+  func progressFollowsTheAppsByteCounts() async throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      holds: false,
+      holdsUpload: true
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "notes.txt")
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "notes.txt",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    let progress = fixture.extensionInstance().createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+
+    #expect(app.waitUntilHeld())
+    #expect(await poll { progress.completedUnitCount == 38 })
+    app.release()
+    #expect(completion.wait())
+    #expect(progress.completedUnitCount == 76)
+  }
+
+  private func sourceFile(_ fixture: ExtensionFixture, name: String) throws -> URL {
+    let url = fixture.directory.appendingPathComponent("source-\(UUID().uuidString)-\(name)")
+    try sourceContents.write(to: url)
+    return url
+  }
+
+  private func inode(of url: URL) throws -> UInt64 {
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    return try #require((attributes[.systemFileNumber] as? NSNumber)?.uint64Value)
+  }
+
+  private func poll(timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return false
+  }
+}
+
+/// A File Provider item as the system hands it to `createItem` and
+/// `modifyItem`.
+final class TemplateItem: NSObject, NSFileProviderItem {
+  let itemIdentifier: NSFileProviderItemIdentifier
+  let parentItemIdentifier: NSFileProviderItemIdentifier
+  let filename: String
+  let contentType: UTType
+  let itemVersion: NSFileProviderItemVersion
+  let capabilities: NSFileProviderItemCapabilities
+
+  init(
+    identifier: NSFileProviderItemIdentifier,
+    parent: NSFileProviderItemIdentifier,
+    filename: String,
+    contentType: UTType
+  ) {
+    self.itemIdentifier = identifier
+    self.parentItemIdentifier = parent
+    self.filename = filename
+    self.contentType = contentType
+    self.itemVersion = NSFileProviderItemVersion(
+      contentVersion: Data(),
+      metadataVersion: Data()
+    )
+    self.capabilities =
+      contentType == .folder ? [.allowsReading, .allowsContentEnumerating] : [.allowsReading]
+  }
+}
+
+final class CreateCompletion: @unchecked Sendable {
+  private let semaphore = DispatchSemaphore(value: 0)
+  private struct Result {
+    var item: (any NSFileProviderItem)?
+    var fields: NSFileProviderItemFields = []
+    var shouldFetchContent = false
+    var error: (any Error)?
+  }
+
+  private let lock = NSLock()
+  private var result = Result()
+
+  var item: (any NSFileProviderItem)? {
+    lock.lock()
+    defer { lock.unlock() }
+    return result.item
+  }
+
+  var shouldFetchContent: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return result.shouldFetchContent
+  }
+
+  var error: (any Error)? {
+    lock.lock()
+    defer { lock.unlock() }
+    return result.error
+  }
+
+  func finish(
+    item: (any NSFileProviderItem)?,
+    fields: NSFileProviderItemFields,
+    shouldFetchContent: Bool,
+    error: (any Error)?
+  ) {
+    lock.lock()
+    result = Result(
+      item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    lock.unlock()
+    semaphore.signal()
+  }
+
+  func wait(timeout: TimeInterval = 10) -> Bool {
+    semaphore.wait(timeout: .now() + timeout) == .success
+  }
+}
