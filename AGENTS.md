@@ -31,6 +31,7 @@ Read the matching note before re-investigating:
 - `docs/research/fp-api-feature-map.md` covers which File Provider API, Info.plist key and entitlement backs each v1 feature, and since which macOS.
 - `docs/research/fp-extension-lifetime.md` covers when fileproviderd starts and ends an extension, its memory limits, its processes per domain, and how the app wakes it.
 - `docs/research/mega-node-handles.md` covers which operations keep a MEGA node's handle (renames, moves, the Rubbish Bin) and which give it a new one (new versions).
+- `docs/research/mega-version-batches.md` covers how MEGA delivers a new Version's two halves, the worst observed gap between them, and the harness in `spikes/version-batches/` that reruns the measurement (MEASURE-1).
 - `docs/research/mega-sdk-resume-and-accounts.md` covers how the SDK resumes from its cache, what its change markers and `catchup` promise, and running several Accounts in one process.
 - `docs/research/megaignore.md` covers `.megaignore` syntax and evaluation order, and the SDK's `FilterChain` parser.
 - `docs/research/mega-thumbnails.md` covers the thumbnails and previews MEGA keeps, which clients make them, and what fetching and attaching them costs.

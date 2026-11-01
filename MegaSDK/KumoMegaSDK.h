@@ -190,6 +190,15 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Receives MEGA's `EVENT_STORAGE` state changes on the SDK thread.
 - (void)setStorageStateHandler:(void (^)(KumoMegaStorageState state))handler;
 
+/// MEGA's account-wide file versioning option. Enabled when MEGA has never
+/// stored it, which the SDK reports as API_ENOENT (`include/megaapi.h:22236`).
+- (void)fileVersionsOptionWithCompletion:
+    (void (^)(BOOL enabled, KumoMegaFailure *_Nullable failure))completion;
+
+/// Sets the account-wide file versioning option.
+- (void)setFileVersionsOption:(BOOL)enabled
+                   completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
+
 - (void)createFolderWithName:(NSString *)name
                       parent:(uint64_t)parentHandle
                   completion:(void (^)(KumoMegaNode *_Nullable folder,

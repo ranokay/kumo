@@ -121,6 +121,9 @@ public struct ItemStoreWriter: Sendable {
 
   private func replaceRows(_ handle: OpaquePointer, root: MegaHandle, items: [MegaNode]) throws {
     try ItemStoreDatabase.execute(handle, "DELETE FROM items")
+    // The Version halves named rows the full fetch replaces, so none can pair
+    // with the new tree.
+    try ItemStoreDatabase.execute(handle, "DELETE FROM version_halves")
 
     let mint = try ItemStoreDatabase.prepare(
       handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")

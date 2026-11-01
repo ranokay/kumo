@@ -6,6 +6,7 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
   case missing(component: String, path: String)
   case testsFolderRequired(path: String)
   case notAFolder(path: String)
+  case notAFile(path: String)
 
   var description: String {
     switch self {
@@ -16,6 +17,7 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
                kumo-mega download <keychain-service> <path> <destination>
                kumo-mega mkdir <keychain-service> <parent-path> <name>
                kumo-mega add <keychain-service> <parent-path> <local-file>
+               kumo-mega version <keychain-service> <path> <local-file>
                kumo-mega rename <keychain-service> <path> <new-name>
                kumo-mega move <keychain-service> <path> <destination-folder-path>
                kumo-mega remove <keychain-service> <path>
@@ -28,6 +30,8 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
       return "\(path) is outside /Kumo tests/; write commands never touch the fixtures"
     case .notAFolder(let path):
       return "\(path) is not a folder"
+    case .notAFile(let path):
+      return "\(path) is not a file"
     }
   }
 }
@@ -46,7 +50,7 @@ enum KumoMegaCLI {
       try await readCommand(command, arguments)
     case "mkdir", "add":
       try await createCommand(command, arguments)
-    case "rename", "move", "remove":
+    case "version", "rename", "move", "remove":
       try await changeCommand(command, arguments)
     default:
       throw KumoMegaCLIError.usage
@@ -87,6 +91,9 @@ enum KumoMegaCLI {
 
   private static func changeCommand(_ command: String, _ arguments: [String]) async throws {
     switch command {
+    case "version":
+      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+      try await version(service: arguments[1], path: arguments[2], file: arguments[3])
     case "rename":
       guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
       try await rename(service: arguments[1], path: arguments[2], name: arguments[3])
@@ -160,6 +167,22 @@ enum KumoMegaCLI {
       let node = try await mega.uploadFile(
         at: url, named: url.lastPathComponent, in: folder.handle)
       print(describe(node))
+    }
+  }
+
+  /// Uploads `file` as a new Version of the file at `path`: MEGA keeps the
+  /// name and parent and gives the content a new node handle.
+  static func version(service: String, path: String, file: String) async throws {
+    try requireTestPath(path)
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let node = try await resolve(path, in: mega)
+      guard node.kind == .file, let parent = node.parent else {
+        throw KumoMegaCLIError.notAFile(path: path)
+      }
+      let url = URL(fileURLWithPath: file)
+      let uploaded = try await mega.uploadFile(at: url, named: node.name, in: parent)
+      print(describe(uploaded))
     }
   }
 

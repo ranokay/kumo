@@ -181,6 +181,52 @@ struct FeedLiveTests {
       print("FEED-5: \(movedURL.path) stayed downloaded through a rename and a move")
     }
   }
+
+  @Test(
+    "FEED-14: a downloaded file given a new Version keeps its identifier",
+    .scenario("FEED-14")
+  )
+  func newVersionKeepsIdentifier() async throws {
+    try await withLiveApp { app, email, run in
+      let cli = try MegaCLI(service: LiveConfig.load().accountService)
+      let drive = try app.driveFolder(for: email)
+      let runPath = "/Kumo tests/\(run.name)"
+      _ = try await waitForRow(app, account: email, path: runPath)
+      let first = Data("version one \(UUID().uuidString)".utf8)
+      let local = try temporaryFile(
+        named: "version-\(UUID().uuidString.prefix(8)).txt", contents: first)
+      defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+      let name = local.lastPathComponent
+      let path = "\(runPath)/\(name)"
+
+      try cli.run(["add", runPath, local.path])
+      let added = try await waitForRow(app, account: email, path: path)
+      let url = driveURL(drive, path: path)
+      try await waitForVisiblePath(url)
+      #expect(try Data(contentsOf: url) == first, "the first read returned other bytes")
+      _ = try await waitForEvaluate(
+        app, url: url, identifier: added.identifier, downloaded: true, timeout: 120)
+
+      let second = Data(
+        "version two, a noticeably longer replacement \(UUID().uuidString)".utf8)
+      let source = try temporaryFile(
+        named: "new-\(UUID().uuidString.prefix(8)).txt", contents: second)
+      defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+      let output = try cli.run(["version", path, source.path])
+      let reported = try #require(handle(inCLIOutput: output))
+
+      let updated = try await waitForRowMatching(
+        app, account: email, path: path
+      ) { $0.handle != added.handle }
+      #expect(updated.identifier == added.identifier, "the new Version changed the identifier")
+      #expect(
+        updated.handle == reported,
+        "the row's handle \(updated.handle) is not the CLI's new handle \(reported)")
+      #expect(updated.size == Int64(second.count))
+      #expect(updated.sequence > added.sequence)
+      print("FEED-14: \(path) kept \(updated.identifier) with handle \(updated.handle)")
+    }
+  }
 }
 
 extension FeedLiveTests {
@@ -207,14 +253,34 @@ extension FeedLiveTests {
     path: String,
     timeout: TimeInterval = 60
   ) async throws -> DebugRow {
+    try await waitForRowMatching(app, account: account, path: path, timeout: timeout) { _ in
+      true
+    }
+  }
+
+  func waitForRowMatching(
+    _ app: LiveApp,
+    account: String,
+    path: String,
+    timeout: TimeInterval = 60,
+    where predicate: (DebugRow) -> Bool
+  ) async throws -> DebugRow {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
-      if let row = try app.row(account: account, path: path) {
+      if let row = try app.row(account: account, path: path), predicate(row) {
         return row
       }
       try await Task.sleep(for: .milliseconds(250))
     }
-    throw LiveFailure.unexpected("the store never had a row at \(path)")
+    throw LiveFailure.unexpected("the row at \(path) never matched")
+  }
+
+  /// The handle the test CLI printed in its `NODE handle=0x…` line.
+  func handle(inCLIOutput text: String) -> String? {
+    guard let range = text.range(of: "NODE handle=0x") else { return nil }
+    let hex = text[range.upperBound...].prefix(16)
+    guard hex.count == 16 else { return nil }
+    return String(hex)
   }
 
   func waitForRowGone(

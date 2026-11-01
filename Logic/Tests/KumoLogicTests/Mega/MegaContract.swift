@@ -291,7 +291,7 @@ public enum MegaContract {
     }
   }
 
-  private static func expectError(
+  static func expectError(
     _ expected: MegaError,
     _ body: () async throws -> Void
   ) async {

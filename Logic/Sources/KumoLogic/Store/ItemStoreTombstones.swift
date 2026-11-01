@@ -7,6 +7,7 @@ import SQLite3
 enum ItemStoreTombstones {
   @discardableResult
   static func prune(_ handle: OpaquePointer, now: Date) throws -> UInt64 {
+    try ItemStoreVersionHalves.prune(now: now, in: handle)
     let cutoff = ItemStoreWriter.seconds(
       now.addingTimeInterval(-ItemStoreWriter.tombstoneLifetime))
     let select = try ItemStoreDatabase.prepare(

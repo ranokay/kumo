@@ -293,6 +293,13 @@ public protocol MegaProtocol: Sendable {
   func storageState() async throws -> MegaStorageState
   /// Storage states MEGA pushes while this client is signed in.
   func storageStateChanges() -> AsyncStream<MegaStorageState>
+  /// Whether the Account keeps a file's earlier Versions. The setting is
+  /// account-wide, and it is on when MEGA has never stored it
+  /// (`docs/research/mega-node-handles.md`).
+  func fileVersioning() async throws -> Bool
+  /// Sets the Account-wide versioning option. A test that changes it restores
+  /// the Account's original value, even when it fails.
+  func setFileVersioning(_ enabled: Bool) async throws
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode
   /// Uploads a local file under `parent`. The tests and the test CLI use it as
   /// a second writer; the app's own uploads arrive with a later ticket.

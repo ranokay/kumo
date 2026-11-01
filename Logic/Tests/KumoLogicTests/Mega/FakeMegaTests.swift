@@ -272,7 +272,7 @@ struct FakeMegaTests {
   }
 }
 
-private final class FakeChangeRecorder: @unchecked Sendable {
+final class FakeChangeRecorder: @unchecked Sendable {
   private let state = Mutex<[MegaNodeChangeBatch]>([])
 
   func record(_ batch: MegaNodeChangeBatch) {
@@ -281,5 +281,13 @@ private final class FakeChangeRecorder: @unchecked Sendable {
 
   var count: Int {
     state.withLock { $0.count }
+  }
+
+  var batches: [MegaNodeChangeBatch] {
+    state.withLock { $0 }
+  }
+
+  func reset() {
+    state.withLock { $0.removeAll() }
   }
 }

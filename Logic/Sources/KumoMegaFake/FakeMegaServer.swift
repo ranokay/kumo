@@ -28,6 +28,12 @@ public final class FakeMegaServer: Sendable {
     var nextHandle: UInt64
     var details: MegaAccountDetails
     var storageState: MegaStorageState
+    /// MEGA's account-wide file versioning, on until someone turns it off.
+    var versioningEnabled = true
+    /// A test delivers a new Version's two halves as separate callbacks.
+    var splitsVersionChanges = false
+    /// With the split on, deliver the new node before the old node's change.
+    var deliversNewVersionFirst = false
   }
 
   struct State {
@@ -126,6 +132,20 @@ public final class FakeMegaServer: Sendable {
     }
     for stream in streams {
       stream.yield(newState)
+    }
+  }
+
+  /// Splits each later new Version's change into two callbacks. `newFirst`
+  /// delivers the added node first; the default delivers the old node's change
+  /// first, as MEGA's `d` packet does (`docs/research/mega-node-handles.md`).
+  public func setSplitVersionChanges(
+    _ enabled: Bool,
+    newFirst: Bool = false,
+    for email: String
+  ) {
+    state.withLock { state in
+      state.accounts[email]?.splitsVersionChanges = enabled
+      state.accounts[email]?.deliversNewVersionFirst = newFirst
     }
   }
 
@@ -292,6 +312,25 @@ extension FakeMegaServer {
         throw MegaError.notSignedIn
       }
       return account.storageState
+    }
+  }
+
+  func fileVersioning(token: String) throws -> Bool {
+    try state.withLock { state in
+      guard let email = state.sessions[token], let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      return account.versioningEnabled
+    }
+  }
+
+  func setFileVersioning(_ enabled: Bool, token: String) throws {
+    try state.withLock { state in
+      guard let email = state.sessions[token], var account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      account.versioningEnabled = enabled
+      state.accounts[email] = account
     }
   }
 

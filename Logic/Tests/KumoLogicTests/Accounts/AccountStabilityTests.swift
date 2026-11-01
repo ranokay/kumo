@@ -226,6 +226,14 @@ final class GatedMega: MegaProtocol, @unchecked Sendable {
     try await inner.account()
   }
 
+  func fileVersioning() async throws -> Bool {
+    try await inner.fileVersioning()
+  }
+
+  func setFileVersioning(_ enabled: Bool) async throws {
+    try await inner.setFileVersioning(enabled)
+  }
+
   func accountDetails() async throws -> MegaAccountDetails {
     try await inner.accountDetails()
   }

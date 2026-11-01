@@ -100,11 +100,24 @@ extension MegaContract {
 /// Collects change batches from a second client's feed and waits for one that
 /// names a handle, so a scenario can poll real MEGA without a fixed sleep.
 final class MegaChangeRecorder: @unchecked Sendable {
-  private let state = Mutex<[MegaNodeChange]>([])
+  private struct State {
+    var changes: [MegaNodeChange] = []
+    var batches: [[MegaNodeChange]] = []
+  }
+
+  private let state = Mutex(State())
 
   func record(_ batch: MegaNodeChangeBatch) {
-    state.withLock { changes in
-      changes.append(contentsOf: batch.changes)
+    state.withLock { state in
+      state.changes.append(contentsOf: batch.changes)
+      state.batches.append(batch.changes)
+    }
+  }
+
+  func reset() {
+    state.withLock { state in
+      state.changes.removeAll()
+      state.batches.removeAll()
     }
   }
 
@@ -115,8 +128,26 @@ final class MegaChangeRecorder: @unchecked Sendable {
   ) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
-      let found = state.withLock { changes in
-        changes.contains { $0.node.handle == handle && predicate($0) }
+      let found = state.withLock { state in
+        state.changes.contains { $0.node.handle == handle && predicate($0) }
+      }
+      if found {
+        return true
+      }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    return false
+  }
+
+  /// Waits until one callback carries a batch whose changes satisfy `predicate`.
+  func waitForBatch(
+    timeout: TimeInterval = 30,
+    where predicate: ([MegaNodeChange]) -> Bool
+  ) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      let found = state.withLock { state in
+        state.batches.contains(where: predicate)
       }
       if found {
         return true

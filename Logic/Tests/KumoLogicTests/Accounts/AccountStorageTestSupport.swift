@@ -73,6 +73,14 @@ final class StorageFailingMega: MegaProtocol, @unchecked Sendable {
     try await inner.account()
   }
 
+  func fileVersioning() async throws -> Bool {
+    try await inner.fileVersioning()
+  }
+
+  func setFileVersioning(_ enabled: Bool) async throws {
+    try await inner.setFileVersioning(enabled)
+  }
+
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {
     try await inner.createFolder(named: name, in: parent)
   }
