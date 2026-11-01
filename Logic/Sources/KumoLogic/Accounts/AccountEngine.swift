@@ -25,7 +25,7 @@ public actor AccountEngine {
   var macObserver: Task<Void, Never>?
   var catchUpTask: Task<CatchUpOutcome, Never>?
   var reloadInProgress = false
-  var reloadWaiters: [CheckedContinuation<Void, Never>] = []
+  var reloadWaiters: [CheckedContinuation<Void, any Error>] = []
   var signalGeneration = 0
   var signalledGeneration = 0
   var signalStarting = false

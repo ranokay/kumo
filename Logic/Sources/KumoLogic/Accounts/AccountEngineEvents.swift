@@ -92,16 +92,17 @@ extension AccountEngine {
         throw error
       }
     }
-    await waitForReloadEnd()
+    try await waitForReloadEnd()
   }
 
   func reloadDidEnd() async {
     await reconcileReload()
   }
 
-  private func waitForReloadEnd() async {
+  private func waitForReloadEnd() async throws {
     while reloadInProgress || changeApplier?.isReloading == true {
-      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      try await withCheckedThrowingContinuation {
+        (continuation: CheckedContinuation<Void, any Error>) in
         reloadWaiters.append(continuation)
       }
     }
@@ -111,6 +112,7 @@ extension AccountEngine {
     guard !reloadInProgress else { return }
     reloadInProgress = true
     await pending.begin()
+    var failure: (any Error)?
     do {
       guard let mega, record != nil else { throw MegaError.notSignedIn }
       let root = try await mega.rootNode()
@@ -126,6 +128,7 @@ extension AccountEngine {
         await storeDidChange()
       }
     } catch {
+      failure = error
       logger?.error("app failed to reconcile a reload", .error(error))
     }
     changeApplier?.resumeAfterReload()
@@ -134,7 +137,11 @@ extension AccountEngine {
     let waiters = reloadWaiters
     reloadWaiters.removeAll()
     for waiter in waiters {
-      waiter.resume()
+      if let failure {
+        waiter.resume(throwing: failure)
+      } else {
+        waiter.resume()
+      }
     }
   }
 }

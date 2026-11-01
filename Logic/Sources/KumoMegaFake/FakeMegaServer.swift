@@ -41,6 +41,9 @@ public final class FakeMegaServer: Sendable {
     /// Session token to the email it belongs to, until logout.
     var sessions: [String: String]
     var retries: [String: Int] = [:]
+    /// A root read the test makes fail, so the engine's reconciliation error
+    /// path can be observed.
+    var rootNodeErrors: [String: MegaError] = [:]
     var completionStreams: [UUID: AsyncStream<MegaDownloadCompletion>.Continuation] = [:]
     var changeListeners: [UUID: ChangeListener] = [:]
     /// Batches a test delivers while the next `fetchNodes` runs, the moment the

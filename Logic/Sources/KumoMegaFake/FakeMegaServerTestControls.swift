@@ -119,6 +119,20 @@ extension FakeMegaServer {
     }
   }
 
+  /// Makes the Account's next root read fail, so a test can observe a
+  /// reconciliation failure.
+  public func failRootNodeReads(for email: String, with error: MegaError) {
+    state.withLock { $0.rootNodeErrors[email] = error }
+  }
+
+  public func clearRootNodeFailure(for email: String) {
+    state.withLock { _ = $0.rootNodeErrors.removeValue(forKey: email) }
+  }
+
+  func rootNodeError(for email: String) -> MegaError? {
+    state.withLock { $0.rootNodeErrors[email] }
+  }
+
   func waitForCatchUp(email: String) async {
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       let waiting = state.withLock { state -> Bool in

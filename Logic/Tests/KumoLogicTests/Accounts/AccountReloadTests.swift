@@ -77,6 +77,53 @@ struct AccountReloadTests {
     #expect(harness.server.catchUpCount(for: harness.fixture.account.email) == 0)
   }
 
+  @Test("a node moved into a newly created folder keeps its identifier")
+  func moveIntoNewFolder() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let session = try await signedIn(harness)
+    let oldEmpty = try #require(try session.reader.item(at: ["Empty Folder"]))
+    harness.server.pauseChangeDelivery(for: session.email)
+    let writer = try await secondWriter(harness)
+    let folder = try await writer.createFolder(
+      named: "Fresh", in: harness.fixture.folderHandle)
+    let empty = try #require(harness.fixture.nodes.first { $0.name == "Empty Folder" })
+    _ = try await writer.move(empty.handle, to: folder.handle)
+    try? await writer.logout()
+
+    harness.server.forceServerReload(for: session.email)
+
+    let moved = try await requireRow(
+      session.reader,
+      ["Documents", "Fresh", "Empty Folder"],
+      "the reload did not move the top-level folder into the new folder"
+    )
+    #expect(moved.identifier == oldEmpty.identifier)
+    let fresh = try #require(try session.reader.item(at: ["Documents", "Fresh"]))
+    #expect(moved.parent == fresh.identifier)
+  }
+
+  @Test("a reconciliation failure reaches forceReload")
+  func forcedReloadReportsFailure() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let session = try await signedIn(harness)
+    let failure = MegaError.mega(code: -2, message: "test root read")
+    harness.server.failRootNodeReads(for: session.email, with: failure)
+
+    await #expect(throws: failure) {
+      try await harness.engine.forceReload()
+    }
+    harness.server.clearRootNodeFailure(for: session.email)
+
+    let writer = try await uploadAsSecondWriter(
+      harness, name: "after-failed-reload.txt")
+    let row = try #require(
+      await waitForRow(session.reader, ["Documents", "after-failed-reload.txt"]),
+      "the applier stayed held after a failed reload")
+    #expect(row.handle == writer.handle)
+  }
+
   @Test("a change batch between EVENT_RELOADING and NULL is dropped")
   func batchesBeforeTheNullAreDropped() async throws {
     let harness = try makeHarness()

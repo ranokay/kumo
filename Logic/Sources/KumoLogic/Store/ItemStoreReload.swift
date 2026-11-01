@@ -45,11 +45,18 @@ enum ItemStoreReload {
         changes.append(MegaNodeChange(node: node, isRemoved: false))
         continue
       }
-      let parent: ItemIdentifier? = node.parent.flatMap { parent in
-        guard parent != root else { return nil }
-        return byHandle[parent]?.identifier
+      var parentIsUnknown = false
+      let parent: ItemIdentifier? = node.parent.flatMap { parentHandle in
+        guard parentHandle != root else { return nil }
+        guard let identifier = byHandle[parentHandle]?.identifier else {
+          parentIsUnknown = true
+          return nil
+        }
+        return identifier
       }
-      if !ItemStoreChangeApplication.matches(node, parent: parent, existing: existing) {
+      if parentIsUnknown
+        || !ItemStoreChangeApplication.matches(node, parent: parent, existing: existing)
+      {
         changes.append(MegaNodeChange(node: node, isRemoved: false))
       }
     }

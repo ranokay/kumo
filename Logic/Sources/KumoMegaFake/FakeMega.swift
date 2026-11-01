@@ -100,7 +100,11 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   public func rootNode() async throws -> MegaNode {
-    try server.rootNode(email: try fetchedEmail())
+    let email = try fetchedEmail()
+    if let error = server.rootNodeError(for: email) {
+      throw error
+    }
+    return try server.rootNode(email: email)
   }
 
   public func children(of folder: MegaHandle) async throws -> [MegaNode] {
