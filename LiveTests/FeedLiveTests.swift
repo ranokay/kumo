@@ -207,7 +207,8 @@ struct FeedLiveTests {
       _ = try await waitForEvaluate(
         app, url: url, identifier: added.identifier, downloaded: true, timeout: 120)
 
-      let second = Data("version two \(UUID().uuidString)".utf8)
+      let second = Data(
+        "version two, a noticeably longer replacement \(UUID().uuidString)".utf8)
       let source = try temporaryFile(
         named: "new-\(UUID().uuidString.prefix(8)).txt", contents: second)
       defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }

@@ -12,8 +12,10 @@ with the SDK adapter at the repository's pinned MEGA SDK (v10.21.0,
 | On | 20 | 20 | 0 | 0 | 0.000 s |
 | Off | 20 | 20 | 0 | 0 | 0.000 s |
 
-No pair split in 40 uploads, so MEASURE-1 measured no gap at all. In every
-case the watcher's `onNodesUpdate` carried both nodes together:
+No pair split in 40 uploads, so MEASURE-1 measured no gap at all. The timing of
+a split pair therefore remains unmeasured: these uploads show only that MEGA
+did not split them. In every case the watcher's `onNodesUpdate` carried both
+nodes together:
 
 - Versioning on: the new node and the old node re-parented under it, the shape
   `docs/research/mega-node-handles.md` records from the SDK's parser test.
@@ -23,12 +25,14 @@ The raw output is `spikes/version-batches/results-2026-11-01.txt`.
 
 ## What it means for Kumo
 
-- ADR-0004's 1-second working-set signal is longer than any gap measured here,
-  so a split pair still merges before the signal when it happens at all.
+- These 40 uploads do not establish that a future split pair reaches the
+  working-set signal before its 1-second delay. ADR-0004's signal covers
+  whatever gap a split has only while it stays under that delay; the harness
+  would record a split's gap if one occurred.
 - `ItemStoreVersionHalves.lifetime` is 2 seconds: twice the signal so a pair
-  that straddles the callback boundary still merges, and short enough that an
-  unrelated file of the same name added later does not inherit the identifier.
-  A future measurement that sees a longer split should raise it.
+  that straddles the callback boundary is still paired, and short enough that
+  an unrelated file of the same name added later does not inherit the
+  identifier. A future measurement that sees a longer split should raise it.
 - The server can still split the two action packets; the SDK suite can't force
   that. The fake MEGA delivers both split orders for the logic tests, and the
   change application keeps each half for the window above.

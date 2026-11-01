@@ -32,6 +32,7 @@ enum VersionBatches {
     var original: Bool?
     var runFolder: MegaNode?
     var failure: (any Error)?
+    var restoreFailure: (any Error)?
     do {
       _ = try await writer.signIn(email: account.email, password: account.password)
       try await writer.fetchNodes { _ in }
@@ -58,7 +59,7 @@ enum VersionBatches {
       do {
         try await writer.setFileVersioning(original)
       } catch {
-        print("warning: could not restore the Account's versioning setting: \(error)")
+        restoreFailure = error
       }
     }
     if let runFolder {
@@ -66,8 +67,14 @@ enum VersionBatches {
     }
     try? await watcher?.logout()
     try? await writer.logout()
+    if let failure, let restoreFailure {
+      throw MeasurementFailure.measurementAndRestore(failure, restoreFailure)
+    }
     if let failure {
       throw failure
+    }
+    if let restoreFailure {
+      throw MeasurementFailure.restore(restoreFailure)
     }
   }
 
@@ -148,11 +155,17 @@ enum VersionBatches {
 enum MeasurementFailure: Error, CustomStringConvertible {
   case uploadReturnedNoNode
   case missingHalf(MegaHandle)
+  case restore(any Error)
+  case measurementAndRestore(any Error, any Error)
 
   var description: String {
     switch self {
     case .uploadReturnedNoNode: return "an upload returned no node"
     case .missingHalf(let handle): return "the watcher never saw both halves for \(handle)"
+    case .restore(let error):
+      return "could not restore the Account's versioning setting: \(error)"
+    case .measurementAndRestore(let measurement, let restore):
+      return "the measurement failed with \(measurement) and restoring versioning failed with \(restore)"
     }
   }
 }
