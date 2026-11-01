@@ -57,6 +57,16 @@ struct FakeMegaContractTests {
   }
 
   @Test(arguments: MegaFixtures.all)
+  func catchUpBringsInChanges(fixture: MegaFixture) async {
+    await MegaContract.catchUpBringsInChanges(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func reloadRereadsTheTree(fixture: MegaFixture) async {
+    await MegaContract.reloadRereadsTheTree(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func newVersionFromElsewhere(fixture: MegaFixture) async {
     await MegaContract.newVersionFromElsewhere(context(for: fixture))
   }

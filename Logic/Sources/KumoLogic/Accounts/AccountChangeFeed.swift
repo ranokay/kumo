@@ -15,22 +15,30 @@ extension AccountEngine {
     }
   }
 
-  /// Applies each change batch on MEGA's SDK thread (ADR-0004). The applier
-  /// holds the batches until the sign-in's full fetch has written the store.
+  /// Applies each node event on MEGA's SDK thread (ADR-0004). The applier
+  /// holds the batches until the sign-in's full fetch has written the store,
+  /// drops the batches a reload supersedes, and tells the engine when a
+  /// reload's `NULL` arrives so it can reconcile the store.
   func observeChanges(_ mega: any MegaProtocol, holding: Bool) {
     let applier = StoreChangeApplier(
       storeURL: storeURL(for: domainIdentifier),
       clock: clock,
       logger: logger,
-      holding: holding
-    ) { [weak self] in
-      Task { [weak self] in
-        await self?.storeDidChange()
+      holding: holding,
+      onWrite: { [weak self] in
+        Task { [weak self] in
+          await self?.storeDidChange()
+        }
+      },
+      onReload: { [weak self] in
+        Task { [weak self] in
+          await self?.reloadDidEnd()
+        }
       }
-    }
+    )
     changeApplier = applier
-    mega.observeNodeChanges { batch in
-      applier.receive(batch)
+    mega.observeNodeEvents { event in
+      applier.receive(event)
     }
   }
 

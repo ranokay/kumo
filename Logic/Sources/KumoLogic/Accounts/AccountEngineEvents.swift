@@ -1,0 +1,147 @@
+/// Wake and network events, catch-up, and the reconciliation a full reload
+/// needs (ADR-0004).
+extension AccountEngine {
+  /// Starts following the Mac's events once this Account is signed in. No
+  /// event means no catch-up: sign-in's and resume's `fetchNodes` already
+  /// brought the store up to date.
+  func startObservingMacEvents() {
+    guard macObserver == nil else { return }
+    let source = macEvents
+    macObserver = Task { [weak self] in
+      for await event in source.events() {
+        guard let self else { return }
+        await self.macDidChange(event)
+      }
+    }
+  }
+
+  private func macDidChange(_ event: MacEvent) {
+    guard isSignedIn else { return }
+    switch event {
+    case .woke, .networkRestored:
+      _ = startCatchUp()
+    }
+  }
+
+  /// Runs one catch-up now through the same per-Account path wake and network
+  /// events use. Kumo Dev's debug socket calls it.
+  public func forceCatchUp() async throws {
+    guard isSignedIn, let task = startCatchUp() else {
+      throw MegaError.notSignedIn
+    }
+    switch await task.value {
+    case .completed:
+      return
+    case .timedOut:
+      throw CatchUpError.timedOut
+    case .failed(let reason):
+      throw CatchUpError.failed(reason)
+    }
+  }
+
+  /// At most one catch-up runs per Account. The SDK's `catchup` never fails
+  /// and stays pending while MEGA is unreachable, so stacking a request for
+  /// every event would pile up work that can never complete.
+  @discardableResult
+  func startCatchUp() -> Task<CatchUpOutcome, Never>? {
+    guard isSignedIn else { return nil }
+    if let catchUpTask { return catchUpTask }
+    let task = Task { [weak self] in
+      guard let self else { return CatchUpOutcome.failed("the engine was released") }
+      return await self.runCatchUp()
+    }
+    catchUpTask = task
+    return task
+  }
+
+  private func runCatchUp() async -> CatchUpOutcome {
+    guard let mega else { return .failed(MegaError.notSignedIn.description) }
+    await pending.begin()
+    let outcome: CatchUpOutcome
+    do {
+      try await CompletionRace.wait(timeout: Self.catchUpTimeout, clock: clock) {
+        try await mega.catchup()
+      }
+      logger?.info("app caught up with MEGA")
+      outcome = .completed
+    } catch CompletionRace.Failure.timedOut {
+      logger?.warning("app catch-up timed out")
+      outcome = .timedOut
+    } catch {
+      logger?.error("app catch-up failed", .error(error))
+      outcome = .failed(String(describing: error))
+    }
+    await pending.end()
+    catchUpTask = nil
+    return outcome
+  }
+
+  /// Re-reads the Account's whole tree from the servers and writes every
+  /// difference to the store as an ordinary change. The SDK's reload reports no
+  /// per-node batches, only the `NULL` this waits for, so the engine reads the
+  /// tree itself.
+  public func forceReload() async throws {
+    guard let mega, record != nil, let applier = changeApplier else {
+      throw MegaError.notSignedIn
+    }
+    if applier.expectReload() {
+      do {
+        try await mega.reload()
+      } catch {
+        applier.cancelReload()
+        throw error
+      }
+    }
+    try await waitForReloadEnd()
+  }
+
+  func reloadDidEnd() async {
+    await reconcileReload()
+  }
+
+  private func waitForReloadEnd() async throws {
+    while reloadInProgress || changeApplier?.isReloading == true {
+      try await withCheckedThrowingContinuation {
+        (continuation: CheckedContinuation<Void, any Error>) in
+        reloadWaiters.append(continuation)
+      }
+    }
+  }
+
+  private func reconcileReload() async {
+    guard !reloadInProgress else { return }
+    reloadInProgress = true
+    await pending.begin()
+    var failure: (any Error)?
+    do {
+      guard let mega, record != nil else { throw MegaError.notSignedIn }
+      let root = try await mega.rootNode()
+      let items = try await cloudDriveNodes(mega, root: root.handle)
+      let changed = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
+        .reconcile(items: items, root: root.handle, now: clock.now)
+      logger?.info(
+        "app reconciled a reload",
+        .count(items.count),
+        .flag(changed != nil)
+      )
+      if changed != nil {
+        await storeDidChange()
+      }
+    } catch {
+      failure = error
+      logger?.error("app failed to reconcile a reload", .error(error))
+    }
+    changeApplier?.resumeAfterReload()
+    reloadInProgress = false
+    await pending.end()
+    let waiters = reloadWaiters
+    reloadWaiters.removeAll()
+    for waiter in waiters {
+      if let failure {
+        waiter.resume(throwing: failure)
+      } else {
+        waiter.resume()
+      }
+    }
+  }
+}

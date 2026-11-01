@@ -24,7 +24,7 @@ struct KumoMegaClientState {
   /// thread, so the app's store transaction finishes before MEGA commits.
   std::unique_ptr<mega::MegaListener> nodeChanges;
   std::mutex changeMutex;
-  KumoMegaNodeChangeHandler nodeChangeHandler;
+  KumoMegaNodeEventHandler nodeChangeHandler;
   /// Downloads the SDK runs without a per-call listener in this process,
   /// keyed by node. Guarded by `activeMutex`.
   std::mutex activeMutex;
@@ -350,13 +350,29 @@ class KumoNodeChangeListener : public mega::MegaListener {
  public:
   explicit KumoNodeChangeListener(KumoMegaClientState *state) : state_(state) {}
 
-  void onNodesUpdate(mega::MegaApi *, mega::MegaNodeList *nodes) override {
-    if (!nodes) {
-      // A full reload or a routine resume end; the reload tickets handle it.
+  void onEvent(mega::MegaApi *, mega::MegaEvent *event) override {
+    if (!event || event->getType() != mega::MegaEvent::EVENT_RELOADING) {
       return;
     }
     auto handler = KumoHandler();
     if (!handler) {
+      return;
+    }
+    @autoreleasepool {
+      handler(KumoMegaNodeEventKindReloading, nil);
+    }
+  }
+
+  void onNodesUpdate(mega::MegaApi *, mega::MegaNodeList *nodes) override {
+    auto handler = KumoHandler();
+    if (!handler) {
+      return;
+    }
+    if (!nodes) {
+      // The NULL list ends every full fetch: a routine resume and a reload.
+      @autoreleasepool {
+        handler(KumoMegaNodeEventKindBatchEnded, nil);
+      }
       return;
     }
     @autoreleasepool {
@@ -368,12 +384,12 @@ class KumoNodeChangeListener : public mega::MegaListener {
           [changes addObject:node];
         }
       }
-      handler(changes);
+      handler(KumoMegaNodeEventKindChanges, changes);
     }
   }
 
  private:
-  KumoMegaNodeChangeHandler KumoHandler() {
+  KumoMegaNodeEventHandler KumoHandler() {
     std::lock_guard<std::mutex> lock(state_->changeMutex);
     return state_->nodeChangeHandler;
   }
@@ -1127,7 +1143,7 @@ NSString *KumoUserAgent() {
   api->remove(node.get(), listener);
 }
 
-- (void)setNodeChangeHandler:(KumoMegaNodeChangeHandler)handler {
+- (void)setNodeEventHandler:(KumoMegaNodeEventHandler)handler {
   {
     std::lock_guard<std::mutex> lock(_state->changeMutex);
     _state->nodeChangeHandler = handler;
@@ -1137,6 +1153,25 @@ NSString *KumoUserAgent() {
     _state->nodeChanges.reset(listener);
     _state->api->addListener(listener);
   }
+}
+
+- (void)catchupWithCompletion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  }, nil, _state->accountLabel);
+  api->catchup(listener);
+}
+
+- (void)reloadWithCompletion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  // The next fetchNodes must skip the local cache and read the tree from the
+  // servers, exactly as the SDK's own API_ETOOMANY reload does.
+  api->invalidateCache();
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  }, nil, _state->accountLabel);
+  api->fetchNodes(listener);
 }
 
 - (void)currentSessionUserAgentWithCompletion:(void (^)(NSString *_Nullable,

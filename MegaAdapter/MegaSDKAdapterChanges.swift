@@ -1,5 +1,6 @@
 import Foundation
 import KumoLogic
+import KumoMega
 
 /// The writes the test CLI and the contract suite use as a second writer.
 extension MegaSDKAdapter {
@@ -64,4 +65,58 @@ extension MegaSDKAdapter {
     }
   }
 
+  public func observeNodeEvents(
+    _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
+  ) {
+    client.setNodeEventHandler { kind, nodes in
+      switch kind {
+      case .changes:
+        guard let nodes else { return }
+        handler(
+          .changes(
+            MegaNodeChangeBatch(
+              changes: nodes.map { node in
+                MegaNodeChange(node: Self.node(node), isRemoved: node.removed)
+              }
+            )
+          )
+        )
+      case .reloading:
+        handler(.reloading)
+      case .batchEnded:
+        handler(.batchEnded)
+      @unknown default:
+        return
+      }
+    }
+  }
+
+  public func catchup() async throws {
+    try await awaitRequest { finish in
+      client.catchup(completion: finish)
+    }
+  }
+
+  public func reload() async throws {
+    try await awaitRequest { finish in
+      client.reload(completion: finish)
+    }
+  }
+
+  /// Awaits an SDK request whose only result is a failure. `catchup` and
+  /// `reload` share that shape.
+  private func awaitRequest(
+    _ start: (@escaping (KumoMegaFailure?) -> Void) -> Void
+  ) async throws {
+    try await withCheckedThrowingContinuation {
+      (continuation: CheckedContinuation<Void, Error>) in
+      start { failure in
+        if let failure {
+          continuation.resume(throwing: Self.generalError(failure))
+        } else {
+          continuation.resume()
+        }
+      }
+    }
+  }
 }

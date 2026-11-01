@@ -3,8 +3,8 @@ import KumoLogic
 import KumoMegaFake
 import Synchronization
 
-final class StorageFailingMega: MegaProtocol, @unchecked Sendable {
-  private let inner: any MegaProtocol
+final class StorageFailingMega: ForwardingMega, @unchecked Sendable {
+  let inner: any MegaProtocol
   private let changes: AsyncStream<MegaStorageState>
   private let continuation: AsyncStream<MegaStorageState>.Continuation
   private let storageReadsFail = Mutex(true)
@@ -101,12 +101,6 @@ final class StorageFailingMega: MegaProtocol, @unchecked Sendable {
     try await inner.remove(handle)
   }
 
-  func observeNodeChanges(
-    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
-  ) {
-    inner.observeNodeChanges(handler)
-  }
-
   func download(
     _ handle: MegaHandle,
     as token: MegaDownloadToken,
@@ -144,5 +138,7 @@ final class StorageFailingFactory: MegaFactory, @unchecked Sendable {
     mega
   }
 
-  func discardMega(for _: String) {}
+  func discardMega(for _: String) {
+    // The test's client is not cached anywhere.
+  }
 }

@@ -240,6 +240,12 @@ final class LiveApp {
     }
   }
 
+  /// Sends one typed debug request. The timeout covers the whole exchange, so
+  /// a reload that reads a large Account gets its own.
+  func sendDebug(_ request: DebugRequest, timeout: TimeInterval = 30) throws -> DebugAnswer {
+    try DebugSocketClient(path: socketURL, token: token, timeout: timeout).send(request)
+  }
+
   /// `fileproviderctl evaluate` on the item's path. The command is the
   /// unsandboxed runner's view of the same item fileproviderd sees.
   func evaluate(path: URL) throws -> EvaluatedItem {
@@ -299,4 +305,32 @@ final class LiveApp {
       Thread.sleep(forTimeInterval: 0.1)
     }
   }
+}
+
+extension LiveApp {
+  /// Runs Kumo's wake/network catch-up for the Account, timeout included.
+  func forceCatchUp(account: String) throws {
+    let answer = try sendDebug(
+      .forceCatchUp(id: UUID(), account: account),
+      timeout: 60
+    )
+    guard case .caughtUp = answer else {
+      throw LiveFailure.unexpected("unexpected catch-up answer \(answer)")
+    }
+    print("live forced a catch-up")
+  }
+
+  /// Forces the SDK to read the whole tree from the servers and reconcile the
+  /// store. A real reload of a large Account can take a while.
+  func forceReload(account: String) throws {
+    let answer = try sendDebug(
+      .forceReload(id: UUID(), account: account),
+      timeout: 180
+    )
+    guard case .reloaded = answer else {
+      throw LiveFailure.unexpected("unexpected reload answer \(answer)")
+    }
+    print("live forced a reload")
+  }
+
 }

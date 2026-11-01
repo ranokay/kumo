@@ -30,16 +30,8 @@ public struct ItemStoreWriter: Sendable {
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
     }
-
-    let handle = try ItemStoreDatabase.open(url, readOnly: false)
-    defer { sqlite3_close(handle) }
-    try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
-    do {
+    try inTransaction { handle in
       try replaceRows(handle, root: root, items: items)
-      try ItemStoreDatabase.execute(handle, "COMMIT")
-    } catch {
-      try? ItemStoreDatabase.execute(handle, "ROLLBACK")
-      throw error
     }
   }
 
@@ -52,20 +44,38 @@ public struct ItemStoreWriter: Sendable {
     _ changes: [MegaNodeChange],
     now: Date
   ) throws -> UInt64? {
-    let handle = try ItemStoreDatabase.open(url, readOnly: false)
-    defer { sqlite3_close(handle) }
-    try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
-    do {
-      let applied = try ItemStoreChangeApplication(
+    try inTransaction { handle in
+      try ItemStoreChangeApplication(
         handle: handle,
         root: try rootHandle(handle),
         now: now
       ).apply(changes)
-      try ItemStoreDatabase.execute(handle, "COMMIT")
-      return applied
-    } catch {
-      try? ItemStoreDatabase.execute(handle, "ROLLBACK")
-      throw error
+    }
+  }
+
+  /// Reconciles the store with the whole tree a full reload reports. Each
+  /// difference is written as an ordinary change in one transaction, so
+  /// identifiers, the store's epoch and existing anchors survive (ADR-0004).
+  /// Returns the highest sequence written, or nil when the tree matches.
+  @discardableResult
+  public func reconcile(
+    items: [MegaNode],
+    root: MegaHandle,
+    now: Date
+  ) throws -> UInt64? {
+    guard items.allSatisfy({ $0.handle != root }) else {
+      throw ItemStoreError.rootIsNotAnItem(root)
+    }
+    return try inTransaction { handle in
+      guard try rootHandle(handle) == root else {
+        throw ItemStoreError.invalidTree(root)
+      }
+      let changes = try ItemStoreReload.changes(handle: handle, root: root, items: items)
+      return try ItemStoreChangeApplication(
+        handle: handle,
+        root: root,
+        now: now
+      ).apply(changes)
     }
   }
 
@@ -74,13 +84,21 @@ public struct ItemStoreWriter: Sendable {
   /// deletion and expires (ADR-0004).
   @discardableResult
   public func pruneTombstones(now: Date) throws -> UInt64 {
+    try inTransaction { handle in
+      try ItemStoreTombstones.prune(handle, now: now)
+    }
+  }
+
+  /// Runs one write in a transaction on its own connection, so no SQLite
+  /// handle crosses an isolation boundary.
+  private func inTransaction<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
     let handle = try ItemStoreDatabase.open(url, readOnly: false)
     defer { sqlite3_close(handle) }
     try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
     do {
-      let floor = try ItemStoreTombstones.prune(handle, now: now)
+      let value = try body(handle)
       try ItemStoreDatabase.execute(handle, "COMMIT")
-      return floor
+      return value
     } catch {
       try? ItemStoreDatabase.execute(handle, "ROLLBACK")
       throw error

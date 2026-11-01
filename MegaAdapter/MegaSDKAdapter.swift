@@ -255,20 +255,6 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     }
   }
 
-  public func observeNodeChanges(
-    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
-  ) {
-    client.setNodeChangeHandler { nodes in
-      handler(
-        MegaNodeChangeBatch(
-          changes: nodes.map { node in
-            MegaNodeChange(node: Self.node(node), isRemoved: node.removed)
-          }
-        )
-      )
-    }
-  }
-
   public func logout() async throws {
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       client.logout { failure in

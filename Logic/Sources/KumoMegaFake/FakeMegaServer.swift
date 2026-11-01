@@ -41,6 +41,9 @@ public final class FakeMegaServer: Sendable {
     /// Session token to the email it belongs to, until logout.
     var sessions: [String: String]
     var retries: [String: Int] = [:]
+    /// A root read the test makes fail, so the engine's reconciliation error
+    /// path can be observed.
+    var rootNodeErrors: [String: MegaError] = [:]
     var completionStreams: [UUID: AsyncStream<MegaDownloadCompletion>.Continuation] = [:]
     var changeListeners: [UUID: ChangeListener] = [:]
     /// Batches a test delivers while the next `fetchNodes` runs, the moment the
@@ -50,6 +53,15 @@ public final class FakeMegaServer: Sendable {
     /// The Account each storage stream belongs to, while that client is signed
     /// in. MEGA pushes a storage change only to that Account's session.
     var storageEmails: [UUID: String] = [:]
+    /// Catch-ups a test holds, and the calls waiting on each Account.
+    var catchUpCounts: [String: Int] = [:]
+    var catchUpsHeld: Set<String> = []
+    var catchUpWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// Tree reads a test holds, so it can put a batch after a reload's NULL
+    /// and before the reconciliation commits.
+    var childrenReadCounts: [String: Int] = [:]
+    var nodeReadsHeld: Set<String> = []
+    var nodeReadWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
   }
 
   let state: Mutex<State>
@@ -81,23 +93,6 @@ public final class FakeMegaServer: Sendable {
       )
     }
     state = Mutex(State(accounts: accountsByEmail, sessions: [:]))
-  }
-
-  /// The handles in the Account's Rubbish Bin. `remove` never adds one.
-  public func rubbishBinHandles(for email: String) -> [MegaHandle] {
-    state.withLock { state in
-      state.accounts[email].map { Array($0.rubbishBin) } ?? []
-    }
-  }
-
-  /// How many Sessions MEGA still accepts. A failed sign-in must leave none.
-  public func sessionCount() -> Int {
-    state.withLock { $0.sessions.count }
-  }
-
-  /// How many times the Account retried its pending connections (#15).
-  public func retryCount(for email: String) -> Int {
-    state.withLock { $0.retries[email] ?? 0 }
   }
 
   /// Delivers a download completion to every live client, as the SDK does for a
@@ -149,23 +144,20 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
-  func recordRetry(email: String) {
-    state.withLock { state in
-      state.retries[email, default: 0] += 1
-    }
-  }
-
   struct ChangeListener {
     let email: String?
-    let handler: @Sendable (MegaNodeChangeBatch) -> Void
+    let handler: @Sendable (MegaNodeEvent) -> Void
+    /// While paused, batches wait here as they do on a disconnected channel.
+    var paused = false
+    var pending: [MegaNodeChangeBatch] = []
   }
 
-  /// Registers a client's `onNodesUpdate` handler for the Account it signed
-  /// in to. A client that has not signed in receives no changes.
+  /// Registers a client's node-feed handler for the Account it signed in to. A
+  /// client that has not signed in receives no changes.
   func addChangeListener(
     _ id: UUID,
     email: String?,
-    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+    _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
   ) {
     state.withLock {
       $0.changeListeners[id] = ChangeListener(email: email, handler: handler)
@@ -176,25 +168,37 @@ public final class FakeMegaServer: Sendable {
     state.withLock { _ = $0.changeListeners.removeValue(forKey: id) }
   }
 
-  /// Delivers `batch` to the live clients signed in to `email`, as MEGA's
-  /// change feed does. A mutation in one Account never reaches another's tree.
   func emit(_ batch: MegaNodeChangeBatch, from email: String) {
-    guard !batch.changes.isEmpty else { return }
-    let listeners = state.withLock {
-      $0.changeListeners.values.filter { $0.email == email }
-    }
-    for listener in listeners {
-      listener.handler(batch)
-    }
+    deliver(batch) { $0.email == email }
   }
 
   /// A test-only delivery, such as the action packets a resume replays. It has
   /// no Account of its own, so every live client sees it.
   func emitToAll(_ batch: MegaNodeChangeBatch) {
+    deliver(batch) { _ in true }
+  }
+
+  /// Delivers a batch to the listeners `matches` selects. A paused listener
+  /// keeps it for its next catch-up.
+  private func deliver(
+    _ batch: MegaNodeChangeBatch,
+    where matches: (ChangeListener) -> Bool
+  ) {
     guard !batch.changes.isEmpty else { return }
-    let listeners = state.withLock { Array($0.changeListeners.values) }
-    for listener in listeners {
-      listener.handler(batch)
+    var deliveries: [(handler: @Sendable (MegaNodeEvent) -> Void, event: MegaNodeEvent)] = []
+    state.withLock { state in
+      for id in Array(state.changeListeners.keys) {
+        guard var listener = state.changeListeners[id], matches(listener) else { continue }
+        if listener.paused {
+          listener.pending.append(batch)
+          state.changeListeners[id] = listener
+        } else {
+          deliveries.append((listener.handler, .changes(batch)))
+        }
+      }
+    }
+    for delivery in deliveries {
+      delivery.handler(delivery.event)
     }
   }
 
@@ -287,7 +291,10 @@ public final class FakeMegaServer: Sendable {
   }
 
   func children(of folder: MegaHandle, email: String) throws -> [MegaNode] {
-    try state.withLock { state in
+    state.withLock { state in
+      state.childrenReadCounts[email, default: 0] += 1
+    }
+    return try state.withLock { state in
       guard let account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }

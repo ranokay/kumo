@@ -4,10 +4,19 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class KumoMegaNode;
 
-/// Receives one SDK change batch. MEGA calls it synchronously on its SDK
-/// thread, so the app can write its journal before MEGA commits the sequence
-/// number (ADR-0004).
-typedef void (^KumoMegaNodeChangeHandler)(NSArray<KumoMegaNode *> *nodes);
+/// Receives one node event. MEGA calls it synchronously on its SDK thread, so
+/// the app can write its journal before MEGA commits the sequence number
+/// (ADR-0004).
+typedef NS_ENUM(NSInteger, KumoMegaNodeEventKind) {
+  KumoMegaNodeEventKindChanges = 0,
+  /// `EVENT_RELOADING`: the server is about to reload the whole tree.
+  KumoMegaNodeEventKindReloading = 1,
+  /// The `NULL` node list that ends every full fetch, including a routine
+  /// resume and a reload.
+  KumoMegaNodeEventKindBatchEnded = 2,
+};
+typedef void (^KumoMegaNodeEventHandler)(KumoMegaNodeEventKind kind,
+                                         NSArray<KumoMegaNode *> *_Nullable nodes);
 
 typedef NS_ENUM(NSInteger, KumoMegaNodeKind) {
   KumoMegaNodeKindFile = 0,
@@ -228,9 +237,23 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 - (void)removeNodeWithHandle:(uint64_t)handle
                   completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
 
-/// Receives every `onNodesUpdate` batch on the SDK thread. Setting it replaces
-/// the previous handler; the first call installs the listener.
-- (void)setNodeChangeHandler:(KumoMegaNodeChangeHandler)handler;
+/// Receives every node-feed event on the SDK thread, including a reload's
+/// `EVENT_RELOADING` and the `NULL` that ends any full fetch. Setting it
+/// replaces the previous handler; the first call installs the listener.
+- (void)setNodeEventHandler:(KumoMegaNodeEventHandler)handler;
+
+/// MEGA's `catchup`. It completes only when the SDK is up to date and has no
+/// timeout of its own, so the caller bounds it
+/// (`docs/research/mega-sdk-resume-and-accounts.md`).
+- (void)catchupWithCompletion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
+
+/// Forces the whole tree to be read from the servers, as the SDK's own
+/// `API_ETOOMANY` reload does: `invalidateCache` makes `fetchNodes` set
+/// `forceLoadFromServers` (`src/megaapi_impl.cpp:23124-23142`,
+/// `src/megaclient.cpp:16466-16469`). The SDK reports a `NULL` node batch
+/// after the request completes. It sends no `EVENT_RELOADING`; only a server
+/// error does (`src/megaclient.cpp:26177-26197`).
+- (void)reloadWithCompletion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
 
 /// Downloads the file to `destination`, which is a full file path. The SDK
 /// keeps its own transfer cache, so a later request for the same file resumes

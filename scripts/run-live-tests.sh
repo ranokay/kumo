@@ -15,7 +15,7 @@ usage() {
 known_scenarios=(
   OPEN-1 OPEN-2 OPEN-3
   BROWSE-6 BROWSE-7
-  FEED-1 FEED-4 FEED-5 FEED-14
+  FEED-1 FEED-2 FEED-3 FEED-4 FEED-5 FEED-14
 )
 known_areas=(OPEN BROWSE FEED)
 release_gate=0

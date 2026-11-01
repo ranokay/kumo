@@ -14,6 +14,8 @@ struct DebugProtocolTests {
       .readRow(id: id, account: "kumo@example.com", path: "Photos/a.jpg"),
       .holdWorkingSetSignal(id: id, account: "kumo@example.com"),
       .releaseWorkingSetSignal(id: id, account: "kumo@example.com"),
+      .forceCatchUp(id: id, account: "kumo@example.com"),
+      .forceReload(id: id, account: "kumo@example.com"),
     ]
     for request in requests {
       let envelope = DebugRequestEnvelope(token: "test-token", request: request)
@@ -57,6 +59,8 @@ struct DebugProtocolTests {
       ),
       .signalHeld(id: id),
       .signalReleased(id: id),
+      .caughtUp(id: id),
+      .reloaded(id: id),
       .failure(id: id, reason: "no row"),
     ]
     for answer in answers {

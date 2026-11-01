@@ -16,6 +16,11 @@
     /// before fileproviderd enumerates them.
     case holdWorkingSetSignal(id: UUID, account: String)
     case releaseWorkingSetSignal(id: UUID, account: String)
+    /// Runs one catch-up through the wake and network path, timeout included.
+    case forceCatchUp(id: UUID, account: String)
+    /// Re-reads the whole tree and reconciles the store, as a server-forced
+    /// reload does.
+    case forceReload(id: UUID, account: String)
   }
 
   extension DebugRequest: CustomStringConvertible, CustomDebugStringConvertible {
@@ -29,6 +34,8 @@
       case .evictItem: return "evictItem"
       case .holdWorkingSetSignal: return "holdWorkingSetSignal"
       case .releaseWorkingSetSignal: return "releaseWorkingSetSignal"
+      case .forceCatchUp: return "forceCatchUp"
+      case .forceReload: return "forceReload"
       }
     }
 
@@ -40,7 +47,9 @@
         .readRow(let id, _, _),
         .evictItem(let id, _, _),
         .holdWorkingSetSignal(let id, _),
-        .releaseWorkingSetSignal(let id, _):
+        .releaseWorkingSetSignal(let id, _),
+        .forceCatchUp(let id, _),
+        .forceReload(let id, _):
         return id
       }
     }
@@ -61,6 +70,10 @@
         return "holdWorkingSetSignal(id: \(id.uuidString), account: \(account))"
       case .releaseWorkingSetSignal(let id, let account):
         return "releaseWorkingSetSignal(id: \(id.uuidString), account: \(account))"
+      case .forceCatchUp(let id, let account):
+        return "forceCatchUp(id: \(id.uuidString), account: \(account))"
+      case .forceReload(let id, let account):
+        return "forceReload(id: \(id.uuidString), account: \(account))"
       }
     }
 
@@ -83,6 +96,8 @@
     case evicted(id: UUID)
     case signalHeld(id: UUID)
     case signalReleased(id: UUID)
+    case caughtUp(id: UUID)
+    case reloaded(id: UUID)
     case failure(id: UUID, reason: String)
   }
 
@@ -122,6 +137,8 @@
       case evictItem
       case holdWorkingSetSignal
       case releaseWorkingSetSignal
+      case forceCatchUp
+      case forceReload
     }
 
     public init(from decoder: any Decoder) throws {
@@ -164,6 +181,16 @@
           id: id,
           account: try container.decode(String.self, forKey: .account)
         )
+      case .forceCatchUp:
+        self = .forceCatchUp(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
+      case .forceReload:
+        self = .forceReload(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
       }
     }
 
@@ -201,6 +228,14 @@
         try container.encode(Kind.releaseWorkingSetSignal, forKey: .kind)
         try container.encode(id, forKey: .id)
         try container.encode(account, forKey: .account)
+      case .forceCatchUp(let id, let account):
+        try container.encode(Kind.forceCatchUp, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .forceReload(let id, let account):
+        try container.encode(Kind.forceReload, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
       }
     }
   }
@@ -225,6 +260,8 @@
       case evicted
       case signalHeld
       case signalReleased
+      case caughtUp
+      case reloaded
       case failure
     }
 
@@ -253,6 +290,10 @@
         self = .signalHeld(id: id)
       case .signalReleased:
         self = .signalReleased(id: id)
+      case .caughtUp:
+        self = .caughtUp(id: id)
+      case .reloaded:
+        self = .reloaded(id: id)
       case .failure:
         self = .failure(
           id: id,
@@ -289,6 +330,12 @@
         try container.encode(id, forKey: .id)
       case .signalReleased(let id):
         try container.encode(Kind.signalReleased, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .caughtUp(let id):
+        try container.encode(Kind.caughtUp, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .reloaded(let id):
+        try container.encode(Kind.reloaded, forKey: .kind)
         try container.encode(id, forKey: .id)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)
@@ -328,33 +375,6 @@
       case .answer(let value):
         try container.encode(value, forKey: .answer)
       }
-    }
-  }
-
-  /// The live runner's client. The timeout covers the whole exchange, so the
-  /// caller sets it longer than the request's own deadline.
-  public struct DebugSocketClient: Sendable {
-    public let path: URL
-    public let token: String
-    public let timeout: TimeInterval
-
-    public init(path: URL, token: String, timeout: TimeInterval = 30) {
-      self.path = path
-      self.token = token
-      self.timeout = timeout
-    }
-
-    public func send(_ request: DebugRequest) throws -> DebugAnswer {
-      let reply = try UnixSocketClient<DebugMessage>(path: path, timeout: timeout).exchange(
-        .request(DebugRequestEnvelope(token: token, request: request)),
-        isAnswer: { message in
-          if case .answer = message { true } else { false }
-        }
-      )
-      guard case .answer(let answer) = reply else {
-        throw UnixSocketError.unexpectedMessage
-      }
-      return answer
     }
   }
 #endif
