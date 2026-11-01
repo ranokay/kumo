@@ -1,0 +1,148 @@
+import Foundation
+import KumoMegaFake
+import Testing
+
+@testable import KumoLogic
+
+/// ADR-0012's ten-second rule for a change without content: MEGA hasn't
+/// answered, the call fails, and the request carries on (MOVE-4).
+@Suite("Account edit timeouts")
+struct AccountEditTimeoutTests {
+  @Test("MOVE-4: a rename MEGA hasn't answered in ten seconds fails its call and carries on")
+  func aRenameTimesOut() async throws {
+    try await expectTimeout(kind: .rename) { harness, budget in
+      _ = try await harness.engine.changeItem(
+        item: budget.identifier,
+        name: "invoice.csv",
+        destination: .parent(budget.parent)
+      )
+    } verify: { _, context, budget in
+      let row = try #require(
+        await waitForRow(context.reader, budget.identifier) {
+          $0.name == "invoice.csv"
+        })
+      #expect(row.handle == budget.handle)
+    }
+  }
+
+  @Test("MOVE-4: a move MEGA hasn't answered in ten seconds fails its call and carries on")
+  func aMoveTimesOut() async throws {
+    try await expectTimeout(kind: .move) { harness, budget in
+      let reports = try #require(
+        try ItemStoreReader(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
+          .item(at: ["Documents", "Reports"]))
+      _ = try await harness.engine.changeItem(
+        item: budget.identifier,
+        name: budget.name,
+        destination: .parent(reports.identifier)
+      )
+    } verify: { _, context, budget in
+      let reports = try #require(try context.reader.item(at: ["Documents", "Reports"]))
+      let row = try #require(
+        await waitForRow(context.reader, budget.identifier) {
+          $0.parent == reports.identifier
+        })
+      #expect(row.handle == budget.handle)
+    }
+  }
+
+  @Test("MOVE-4: a trash MEGA hasn't answered in ten seconds fails its call and carries on")
+  func aTrashTimesOut() async throws {
+    try await expectTimeout(kind: .move) { harness, budget in
+      try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    } verify: { _, context, budget in
+      let row = try #require(
+        await waitForRow(context.reader, budget.identifier) {
+          $0.inTrash
+        })
+      #expect(row.handle == budget.handle)
+    }
+  }
+
+  @Test("MOVE-4: a bin-delete MEGA hasn't answered in ten seconds fails its call and carries on")
+  func aBinDeleteTimesOut() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    harness.server.edits.holdRemove(named: budget.name)
+
+    let first = Task {
+      try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    }
+    #expect(await harness.server.edits.waitUntilHeld(.remove, named: budget.name))
+    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    var error: (any Error)?
+    do { try await first.value } catch let failure { error = failure }
+    #expect(error as? UploadFailure == .serverUnreachable)
+    #expect(try context.reader.item(budget.identifier) != nil, "the timed-out delete wrote a row")
+
+    harness.server.edits.releaseAll()
+    #expect(await waitForDeletion(context.reader, budget.identifier) == true)
+  }
+
+  /// Holds the fake's answer for the budget file, shows the call fails after
+  /// ten seconds of the injected clock, releases MEGA, and checks the request
+  /// carried on to the store.
+  private func expectTimeout(
+    kind: FakeEditControl.Kind,
+    _ call: @escaping @Sendable (Harness, StoredItem) async throws -> Void,
+    verify: @escaping @Sendable (Harness, UploadTestContext, StoredItem) async throws -> Void
+  ) async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    switch kind {
+    case .rename: harness.server.edits.holdRename(named: budget.name)
+    case .move: harness.server.edits.holdMove(named: budget.name)
+    case .remove: harness.server.edits.holdRemove(named: budget.name)
+    }
+
+    let task = Task { try await call(harness, budget) }
+    #expect(await harness.server.edits.waitUntilHeld(kind, named: budget.name))
+    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    var error: (any Error)?
+    do { try await task.value } catch let failure { error = failure }
+    #expect(error as? UploadFailure == .serverUnreachable)
+
+    harness.server.edits.releaseAll()
+    try await verify(harness, context, budget)
+  }
+
+  private func waitForRow(
+    _ reader: ItemStoreReader,
+    _ identifier: ItemIdentifier,
+    timeout: TimeInterval = 2,
+    where predicate: (StoredItem) -> Bool
+  ) async throws -> StoredItem? {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if let row = try reader.item(identifier), predicate(row) {
+        return row
+      }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    return nil
+  }
+
+  private func waitForDeletion(
+    _ reader: ItemStoreReader,
+    _ identifier: ItemIdentifier,
+    timeout: TimeInterval = 2
+  ) async -> Bool? {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      do {
+        if try reader.item(identifier) == nil {
+          return true
+        }
+      } catch {
+        // A failed read is not a deletion; keep waiting.
+      }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    return nil
+  }
+}

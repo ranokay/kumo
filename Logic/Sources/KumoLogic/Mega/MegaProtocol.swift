@@ -200,6 +200,9 @@ public protocol MegaProtocol: Sendable {
   func resume(_ session: MegaSession) async throws -> MegaHandle
   func fetchNodes(progress: @escaping @Sendable (MegaFetchProgress) -> Void) async throws
   func rootNode() async throws -> MegaNode
+  /// The Account's Rubbish Bin, which Finder shows as the Drive's Trash
+  /// (ADR-0005). Its parent is nil: MEGA keeps it beside the Cloud Drive.
+  func rubbishNode() async throws -> MegaNode
   func children(of folder: MegaHandle) async throws -> [MegaNode]
   func node(_ handle: MegaHandle) async throws -> MegaNode
   /// The Account's user handle and email. MEGA loads the email with

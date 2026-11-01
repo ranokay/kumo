@@ -130,6 +130,15 @@ final class AnswerServer: @unchecked Sendable {
         .identifier(item.identifier),
         .identifier(item.handle)
       )
+    case .modified(let id, let item):
+      logger.info(
+        "app sent modified item",
+        .identifier(id.uuidString),
+        .identifier(item.identifier),
+        .identifier(item.handle)
+      )
+    case .deleted(let id):
+      logger.info("app sent deleted item", .identifier(id.uuidString))
     case .uploadFailure(let id, let reason, let code):
       logger.info(
         "app sent upload failure",

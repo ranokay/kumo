@@ -146,6 +146,93 @@ struct SocketMessageTests {
     )
   }
 
+  @Test func modifyAndDeleteRoundTrip() throws {
+    let requests: [SocketMessage] = [
+      .request(
+        .modify(
+          id: id,
+          domain: "domain",
+          item: "0123456789abcdef",
+          parent: FinderContainer.trashIdentifier,
+          name: "renamed.txt"
+        )
+      ),
+      .request(
+        .modify(
+          id: id,
+          domain: "domain",
+          item: "0123456789abcdef",
+          parent: nil,
+          name: "renamed.txt"
+        )
+      ),
+      .request(
+        .delete(id: id, domain: "domain", item: "0123456789abcdef", recursive: true)
+      ),
+    ]
+    for message in requests {
+      let data = try JSONEncoder().encode(message)
+      #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
+    }
+
+    let item = SocketItem(
+      identifier: "0123456789abcdef",
+      parent: nil,
+      name: "renamed.txt",
+      kind: "file",
+      size: 76,
+      creationDate: 1_800_000_000,
+      modificationDate: 1_800_000_001,
+      handle: "00000000000000aa",
+      inTrash: true
+    )
+    let answers: [SocketMessage] = [
+      .answer(.modified(id: id, item: item)),
+      .answer(.deleted(id: id)),
+      .answer(.uploadFailure(id: id, reason: "folder not empty", code: .directoryNotEmpty)),
+    ]
+    for message in answers {
+      let data = try JSONEncoder().encode(message)
+      #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
+    }
+    #expect(item.stored.inTrash)
+  }
+
+  @Test func aTrashedItemPresentsTheTrashAsItsParent() {
+    let row = StoredItem(
+      identifier: ItemIdentifier(rawValue: 0x1234),
+      handle: MegaHandle(0xAA),
+      parent: nil,
+      name: "old.txt",
+      kind: .file,
+      size: 3,
+      creationDate: Date(timeIntervalSince1970: 1_800_000_000),
+      modificationDate: nil,
+      fingerprint: nil,
+      inTrash: true,
+      sequence: 1
+    )
+    let withoutTrash = StoredItem(
+      identifier: row.identifier,
+      handle: row.handle,
+      parent: nil,
+      name: row.name,
+      kind: .file,
+      size: 3,
+      creationDate: row.creationDate,
+      modificationDate: nil,
+      fingerprint: nil,
+      inTrash: false,
+      sequence: 1
+    )
+    let item = ItemPresentation.present(row)
+    #expect(item.parentIdentifier == FinderContainer.trashIdentifier)
+    #expect(item.inTrash)
+    #expect(
+      item.metadataVersion
+        != ItemPresentation.present(withoutTrash).metadataVersion)
+  }
+
   @Test func requestDecodesFromPinnedJSON() throws {
     let json = Data(
       #"{"request":{"kind":"appDescription","id":"11111111-2222-3333-4444-555555555555"}}"#.utf8

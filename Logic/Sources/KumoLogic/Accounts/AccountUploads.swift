@@ -13,6 +13,10 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   case invalidStagingPath
   /// A newer save replaced the staged clone while this run was uploading.
   case superseded
+  /// The store has no Rubbish Bin yet, so a move to the Trash cannot name one.
+  case trashUnavailable
+  /// A folder with children was deleted without the system's recursive option.
+  case directoryNotEmpty
 
   public var description: String {
     switch self {
@@ -22,6 +26,8 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
     case .notAFolder: return "the parent is not a folder"
     case .invalidStagingPath: return "the staged file is not this item's clone"
     case .superseded: return "a newer save replaced this upload"
+    case .trashUnavailable: return "the Rubbish Bin is not in the store yet"
+    case .directoryNotEmpty: return "the folder still holds items"
     }
   }
 }
@@ -82,7 +88,7 @@ actor AccountUploads {
   let pending: PendingWork
   let claims: UploadClaims
   let logger: KumoLogger?
-  let callbacks: AccountUploadCallbacks
+  let callbacks: AccountWriteCallbacks
   var running: [ItemIdentifier: Run] = [:]
   /// The row a superseded call can answer with when the newer run already
   /// committed and left no run behind.
@@ -95,7 +101,7 @@ actor AccountUploads {
     pending: PendingWork,
     claims: UploadClaims,
     logger: KumoLogger? = nil,
-    callbacks: AccountUploadCallbacks
+    callbacks: AccountWriteCallbacks
   ) {
     self.storeURL = storeURL
     self.stagingURL = stagingURL

@@ -9,6 +9,7 @@ enum ItemStoreReload {
   static func changes(
     handle: OpaquePointer,
     root: MegaHandle,
+    trashRoot: MegaHandle?,
     items: [MegaNode]
   ) throws -> [MegaNodeChange] {
     let stored = try storedItems(handle)
@@ -20,6 +21,22 @@ enum ItemStoreReload {
     }
 
     let treeHandles = Set(items.map(\.handle))
+    var changes = try removals(
+      stored, treeHandles: treeHandles, root: root, trashRoot: trashRoot,
+      handlesByIdentifier: handlesByIdentifier)
+    changes += comparisons(
+      items, root: root, trashRoot: trashRoot, byHandle: byHandle)
+    return changes
+  }
+
+  /// A stored row the reloaded tree no longer holds leaves the store.
+  private static func removals(
+    _ stored: [StoredItem],
+    treeHandles: Set<MegaHandle>,
+    root: MegaHandle,
+    trashRoot: MegaHandle?,
+    handlesByIdentifier: [ItemIdentifier: MegaHandle]
+  ) throws -> [MegaNodeChange] {
     var changes: [MegaNodeChange] = []
     for row in stored where !treeHandles.contains(row.handle) {
       changes.append(
@@ -27,7 +44,11 @@ enum ItemStoreReload {
           node: MegaNode(
             handle: row.handle,
             parent: try parentHandle(
-              of: row, root: root, handlesByIdentifier: handlesByIdentifier),
+              of: row,
+              root: root,
+              trashRoot: trashRoot,
+              handlesByIdentifier: handlesByIdentifier
+            ),
             name: row.name,
             kind: row.kind,
             size: row.size,
@@ -39,23 +60,43 @@ enum ItemStoreReload {
         )
       )
     }
+    return changes
+  }
 
+  /// A node whose stored row differs from the reloaded tree, or has no row, is
+  /// written as an ordinary change.
+  private static func comparisons(
+    _ items: [MegaNode],
+    root: MegaHandle,
+    trashRoot: MegaHandle?,
+    byHandle: [MegaHandle: StoredItem]
+  ) -> [MegaNodeChange] {
+    var changes: [MegaNodeChange] = []
     for node in items where node.handle != root {
       guard let existing = byHandle[node.handle] else {
         changes.append(MegaNodeChange(node: node, isRemoved: false))
         continue
       }
       var parentIsUnknown = false
-      let parent: ItemIdentifier? = node.parent.flatMap { parentHandle in
-        guard parentHandle != root else { return nil }
-        guard let identifier = byHandle[parentHandle]?.identifier else {
-          parentIsUnknown = true
-          return nil
+      let inTrash = node.parent != nil && node.parent == trashRoot
+      let parent: ItemIdentifier? =
+        inTrash
+        ? nil
+        : node.parent.flatMap { parentHandle in
+          guard parentHandle != root else { return nil }
+          guard let identifier = byHandle[parentHandle]?.identifier else {
+            parentIsUnknown = true
+            return nil
+          }
+          return identifier
         }
-        return identifier
-      }
       if parentIsUnknown
-        || !ItemStoreChangeApplication.matches(node, parent: parent, existing: existing)
+        || !ItemStoreChangeApplication.matches(
+          node,
+          parent: parent,
+          inTrash: inTrash,
+          existing: existing
+        )
       {
         changes.append(MegaNodeChange(node: node, isRemoved: false))
       }
@@ -63,13 +104,18 @@ enum ItemStoreReload {
     return changes
   }
 
-  /// A stored row stores its parent as an identifier. A top-level row's parent
-  /// is the Cloud Drive root, which no row holds.
+  /// A stored row names its parent as an identifier. A top-level row's parent is
+  /// the Cloud Drive root, or the Rubbish Bin root for a trashed one, and
+  /// neither is a row.
   private static func parentHandle(
     of row: StoredItem,
     root: MegaHandle,
+    trashRoot: MegaHandle?,
     handlesByIdentifier: [ItemIdentifier: MegaHandle]
   ) throws -> MegaHandle {
+    if row.inTrash, let trashRoot {
+      return trashRoot
+    }
     guard let parent = row.parent else { return root }
     guard let handle = handlesByIdentifier[parent] else {
       throw ItemStoreError.invalidTree(root)

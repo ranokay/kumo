@@ -128,7 +128,8 @@ struct AppConnection: Sendable {
       return (URL(fileURLWithPath: path), handle)
     case .cancelled:
       throw Failure.cancelled
-    case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .uploadFailure:
+    case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .modified,
+      .deleted, .uploadFailure:
       throw Failure.serverUnreachable
     }
   }
@@ -206,8 +207,54 @@ struct AppConnection: Sendable {
       throw Failure.cancelled
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
-    case .failure, .appDescription, .contents, .creationBegun, .thumbnails:
+    case .failure, .appDescription, .contents, .creationBegun, .thumbnails, .modified,
+      .deleted:
       throw Failure.serverUnreachable
+    }
+  }
+
+  /// Renames or moves the item and answers MEGA's resulting row. `parent` is
+  /// nil for the Drive root and the Trash container's raw value for the Trash.
+  func modify(
+    id: UUID,
+    domain: String,
+    item: String,
+    parent: String?,
+    name: String
+  ) throws -> SocketItem {
+    let answer = try perform(
+      .modify(id: id, domain: domain, item: item, parent: parent, name: name),
+      timeout: uploadTimeout
+    ) { _ in }
+    switch answer {
+    case .modified(let answerID, let item):
+      guard answerID == id else { throw Failure.malformedAnswer }
+      return item
+    case .uploadFailure(_, _, let code):
+      throw Failure.uploadFailed(code)
+    case .failure:
+      throw Failure.serverUnreachable
+    default:
+      throw Failure.malformedAnswer
+    }
+  }
+
+  /// Deletes the item: outside the Trash that moves it to the Rubbish Bin.
+  func delete(id: UUID, domain: String, item: String, recursive: Bool) throws {
+    let answer = try perform(
+      .delete(id: id, domain: domain, item: item, recursive: recursive),
+      timeout: uploadTimeout
+    ) { _ in }
+    switch answer {
+    case .deleted(let answerID):
+      guard answerID == id else { throw Failure.malformedAnswer }
+      return
+    case .uploadFailure(_, _, let code):
+      throw Failure.uploadFailed(code)
+    case .failure:
+      throw Failure.serverUnreachable
+    default:
+      throw Failure.malformedAnswer
     }
   }
 
@@ -319,23 +366,6 @@ nonisolated final class SendFlag: @unchecked Sendable {
   func mark() {
     lock.lock()
     stored = true
-    lock.unlock()
-  }
-}
-
-nonisolated private final class LaunchResult: @unchecked Sendable {
-  private let lock = NSLock()
-  private var stored = false
-
-  var value: Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return stored
-  }
-
-  func store(_ launched: Bool) {
-    lock.lock()
-    stored = launched
     lock.unlock()
   }
 }

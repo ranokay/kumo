@@ -120,14 +120,6 @@ struct StoreBackedExtensionTests {
     }
   }
 
-  @Test func theUnservedTrashStaysEmpty() throws {
-    let fixture = try ExtensionFixture()
-    defer { fixture.remove() }
-
-    let enumerator = try fixture.enumerator(for: .trashContainer)
-    #expect(enumerator is EmptyEnumerator)
-  }
-
   @Test func anInvalidPageTokenExpiresThePage() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }

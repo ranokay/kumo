@@ -140,6 +140,7 @@ final class AccountService {
       if let coordinationError { throw coordinationError }
       if let writeError { throw writeError }
     }
+
   #endif
 
   func hasSignedInEngine() async -> Bool {

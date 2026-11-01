@@ -13,6 +13,7 @@ extension SocketRequest: Codable {
     case name
     case itemKind
     case path
+    case recursive
   }
 
   private enum Kind: String, Codable {
@@ -23,8 +24,12 @@ extension SocketRequest: Codable {
     case cancelThumbnails
     case beginCreation
     case upload
+    case modify
+    case delete
   }
 
+  // The wire format's one case per message kind.
+  // swiftlint:disable:next function_body_length
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     let id = try container.decode(UUID.self, forKey: .id)
@@ -74,6 +79,21 @@ extension SocketRequest: Codable {
         kind: try container.decode(String.self, forKey: .itemKind),
         path: try container.decodeIfPresent(String.self, forKey: .path)
       )
+    case .modify:
+      self = .modify(
+        id: id,
+        domain: try container.decode(String.self, forKey: .domain),
+        item: try container.decode(String.self, forKey: .item),
+        parent: try container.decodeIfPresent(String.self, forKey: .parent),
+        name: try container.decode(String.self, forKey: .name)
+      )
+    case .delete:
+      self = .delete(
+        id: id,
+        domain: try container.decode(String.self, forKey: .domain),
+        item: try container.decode(String.self, forKey: .item),
+        recursive: try container.decode(Bool.self, forKey: .recursive)
+      )
     }
   }
 
@@ -121,6 +141,19 @@ extension SocketRequest: Codable {
       try container.encode(name, forKey: .name)
       try container.encode(kind, forKey: .itemKind)
       try container.encodeIfPresent(path, forKey: .path)
+    case .modify(let id, let domain, let item, let parent, let name):
+      try container.encode(Kind.modify, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(domain, forKey: .domain)
+      try container.encode(item, forKey: .item)
+      try container.encodeIfPresent(parent, forKey: .parent)
+      try container.encode(name, forKey: .name)
+    case .delete(let id, let domain, let item, let recursive):
+      try container.encode(Kind.delete, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(domain, forKey: .domain)
+      try container.encode(item, forKey: .item)
+      try container.encode(recursive, forKey: .recursive)
     }
   }
 }
@@ -202,6 +235,8 @@ extension SocketAnswer: Codable {
     case thumbnails
     case creationBegun
     case uploaded
+    case modified
+    case deleted
     case uploadFailure
   }
 
@@ -242,6 +277,13 @@ extension SocketAnswer: Codable {
         id: id,
         item: try container.decode(SocketItem.self, forKey: .item)
       )
+    case .modified:
+      self = .modified(
+        id: id,
+        item: try container.decode(SocketItem.self, forKey: .item)
+      )
+    case .deleted:
+      self = .deleted(id: id)
     case .uploadFailure:
       self = .uploadFailure(
         id: id,
@@ -282,6 +324,13 @@ extension SocketAnswer: Codable {
       try container.encode(Kind.uploaded, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(item, forKey: .item)
+    case .modified(let id, let item):
+      try container.encode(Kind.modified, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(item, forKey: .item)
+    case .deleted(let id):
+      try container.encode(Kind.deleted, forKey: .kind)
+      try container.encode(id, forKey: .id)
     case .uploadFailure(let id, let reason, let code):
       try container.encode(Kind.uploadFailure, forKey: .kind)
       try container.encode(id, forKey: .id)

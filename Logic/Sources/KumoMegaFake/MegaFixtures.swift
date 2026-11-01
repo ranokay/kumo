@@ -21,6 +21,9 @@ public struct MegaFileImages: Sendable, Equatable {
 public struct MegaFixture: Sendable, Equatable {
   public let account: MegaAccount
   public let rootHandle: MegaHandle
+  /// The Account's Rubbish Bin root. It is a root too, so its parent is nil and
+  /// it is not one of `nodes`, which hold the Cloud Drive's subtree.
+  public let rubbishNode: MegaNode
   public let folderHandle: MegaHandle
   public let fileHandle: MegaHandle
   public let nodes: [MegaNode]
@@ -45,6 +48,7 @@ public struct MegaFixture: Sendable, Equatable {
   public init(
     account: MegaAccount,
     rootHandle: MegaHandle,
+    rubbishNode: MegaNode,
     folderHandle: MegaHandle,
     fileHandle: MegaHandle,
     nodes: [MegaNode],
@@ -64,6 +68,7 @@ public struct MegaFixture: Sendable, Equatable {
     self.storageState = storageState
     self.account = account
     self.rootHandle = rootHandle
+    self.rubbishNode = rubbishNode
     self.folderHandle = folderHandle
     self.fileHandle = fileHandle
     self.nodes = nodes
@@ -107,6 +112,9 @@ public enum MegaFixtures {
     account: MegaAccount(
       userHandle: MegaHandle(0x7cb8_5f91_3ebc_029f), email: "kudos-tutu-shady@duck.com"),
     rootHandle: MegaHandle(0x9114_9535_2093),
+    rubbishNode: folder(
+      handle: 0x1bb2_8425_a6a2, parent: nil, name: "Rubbish Bin",
+      created: 1_792_074_050),
     folderHandle: MegaHandle(0x99b4_8940_3c57),
     fileHandle: MegaHandle(0x53b2_c176_ee42),
     nodes: [
@@ -167,6 +175,9 @@ public enum MegaFixtures {
     account: MegaAccount(
       userHandle: MegaHandle(0x3d04_3788_539b_dad7), email: "swore-dweeb-thrash@duck.com"),
     rootHandle: MegaHandle(0x990e_0965_3a1c),
+    rubbishNode: folder(
+      handle: 0x8a82_8c01_fc29, parent: nil, name: "Rubbish Bin",
+      created: 1_792_118_019),
     folderHandle: MegaHandle(0x4092_cc15_ec89),
     fileHandle: MegaHandle(0x49ba_4167_2e0c),
     nodes: [

@@ -42,10 +42,35 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
     // Finder's Remove Download and eviction under disk pressure (ADR-0013).
     // Adding sub-items is what makes a folder writable in Finder, so the
     // system can hand Kumo a createItem (ADR-0012). A file must allow writing
-    // so a saved edit reaches modifyItem.
-    value.kind == .folder
-      ? [.allowsReading, .allowsContentEnumerating, .allowsEvicting, .allowsAddingSubItems]
-      : [.allowsReading, .allowsWriting, .allowsEvicting]
+    // so a saved edit reaches modifyItem. Renaming, reparenting and trashing
+    // drive modifyItem without content; deleting drives deleteItem (ADR-0005).
+    if value.identifier == FinderContainer.trashIdentifier {
+      // The header requires the Trash container to allow adding sub-items and
+      // writing (`docs/research/fp-excluded-items.md`).
+      return [.allowsReading, .allowsContentEnumerating, .allowsAddingSubItems, .allowsWriting]
+    }
+    if value.inTrash {
+      // An item in the Trash can be put back (a move out) or deleted for good.
+      var values: NSFileProviderItemCapabilities = [
+        .allowsReading, .allowsWriting, .allowsEvicting, .allowsReparenting,
+        .allowsRenaming, .allowsDeleting,
+      ]
+      if value.kind == .folder {
+        values.insert(.allowsContentEnumerating)
+        values.insert(.allowsAddingSubItems)
+      }
+      return values
+    }
+    if value.kind == .folder {
+      return [
+        .allowsReading, .allowsContentEnumerating, .allowsEvicting, .allowsAddingSubItems,
+        .allowsRenaming, .allowsReparenting, .allowsTrashing, .allowsDeleting,
+      ]
+    }
+    return [
+      .allowsReading, .allowsWriting, .allowsEvicting, .allowsRenaming, .allowsReparenting,
+      .allowsTrashing, .allowsDeleting,
+    ]
   }
 
   // `contentPolicy` is left at Apple's `.inherited` default: an explicit

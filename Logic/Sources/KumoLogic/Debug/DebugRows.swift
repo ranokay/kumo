@@ -34,6 +34,8 @@
     public let creationDate: Date
     public let modificationDate: Date?
     public let fingerprint: String?
+    /// True for a direct child of the Rubbish Bin.
+    public let inTrash: Bool
     /// The Account-wide change sequence of the row's last change.
     public let sequence: UInt64
 
@@ -47,6 +49,7 @@
       creationDate: Date,
       modificationDate: Date?,
       fingerprint: String?,
+      inTrash: Bool = false,
       sequence: UInt64
     ) {
       self.identifier = identifier
@@ -58,6 +61,7 @@
       self.creationDate = creationDate
       self.modificationDate = modificationDate
       self.fingerprint = fingerprint
+      self.inTrash = inTrash
       self.sequence = sequence
     }
   }
@@ -74,6 +78,7 @@
         creationDate: item.creationDate,
         modificationDate: item.modificationDate,
         fingerprint: item.fingerprint,
+        inTrash: item.inTrash,
         sequence: item.sequence
       )
     }

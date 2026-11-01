@@ -8,12 +8,26 @@ import KumoLogic
 final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
   private enum Content {
     case folder(ItemIdentifier?)
+    case trash
     case empty
   }
 
   private let reader: ItemStoreReader
   private let content: Content
   private let logger: KumoLogger
+
+  /// The Trash's enumerator lists the Rubbish Bin's direct children, the same
+  /// rows the working set shows with the trash container as their parent
+  /// (ADR-0005).
+  static func makeTrash(account: AccountDomain, logger: KumoLogger) throws -> StoreEnumerator {
+    do {
+      _ = try account.reader.anchor()
+    } catch {
+      logger.error("extension could not read the store's anchor", .error(error))
+      throw NSFileProviderError(.serverUnreachable)
+    }
+    return StoreEnumerator(account: account, content: .trash, logger: logger)
+  }
 
   static func make(
     account: AccountDomain,
@@ -67,6 +81,8 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
       switch content {
       case .folder(let parent):
         result = try reader.page(parent: parent, after: after, limit: limit)
+      case .trash:
+        result = try reader.trashPage(after: after, limit: limit)
       case .empty:
         result = ItemPage(items: [], next: nil)
       }

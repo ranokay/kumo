@@ -111,6 +111,59 @@
       case .placeItem(let id, let account, let path, let source, let kind):
         return await handlePlaceItem(
           id: id, account: account, path: path, source: source, kind: kind)
+      case .changeItem(let id, let account, let operation, let path, let destination):
+        return await handleChangeItem(
+          id: id,
+          account: account,
+          operation: operation,
+          path: path,
+          destination: destination
+        )
+      case .armEdit(let id, let account, let path, let name, let parentPath):
+        return await handleArmEdit(
+          id: id, account: account, path: path, name: name, parentPath: parentPath)
+      }
+    }
+
+    private func handleChangeItem(
+      id: UUID,
+      account: String,
+      operation: String,
+      path: String,
+      destination: String?
+    ) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.changeItem(
+          email: account,
+          operation: operation,
+          path: path,
+          destination: destination
+        )
+        logger.info("debug changed an item", .answer(operation), .path(path))
+        return .itemChanged(id: id)
+      } catch {
+        logger.error("debug change item failed", .answer(operation), .error(error))
+        return .failure(id: id, reason: String(describing: error))
+      }
+    }
+
+    private func handleArmEdit(
+      id: UUID,
+      account: String,
+      path: String,
+      name: String?,
+      parentPath: String?
+    ) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.armEdit(
+          email: account, path: path, name: name, parentPath: parentPath)
+        logger.info("debug armed an edit", .path(path))
+        return .editArmed(id: id)
+      } catch {
+        logger.error("debug arm edit failed", .path(path), .error(error))
+        return .failure(id: id, reason: String(describing: error))
       }
     }
 
@@ -210,10 +263,15 @@
     private func handleReadRow(id: UUID, account: String, path: String) async -> DebugAnswer {
       guard let service else { return serviceFailure(id: id) }
       do {
-        guard let row = try await service.readRow(email: account, path: path) else {
-          return .failure(id: id, reason: "no item-store row at \(path)")
+        if let row = try await service.readRow(email: account, path: path) {
+          return .row(id: id, row: DebugRow(row))
         }
-        return .row(id: id, row: DebugRow(row))
+        if ItemIdentifier(hex: path) != nil,
+          let row = try await service.readRow(email: account, identifier: path)
+        {
+          return .row(id: id, row: DebugRow(row))
+        }
+        return .failure(id: id, reason: "no item-store row at \(path)")
       } catch {
         return .failure(id: id, reason: String(describing: error))
       }

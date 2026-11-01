@@ -13,7 +13,10 @@
     static let probeDisplayName = KumoDev.probeDriveDisplayName
 
     private static var debugDomain: NSFileProviderDomain {
-      NSFileProviderDomain(identifier: domainIdentifier, displayName: debugDisplayName)
+      let domain = NSFileProviderDomain(
+        identifier: domainIdentifier, displayName: debugDisplayName)
+      domain.supportsSyncingTrash = true
+      return domain
     }
 
     private static var probeDomain: NSFileProviderDomain {

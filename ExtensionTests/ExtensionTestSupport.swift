@@ -9,21 +9,41 @@ struct ExtensionFixture {
   let domain: NSFileProviderDomain
   let writer: ItemStoreWriter
   let reader: ItemStoreReader
-  let root: MegaHandle
+  let root = MegaHandle(0xA100)
+  let trashRoot = MegaHandle(0xA200)
   let folderNode: MegaNode
   let fileNode: MegaNode
   let photoNode: MegaNode
   let nestedNode: MegaNode
+  let trashedNode: MegaNode
   let extraNodes: [MegaNode]
   let file: StoredItem
   let folderIdentifier: ItemIdentifier
   let fileIdentifier: ItemIdentifier
   let photoIdentifier: ItemIdentifier
+  let trashedIdentifier: ItemIdentifier
   let rootNames: [String]
   let allNames: [String]
 
-  // The fixture's tree is one list, so its initializer stays one function.
-  // swiftlint:disable:next function_body_length
+  /// The store and the rows a test reads, built from the same sample tree.
+  private struct Contents {
+    let writer: ItemStoreWriter
+    let reader: ItemStoreReader
+    let folder: MegaNode
+    let fileNode: MegaNode
+    let photo: MegaNode
+    let nested: MegaNode
+    let trashed: MegaNode
+    let extras: [MegaNode]
+    let file: StoredItem
+    let folderIdentifier: ItemIdentifier
+    let fileIdentifier: ItemIdentifier
+    let photoIdentifier: ItemIdentifier
+    let trashedIdentifier: ItemIdentifier
+    let rootNames: [String]
+    let allNames: [String]
+  }
+
   init() throws {
     directory = try makeExtensionTemporaryDirectory()
     variant = Variant(
@@ -32,7 +52,39 @@ struct ExtensionFixture {
       containerURL: directory
     )
     let domainIdentifier = UUID().uuidString
-    let root = MegaHandle(0xA100)
+    let contents = try Self.build(
+      variant: variant,
+      domainIdentifier: domainIdentifier,
+      root: root,
+      trashRoot: trashRoot
+    )
+    writer = contents.writer
+    reader = contents.reader
+    folderNode = contents.folder
+    fileNode = contents.fileNode
+    photoNode = contents.photo
+    nestedNode = contents.nested
+    trashedNode = contents.trashed
+    extraNodes = contents.extras
+    file = contents.file
+    folderIdentifier = contents.folderIdentifier
+    fileIdentifier = contents.fileIdentifier
+    photoIdentifier = contents.photoIdentifier
+    trashedIdentifier = contents.trashedIdentifier
+    rootNames = contents.rootNames
+    allNames = contents.allNames
+    domain = NSFileProviderDomain(
+      identifier: NSFileProviderDomainIdentifier(domainIdentifier),
+      displayName: "kumo@example.com"
+    )
+  }
+
+  private static func build(
+    variant: Variant,
+    domainIdentifier: String,
+    root: MegaHandle,
+    trashRoot: MegaHandle
+  ) throws -> Contents {
     let folder = makeNode(0xB100, parent: root, name: "Documents", kind: .folder)
     let fileNode = makeNode(
       0xC100,
@@ -52,43 +104,41 @@ struct ExtensionFixture {
       modified: 1_792_118_556
     )
     let extras = (0..<4).map { index in
-      makeNode(
-        UInt64(0xD100 + index),
-        parent: root,
-        name: "root-\(index)",
-        kind: .folder
-      )
+      makeNode(UInt64(0xD100 + index), parent: root, name: "root-\(index)", kind: .folder)
     }
     let nested = makeNode(0xE100, parent: folder.handle, name: "Reports", kind: .folder)
+    let trashed = makeNode(
+      0xC200, parent: trashRoot, name: "trashed.txt", kind: .file, size: 5)
 
     let writer = try ItemStoreWriter(url: variant.storeURL(forDomain: domainIdentifier))
     try writer.writeFullDrive(
-      root: root, items: [folder, fileNode, photoNode, nested] + extras)
+      root: root,
+      trashRoot: trashRoot,
+      items: [folder, fileNode, photoNode, nested] + extras + [trashed]
+    )
     let reader = ItemStoreReader(url: variant.storeURL(forDomain: domainIdentifier))
-
     let top = try reader.page(parent: nil, after: nil, limit: 100)
     let folderRow = try #require(top.items.first { $0.name == "Documents" })
     let inside = try reader.page(parent: folderRow.identifier, after: nil, limit: 100)
     let fileRow = try #require(inside.items.first { $0.name == "budget.csv" })
     let photoRow = try #require(inside.items.first { $0.name == "photo.jpg" })
-
-    self.writer = writer
-    self.reader = reader
-    self.root = root
-    self.folderNode = folder
-    self.fileNode = fileNode
-    self.photoNode = photoNode
-    self.nestedNode = nested
-    self.extraNodes = extras
-    file = fileRow
-    folderIdentifier = folderRow.identifier
-    fileIdentifier = fileRow.identifier
-    photoIdentifier = photoRow.identifier
-    rootNames = top.items.map(\.name)
-    allNames = try reader.allItems(after: nil, limit: 100).items.map(\.name)
-    domain = NSFileProviderDomain(
-      identifier: NSFileProviderDomainIdentifier(domainIdentifier),
-      displayName: "kumo@example.com"
+    let trashedRow = try #require(try reader.trashPage(after: nil, limit: 100).items.first)
+    return Contents(
+      writer: writer,
+      reader: reader,
+      folder: folder,
+      fileNode: fileNode,
+      photo: photoNode,
+      nested: nested,
+      trashed: trashed,
+      extras: extras,
+      file: fileRow,
+      folderIdentifier: folderRow.identifier,
+      fileIdentifier: fileRow.identifier,
+      photoIdentifier: photoRow.identifier,
+      trashedIdentifier: trashedRow.identifier,
+      rootNames: top.items.map(\.name),
+      allNames: try reader.allItems(after: nil, limit: 100).items.map(\.name)
     )
   }
 

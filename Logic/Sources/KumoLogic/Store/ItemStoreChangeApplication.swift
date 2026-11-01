@@ -6,25 +6,11 @@ import SQLite3
 /// the handle and parent indexes. MEGA's SDK thread waits for this work, so it
 /// must never scan the whole store (ADR-0004).
 final class ItemStoreChangeApplication {
-  struct RowIdentity {
-    let identifier: ItemIdentifier
-    let kind: MegaNodeKind
-  }
-
-  enum Operation {
-    case insert(node: MegaNode, parent: ItemIdentifier?, identifier: ItemIdentifier)
-    case update(
-      node: MegaNode, parent: ItemIdentifier?, identifier: ItemIdentifier)
-    /// Copies another row's stored values onto `identifier`. A split Version's
-    /// temporary row hands its data to the original identifier this way.
-    case updateStored(identifier: ItemIdentifier, source: StoredItem)
-    /// `recordsHalf` is false for that temporary row, which is not a file
-    /// leaving the Drive (ADR-0003).
-    case delete(identifier: ItemIdentifier, recordsHalf: Bool)
-  }
-
   let handle: OpaquePointer
   let root: MegaHandle
+  /// The Rubbish Bin root, when the store knows it. A node whose parent is this
+  /// handle is a direct child of the Trash.
+  let trashRoot: MegaHandle?
   let now: Date
   /// The rows the batch names, plus the identifiers minted for its new nodes.
   var changed: [MegaHandle: RowIdentity] = [:]
@@ -39,9 +25,12 @@ final class ItemStoreChangeApplication {
   var retired: Set<MegaHandle> = []
   private let rowLookup: OpaquePointer
 
-  init(handle: OpaquePointer, root: MegaHandle, now: Date) throws {
+  init(handle: OpaquePointer, root: MegaHandle, trashRoot: MegaHandle? = nil, now: Date)
+    throws
+  {
     self.handle = handle
     self.root = root
+    self.trashRoot = trashRoot
     self.now = now
     self.rowLookup = try ItemStoreDatabase.prepare(
       handle, "SELECT identifier, kind FROM items WHERE handle = ?")
@@ -62,6 +51,9 @@ final class ItemStoreChangeApplication {
     existingHandles = Set(changed.keys)
     retired = []
     acceptedFolders = [root]
+    if let trashRoot {
+      acceptedFolders.insert(trashRoot)
+    }
     let acceptedOrder = try acceptedLiveHandles(order, final: final)
     let accepted = Set(acceptedOrder)
     pairVersions(order, final: final, accepted: accepted)
@@ -89,13 +81,12 @@ final class ItemStoreChangeApplication {
     return rows
   }
 
-  /// A live node belongs to the Drive when its parent is the Cloud Drive root
-  /// or a folder the store already knows, or a folder accepted earlier in this
-  /// same batch. A changed folder that this batch moves outside the Drive or
-  /// removes cannot parent anything, even though a row for it still exists. A
-  /// nil parent is another root (Rubbish Bin, Vault, a share's top folder),
-  /// never a top-level Drive item. A folder restored from outside brings no
-  /// subtree until the Rubbish Bin is in the store (#65).
+  /// A live node belongs to the Drive when its parent is the Cloud Drive root,
+  /// the Rubbish Bin root, or a folder the store already knows, or a folder
+  /// accepted earlier in this same batch. A changed folder that this batch
+  /// moves outside the Drive or removes cannot parent anything, even though a
+  /// row for it still exists. A nil parent is another root the Drive does not
+  /// sync (the Vault, a share's top folder), never a top-level Drive item.
   ///
   /// The result is in acceptance order, so a new parent is minted before its
   /// children. A node whose parent is a file is an older Version and is never
@@ -133,7 +124,7 @@ final class ItemStoreChangeApplication {
     _ nodeHandle: MegaHandle,
     final: [MegaHandle: MegaNodeChange]
   ) throws -> Bool {
-    if nodeHandle == root || acceptedFolders.contains(nodeHandle) {
+    if nodeHandle == root || nodeHandle == trashRoot || acceptedFolders.contains(nodeHandle) {
       return true
     }
     if final[nodeHandle] != nil {
@@ -141,32 +132,6 @@ final class ItemStoreChangeApplication {
       return false
     }
     return try knownIdentity(nodeHandle)?.kind == .folder
-  }
-
-  private func mintIdentifiers(
-    _ acceptedOrder: [MegaHandle],
-    final: [MegaHandle: MegaNodeChange]
-  ) throws {
-    let mint = try ItemStoreDatabase.prepare(
-      handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
-    defer { sqlite3_finalize(mint) }
-    for nodeHandle in acceptedOrder where changed[nodeHandle] == nil {
-      guard let change = final[nodeHandle] else { continue }
-      if change.node.kind == .file {
-        let parent = try parentIdentifier(change.node.parent)
-        if let identifier = try ItemStoreVersionHalves.takeRemoval(
-          parent: parent,
-          name: change.node.name,
-          now: now,
-          in: handle
-        ) {
-          changed[nodeHandle] = RowIdentity(identifier: identifier, kind: .file)
-          continue
-        }
-      }
-      let identifier = try mintIdentifier(mint)
-      changed[nodeHandle] = RowIdentity(identifier: identifier, kind: change.node.kind)
-    }
   }
 
   struct PlanContext {
@@ -220,20 +185,33 @@ final class ItemStoreChangeApplication {
       return
     }
 
-    let parent = try parentIdentifier(change.node.parent)
+    let stored = try storedParent(change.node.parent)
     if existingHandles.contains(nodeHandle),
       let identity = changed[nodeHandle]
     {
       let existing = try loadItem(identity.identifier)
-      if !Self.matches(change.node, parent: parent, existing: existing) {
+      if !Self.matches(
+        change.node,
+        parent: stored.identifier,
+        inTrash: stored.inTrash,
+        existing: existing
+      ) {
         operations.append(
-          .update(node: change.node, parent: parent, identifier: identity.identifier))
+          .update(
+            node: change.node,
+            parent: stored.identifier,
+            inTrash: stored.inTrash,
+            identifier: identity.identifier))
       }
       return
     }
     guard let identity = changed[nodeHandle] else { return }
     operations.append(
-      .insert(node: change.node, parent: parent, identifier: identity.identifier))
+      .insert(
+        node: change.node,
+        parent: stored.identifier,
+        inTrash: stored.inTrash,
+        identifier: identity.identifier))
   }
 
   /// Tombstones a row and every descendant still in the store. A descendant
@@ -286,16 +264,77 @@ final class ItemStoreChangeApplication {
     return identity
   }
 
-  private func parentIdentifier(_ parent: MegaHandle?) throws -> ItemIdentifier? {
+  /// resolves the MEGA parent handle to a stored parent and whether MEGA keeps
+  /// the row in the Rubbish Bin.
+  private func storedParent(_ parent: MegaHandle?) throws -> StoredParent {
     guard let parent else {
       throw ItemStoreError.invalidTree(root)
     }
     if parent == root {
-      return nil
+      return StoredParent(identifier: nil, inTrash: false)
+    }
+    if parent == trashRoot {
+      return StoredParent(identifier: nil, inTrash: true)
     }
     guard let identity = try knownIdentity(parent) else {
       throw ItemStoreError.invalidTree(parent)
     }
-    return identity.identifier
+    return StoredParent(identifier: identity.identifier, inTrash: false)
   }
+}
+
+extension ItemStoreChangeApplication {
+  private func mintIdentifiers(
+    _ acceptedOrder: [MegaHandle],
+    final: [MegaHandle: MegaNodeChange]
+  ) throws {
+    let mint = try ItemStoreDatabase.prepare(
+      handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+    defer { sqlite3_finalize(mint) }
+    for nodeHandle in acceptedOrder where changed[nodeHandle] == nil {
+      guard let change = final[nodeHandle] else { continue }
+      if change.node.kind == .file {
+        let parent = try storedParent(change.node.parent).identifier
+        if let identifier = try ItemStoreVersionHalves.takeRemoval(
+          parent: parent,
+          name: change.node.name,
+          now: now,
+          in: handle
+        ) {
+          changed[nodeHandle] = RowIdentity(identifier: identifier, kind: .file)
+          continue
+        }
+      }
+      let identifier = try mintIdentifier(mint)
+      changed[nodeHandle] = RowIdentity(identifier: identifier, kind: change.node.kind)
+    }
+  }
+}
+
+/// One row's identity in the store, as the batch's lookups report it.
+struct RowIdentity {
+  let identifier: ItemIdentifier
+  let kind: MegaNodeKind
+}
+
+/// One batch's resolved write.
+enum Operation {
+  case insert(
+    node: MegaNode, parent: ItemIdentifier?, inTrash: Bool, identifier: ItemIdentifier)
+  case update(
+    node: MegaNode, parent: ItemIdentifier?, inTrash: Bool, identifier: ItemIdentifier)
+  /// Copies another row's stored values onto `identifier`. A split Version's
+  /// temporary row hands its data to the original identifier this way.
+  case updateStored(identifier: ItemIdentifier, source: StoredItem)
+  /// `recordsHalf` is false for that temporary row, which is not a file leaving
+  /// the Drive (ADR-0003).
+  case delete(identifier: ItemIdentifier, recordsHalf: Bool)
+}
+
+/// A row's parent in the store, and whether MEGA keeps the row in the Rubbish
+/// Bin. Only the bin's direct children carry `inTrash`; a descendant of a
+/// trashed folder keeps its folder as its parent.
+struct StoredParent {
+  let identifier: ItemIdentifier?
+  let inTrash: Bool
 }

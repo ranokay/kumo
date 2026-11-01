@@ -45,6 +45,13 @@ public enum SocketRequest: Sendable, Equatable {
     kind: String,
     path: String?
   )
+  /// The extension asks the app to rename or move an item without content. A
+  /// nil `parent` is the Drive root, the Trash container's raw value is the
+  /// Rubbish Bin, and any other value is the destination folder (ADR-0005).
+  case modify(id: UUID, domain: String, item: String, parent: String?, name: String)
+  /// The extension asks the app to delete an item. Outside the Rubbish Bin that
+  /// moves it there; inside it, the item is deleted for good (ADR-0005).
+  case delete(id: UUID, domain: String, item: String, recursive: Bool)
 }
 
 /// Work the app reports before it answers.
@@ -56,16 +63,19 @@ public enum SocketProgress: Sendable, Equatable {
   case upload(id: UUID, transferred: Int64, total: Int64)
 }
 
-/// The File Provider error an upload failure maps to (ADR-0012).
+/// The File Provider error a failed write maps to (ADR-0012). Uploads,
+/// creations, renames, moves and deletes answer with it.
 public enum SocketUploadFailureCode: String, Sendable, Equatable, Codable {
   case serverUnreachable
   case notAuthenticated
   case insufficientQuota
   case cannotSynchronize
+  /// A folder with children was deleted without the system's recursive option.
+  case directoryNotEmpty
 }
 
-/// One item as the socket carries it after an upload committed. It is the
-/// store row without its journal sequence, which Finder never reads.
+/// One item as the socket carries it after a write committed. It is the store
+/// row without its journal sequence, which Finder never reads.
 public struct SocketItem: Sendable, Equatable, Codable {
   public let identifier: String
   public let parent: String?
@@ -75,6 +85,9 @@ public struct SocketItem: Sendable, Equatable, Codable {
   public let creationDate: Double
   public let modificationDate: Double?
   public let handle: String
+  /// True when the row is a direct child of the Rubbish Bin, so the extension
+  /// reports the Trash container as its parent.
+  public let inTrash: Bool
 
   public init(
     identifier: String,
@@ -84,7 +97,8 @@ public struct SocketItem: Sendable, Equatable, Codable {
     size: Int64?,
     creationDate: Double,
     modificationDate: Double?,
-    handle: String
+    handle: String,
+    inTrash: Bool = false
   ) {
     self.identifier = identifier
     self.parent = parent
@@ -94,6 +108,7 @@ public struct SocketItem: Sendable, Equatable, Codable {
     self.creationDate = creationDate
     self.modificationDate = modificationDate
     self.handle = handle
+    self.inTrash = inTrash
   }
 
   public init(_ item: StoredItem) {
@@ -105,6 +120,7 @@ public struct SocketItem: Sendable, Equatable, Codable {
     self.creationDate = item.creationDate.timeIntervalSince1970
     self.modificationDate = item.modificationDate?.timeIntervalSince1970
     self.handle = item.handle.hex
+    self.inTrash = item.inTrash
   }
 
   public var stored: StoredItem {
@@ -118,6 +134,7 @@ public struct SocketItem: Sendable, Equatable, Codable {
       creationDate: Date(timeIntervalSince1970: creationDate),
       modificationDate: modificationDate.map(Date.init(timeIntervalSince1970:)),
       fingerprint: nil,
+      inTrash: inTrash,
       sequence: 0
     )
   }
@@ -154,6 +171,10 @@ public enum SocketAnswer: Sendable, Equatable {
   case creationBegun(id: UUID, item: String)
   /// The committed row, whose handle is MEGA's new content version.
   case uploaded(id: UUID, item: SocketItem)
+  /// The row MEGA's rename or move produced.
+  case modified(id: UUID, item: SocketItem)
+  /// The item left MEGA for good, or moved to the Rubbish Bin.
+  case deleted(id: UUID)
   case uploadFailure(id: UUID, reason: String, code: SocketUploadFailureCode)
 }
 
@@ -179,7 +200,9 @@ extension SocketRequest {
       .fetchThumbnails(let id, _, _),
       .cancelThumbnails(let id, _),
       .beginCreation(let id, _, _, _, _, _),
-      .upload(let id, _, _, _, _, _, _, _):
+      .upload(let id, _, _, _, _, _, _, _),
+      .modify(let id, _, _, _, _),
+      .delete(let id, _, _, _):
       return id
     }
   }
@@ -194,6 +217,8 @@ extension SocketRequest {
     case .cancelThumbnails: return "cancelThumbnails"
     case .beginCreation: return "beginCreation"
     case .upload: return "upload"
+    case .modify: return "modify"
+    case .delete: return "delete"
     }
   }
 }

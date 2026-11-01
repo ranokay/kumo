@@ -92,6 +92,11 @@ final class KumoFileProviderExtension:
       return Progress()
     }
 
+    if identifier == .trashContainer {
+      completionHandler(FileProviderItem(ItemPresentation.trash(displayName: "Trash")), nil)
+      return Progress()
+    }
+
     if let result = DebugDriveHooks.item(
       for: identifier,
       in: domain,
@@ -228,29 +233,6 @@ final class KumoFileProviderExtension:
     }
   }
 
-  /// Kumo doesn't delete items on MEGA yet, so it rejects every deletion with
-  /// the item's current metadata and the system puts the item back on disk.
-  /// Any other error leaves the deletion pending: fileproviderd retries it
-  /// forever and never answers `waitForStabilization` for the Drive.
-  func deleteItem(
-    identifier: NSFileProviderItemIdentifier,
-    baseVersion version: NSFileProviderItemVersion,
-    options: NSFileProviderDeleteItemOptions = [],
-    request: NSFileProviderRequest,
-    completionHandler: @escaping (Error?) -> Void
-  ) -> Progress {
-    item(for: identifier, request: request) { item, error in
-      if let item {
-        completionHandler(NSError.fileProviderErrorForRejectedDeletion(of: item))
-      } else if (error as? NSFileProviderError)?.code == .noSuchItem {
-        // MEGA no longer has the item, so the deletion already holds.
-        completionHandler(nil)
-      } else {
-        completionHandler(error)
-      }
-    }
-  }
-
   func enumerator(
     for containerItemIdentifier: NSFileProviderItemIdentifier,
     request: NSFileProviderRequest
@@ -260,7 +242,11 @@ final class KumoFileProviderExtension:
     }
     if isAccountDomain {
       if containerItemIdentifier == .trashContainer {
-        return EmptyEnumerator()
+        guard let account else {
+          logger.error("extension has no Account store to enumerate")
+          throw NSFileProviderError(.serverUnreachable)
+        }
+        return try StoreEnumerator.makeTrash(account: account, logger: logger)
       }
       guard let account else {
         logger.error("extension has no Account store to enumerate")

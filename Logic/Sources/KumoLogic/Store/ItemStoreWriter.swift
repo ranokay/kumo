@@ -20,18 +20,29 @@ public struct ItemStoreWriter: Sendable {
     try ItemStoreDatabase.execute(handle, "PRAGMA journal_mode=WAL")
     try ItemStoreDatabase.execute(handle, ItemStoreDatabase.schema)
     try ItemStoreDatabase.addSequenceColumnIfNeeded(handle)
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "items",
+      column: "in_trash",
+      definition: "INTEGER NOT NULL DEFAULT 0"
+    )
     try ItemStoreDatabase.execute(handle, ItemStoreDatabase.sequenceIndexes)
     try createMetadataIfNeeded(handle)
   }
 
   /// Replaces every row with the tree from a full fetch. The root is not an
-  /// item; top-level rows get a nil parent. The whole write is one transaction.
-  public func writeFullDrive(root: MegaHandle, items: [MegaNode]) throws {
+  /// item; top-level rows get a nil parent, and a direct child of the Rubbish
+  /// Bin gets `in_trash` instead.
+  public func writeFullDrive(
+    root: MegaHandle,
+    trashRoot: MegaHandle? = nil,
+    items: [MegaNode]
+  ) throws {
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
     }
     try inTransaction { handle in
-      try replaceRows(handle, root: root, items: items)
+      try replaceRows(handle, root: root, trashRoot: trashRoot, items: items)
     }
   }
 
@@ -48,6 +59,7 @@ public struct ItemStoreWriter: Sendable {
       try ItemStoreChangeApplication(
         handle: handle,
         root: try rootHandle(handle),
+        trashRoot: try metadataHandle("rubbish_handle", in: handle),
         now: now
       ).apply(changes)
     }
@@ -61,6 +73,7 @@ public struct ItemStoreWriter: Sendable {
   public func reconcile(
     items: [MegaNode],
     root: MegaHandle,
+    trashRoot: MegaHandle? = nil,
     now: Date
   ) throws -> UInt64? {
     guard items.allSatisfy({ $0.handle != root }) else {
@@ -70,10 +83,21 @@ public struct ItemStoreWriter: Sendable {
       guard try rootHandle(handle) == root else {
         throw ItemStoreError.invalidTree(root)
       }
-      let changes = try ItemStoreReload.changes(handle: handle, root: root, items: items)
+      try ItemStoreDatabase.setMetadata(
+        handle,
+        key: "rubbish_handle",
+        value: trashRoot?.hex ?? ""
+      )
+      let changes = try ItemStoreReload.changes(
+        handle: handle,
+        root: root,
+        trashRoot: trashRoot,
+        items: items
+      )
       return try ItemStoreChangeApplication(
         handle: handle,
         root: root,
+        trashRoot: trashRoot,
         now: now
       ).apply(changes)
     }
@@ -118,10 +142,17 @@ public struct ItemStoreWriter: Sendable {
   }
 
   private func rootHandle(_ handle: OpaquePointer) throws -> MegaHandle {
-    guard let text = try ItemStoreDatabase.metadata(handle, key: "root_handle"),
+    guard let root = try metadataHandle("root_handle", in: handle) else {
+      throw ItemStoreError.notInitialized(url.path)
+    }
+    return root
+  }
+
+  private func metadataHandle(_ key: String, in handle: OpaquePointer) throws -> MegaHandle? {
+    guard let text = try ItemStoreDatabase.metadata(handle, key: key),
       let raw = UInt64(text, radix: 16)
     else {
-      throw ItemStoreError.notInitialized(url.path)
+      return nil
     }
     return MegaHandle(raw)
   }
@@ -137,7 +168,12 @@ public struct ItemStoreWriter: Sendable {
     return value
   }
 
-  private func replaceRows(_ handle: OpaquePointer, root: MegaHandle, items: [MegaNode]) throws {
+  private func replaceRows(
+    _ handle: OpaquePointer,
+    root: MegaHandle,
+    trashRoot: MegaHandle?,
+    items: [MegaNode]
+  ) throws {
     try ItemStoreDatabase.execute(handle, "DELETE FROM items")
     // The Version halves named rows the full fetch replaces, so none can pair
     // with the new tree.
@@ -153,15 +189,28 @@ public struct ItemStoreWriter: Sendable {
 
     let next = try sequence(handle) + 1
     try insertRows(
-      handle, root: root, items: items, identifiers: identifiers, sequence: next)
+      handle,
+      root: root,
+      trashRoot: trashRoot,
+      items: items,
+      identifiers: identifiers,
+      sequence: next
+    )
 
     try ItemStoreDatabase.setMetadata(handle, key: "root_handle", value: root.hex)
+    try ItemStoreDatabase.setMetadata(
+      handle,
+      key: "rubbish_handle",
+      value: trashRoot?.hex ?? ""
+    )
     try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(next))
   }
 
+  // swiftlint:disable:next function_parameter_count
   private func insertRows(
     _ handle: OpaquePointer,
     root: MegaHandle,
+    trashRoot: MegaHandle?,
     items: [MegaNode],
     identifiers: [MegaHandle: ItemIdentifier],
     sequence: UInt64
@@ -171,8 +220,8 @@ public struct ItemStoreWriter: Sendable {
       """
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
-        creation_date, modification_date, fingerprint, sequence
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        creation_date, modification_date, fingerprint, sequence, in_trash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """
     )
     defer { sqlite3_finalize(insert) }
@@ -180,10 +229,16 @@ public struct ItemStoreWriter: Sendable {
     for item in items {
       guard let identifier = identifiers[item.handle] else { continue }
       let parent: ItemIdentifier?
+      let inTrash: Bool
       if item.parent == nil || item.parent == root {
         parent = nil
+        inTrash = false
+      } else if let trashRoot, item.parent == trashRoot {
+        parent = nil
+        inTrash = true
       } else if let parentHandle = item.parent, let parentIdentifier = identifiers[parentHandle] {
         parent = parentIdentifier
+        inTrash = false
       } else {
         throw ItemStoreError.invalidTree(item.parent ?? root)
       }
@@ -202,6 +257,7 @@ public struct ItemStoreWriter: Sendable {
       ItemStoreDatabase.bindOptional(insert, 8, item.modificationDate.map(Self.seconds))
       ItemStoreDatabase.bindOptional(insert, 9, item.fingerprint)
       ItemStoreDatabase.bind(insert, 10, Int64(sequence))
+      ItemStoreDatabase.bind(insert, 11, Int64(inTrash ? 1 : 0))
       _ = try ItemStoreDatabase.step(insert, in: handle)
       sqlite3_reset(insert)
       sqlite3_clear_bindings(insert)

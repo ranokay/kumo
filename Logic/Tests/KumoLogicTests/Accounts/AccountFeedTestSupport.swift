@@ -9,6 +9,10 @@ protocol ForwardingMega: MegaProtocol {
 }
 
 extension ForwardingMega {
+  func rubbishNode() async throws -> MegaNode {
+    try await inner.rubbishNode()
+  }
+
   func observeNodeEvents(
     _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
   ) {

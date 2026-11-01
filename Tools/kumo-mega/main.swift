@@ -14,6 +14,7 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
     case .usage:
       return """
         usage: kumo-mega list <keychain-service> <path> [--recursive]
+               kumo-mega rubbish <keychain-service>
                kumo-mega versions <keychain-service> <path>
                kumo-mega sessions <keychain-service>
                kumo-mega images <keychain-service> <path> <destination-directory>
@@ -49,7 +50,7 @@ enum KumoMegaCLI {
       throw KumoMegaCLIError.usage
     }
     switch command {
-    case "list", "versions", "sessions", "images", "download":
+    case "list", "versions", "sessions", "images", "download", "rubbish":
       try await readCommand(command, arguments)
     case "mkdir", "add":
       try await createCommand(command, arguments)
@@ -77,6 +78,8 @@ enum KumoMegaCLI {
     case "images":
       guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
       try await images(service: arguments[1], path: arguments[2], to: arguments[3])
+    case "rubbish":
+      try await rubbish(service: arguments[1])
     case "download":
       guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
       try await download(service: arguments[1], path: arguments[2], to: arguments[3])
@@ -372,6 +375,17 @@ extension KumoMegaCLI {
       for version in try await mega.versions(of: node.handle) {
         print("VERSION \(describe(version))")
       }
+    }
+  }
+
+  /// The Rubbish Bin's root and its children, read-only. Live scenarios check
+  /// there what Kumo trashed or deleted for good.
+  static func rubbish(service: String) async throws {
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let bin = try await mega.rubbishNode()
+      print("RUBBISH \(describe(bin))")
+      try await printChildren(of: bin, in: mega, recursive: false)
     }
   }
 }

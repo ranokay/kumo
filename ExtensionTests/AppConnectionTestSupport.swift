@@ -82,26 +82,6 @@ final class FetchExpectation: @unchecked Sendable {
   }
 }
 
-struct RecordedCreation: Sendable, Equatable {
-  let id: UUID
-  let domain: String
-  let template: String
-  let parent: String?
-  let name: String
-  let kind: String
-}
-
-struct RecordedUpload: Sendable, Equatable {
-  let id: UUID
-  let domain: String
-  let item: String
-  let template: String?
-  let parent: String?
-  let name: String
-  let kind: String
-  let path: String?
-}
-
 /// A fake app on the extension's socket. It reports 38 of 76 bytes, optionally
 /// holds the call until a test releases or cancels it, then answers with a
 /// staged file or a committed row.
@@ -118,6 +98,8 @@ final class FakeExtensionApp: @unchecked Sendable {
     var thumbnailCancels = 0
     var creations: [RecordedCreation] = []
     var uploads: [RecordedUpload] = []
+    var modifies: [RecordedModify] = []
+    var deletes: [RecordedDelete] = []
   }
 
   private var server: ExtensionSocketServer?
@@ -128,6 +110,7 @@ final class FakeExtensionApp: @unchecked Sendable {
   private let answersUploadFailure: SocketUploadFailureCode?
   private let thumbnailAnswers: [String: SocketThumbnail]
   private let holdsThumbnailCall: Bool
+  private let answersDeleteFailure: SocketUploadFailureCode?
   private let gate = DispatchSemaphore(value: 0)
   private let held = DispatchSemaphore(value: 0)
   private let state = Mutex(State())
@@ -142,7 +125,8 @@ final class FakeExtensionApp: @unchecked Sendable {
     holdsUpload: Bool = false,
     answersUploadFailure: SocketUploadFailureCode? = nil,
     thumbnailAnswers: [String: SocketThumbnail] = [:],
-    holdsThumbnailCall: Bool = false
+    holdsThumbnailCall: Bool = false,
+    answersDeleteFailure: SocketUploadFailureCode? = nil
   ) throws {
     self.stagedPath = staged
     self.handle = handle
@@ -152,6 +136,7 @@ final class FakeExtensionApp: @unchecked Sendable {
     self.answersUploadFailure = answersUploadFailure
     self.thumbnailAnswers = thumbnailAnswers
     self.holdsThumbnailCall = holdsThumbnailCall
+    self.answersDeleteFailure = answersDeleteFailure
     self.creationIdentifier = creationIdentifier
     server = try ExtensionSocketServer(path: socketURL) { [weak self] message, send in
       self?.handle(message, send: send) ?? []
@@ -191,6 +176,14 @@ final class FakeExtensionApp: @unchecked Sendable {
     state.withLock { $0.thumbnailCancels }
   }
 
+  var modifyRequests: [RecordedModify] {
+    state.withLock { $0.modifies }
+  }
+
+  var deleteRequests: [RecordedDelete] {
+    state.withLock { $0.deletes }
+  }
+
   func stop() {
     server?.stop()
   }
@@ -227,6 +220,10 @@ final class FakeExtensionApp: @unchecked Sendable {
         path: path,
         send: send
       )
+    case .modify(let id, let domain, let item, let parent, let name):
+      return modify(id: id, domain: domain, item: item, parent: parent, name: name)
+    case .delete(let id, let domain, let item, let recursive):
+      return delete(id: id, domain: domain, item: item, recursive: recursive)
     }
   }
 
@@ -362,5 +359,54 @@ final class FakeExtensionApp: @unchecked Sendable {
         )
       )
     ]
+  }
+}
+
+extension FakeExtensionApp {
+  private func modify(
+    id: UUID,
+    domain: String,
+    item: String,
+    parent: String?,
+    name: String
+  ) -> [SocketMessage] {
+    state.withLock {
+      $0.modifies.append(
+        RecordedModify(id: id, domain: domain, item: item, parent: parent, name: name))
+    }
+    return [
+      .answer(
+        .modified(
+          id: id,
+          item: SocketItem(
+            identifier: item,
+            parent: parent.flatMap { $0 == FinderContainer.trashIdentifier ? nil : $0 },
+            name: name,
+            kind: "file",
+            size: 76,
+            creationDate: 1_800_000_000,
+            modificationDate: 1_800_000_001,
+            handle: handle.hex,
+            inTrash: parent == FinderContainer.trashIdentifier
+          )
+        )
+      )
+    ]
+  }
+
+  private func delete(
+    id: UUID,
+    domain: String,
+    item: String,
+    recursive: Bool
+  ) -> [SocketMessage] {
+    state.withLock {
+      $0.deletes.append(
+        RecordedDelete(id: id, domain: domain, item: item, recursive: recursive))
+    }
+    if let answersDeleteFailure {
+      return [.answer(.uploadFailure(id: id, reason: "fake app", code: answersDeleteFailure))]
+    }
+    return [.answer(.deleted(id: id))]
   }
 }

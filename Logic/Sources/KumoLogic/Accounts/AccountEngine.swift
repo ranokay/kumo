@@ -30,8 +30,9 @@ public actor AccountEngine {
   /// Requests parked at the gate, keyed by call so a system cancel can end just
   /// its own request.
   var thumbnailWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+  let edits: AccountEdits
   let uploadClaims = UploadClaims()
-  private let uploadCallbacks = AccountUploadCallbacks()
+  private let uploadCallbacks = AccountWriteCallbacks()
   let pending = PendingWork()
   let clock: any KumoClock
   let logger: KumoLogger?
@@ -119,8 +120,16 @@ public actor AccountEngine {
       logger: logger,
       callbacks: uploadCallbacks
     )
+    self.edits = AccountEdits(
+      storeURL: storeURL,
+      clock: clock,
+      pending: pending,
+      logger: logger,
+      uploads: uploads,
+      callbacks: uploadCallbacks
+    )
     uploadCallbacks.set(
-      AccountUploadCallbacks.Handlers(
+      AccountWriteCallbacks.Handlers(
         storeDidChange: { [weak self] in
           await self?.storeDidChange()
         },
@@ -183,10 +192,12 @@ public actor AccountEngine {
       let account = try await mega.account()
       let panelAccount = await loadPanelAccount(mega, email: account.email)
       let root = try await mega.rootNode()
-      let nodes = try await cloudDriveNodes(mega, root: root.handle)
+      let rubbish = try await mega.rubbishNode()
+      let nodes = try await accountNodes(mega, root: root.handle, rubbish: rubbish.handle)
 
       let writer = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
-      try writer.writeFullDrive(root: root.handle, items: nodes)
+      try writer.writeFullDrive(
+        root: root.handle, trashRoot: rubbish.handle, items: nodes)
       // Action packets replayed during the fetch were held because the store
       // did not exist yet; apply them now that it does.
       changeApplier?.goLive()
@@ -254,6 +265,12 @@ extension AccountEngine {
     let components = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
     guard !components.isEmpty else { return nil }
     return try ItemStoreReader(url: storeURL(for: domainIdentifier)).item(at: components)
+  }
+
+  /// The row for an item identifier, for an item whose path in the Drive no
+  /// longer exists because it is in the Trash.
+  public nonisolated func readRow(identifier: ItemIdentifier) throws -> StoredItem? {
+    try ItemStoreReader(url: storeURL(for: domainIdentifier)).item(identifier)
   }
 
   /// The Account's current root. Later tickets use the same held client for

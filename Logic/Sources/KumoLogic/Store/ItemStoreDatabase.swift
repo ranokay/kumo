@@ -129,17 +129,33 @@ enum ItemStoreDatabase {
   /// A fresh store gets it from `schema`; an older one keeps its rows at
   /// sequence 1, which is below every change this ticket writes.
   static func addSequenceColumnIfNeeded(_ handle: OpaquePointer) throws {
-    let statement = try prepare(handle, "PRAGMA table_info(items)")
+    try addColumnIfNeeded(
+      handle,
+      table: "items",
+      column: "sequence",
+      definition: "INTEGER NOT NULL DEFAULT 1"
+    )
+  }
+
+  /// Adds a column to a store written before it existed, so an upgrade never
+  /// needs a fresh full fetch.
+  static func addColumnIfNeeded(
+    _ handle: OpaquePointer,
+    table: String,
+    column: String,
+    definition: String
+  ) throws {
+    let statement = try prepare(handle, "PRAGMA table_info(\(table))")
     defer { sqlite3_finalize(statement) }
     var found = false
     while try step(statement, in: handle) {
-      if text(statement, 1) == "sequence" {
+      if text(statement, 1) == column {
         found = true
         break
       }
     }
     guard !found else { return }
-    try execute(handle, "ALTER TABLE items ADD COLUMN sequence INTEGER NOT NULL DEFAULT 1")
+    try execute(handle, "ALTER TABLE \(table) ADD COLUMN \(column) \(definition)")
   }
 
   static let schema = """
@@ -157,7 +173,8 @@ enum ItemStoreDatabase {
       creation_date INTEGER NOT NULL,
       modification_date INTEGER,
       fingerprint TEXT,
-      sequence INTEGER NOT NULL DEFAULT 1
+      sequence INTEGER NOT NULL DEFAULT 1,
+      in_trash INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS items_parent_name
       ON items (parent_identifier, name, identifier);
@@ -216,7 +233,7 @@ enum ItemStoreDatabase {
 enum ItemStoreColumns {
   static let names = """
     identifier, handle, parent_identifier, name, kind, size,
-    creation_date, modification_date, fingerprint, sequence
+    creation_date, modification_date, fingerprint, sequence, in_trash
     """
 
   static func item(from statement: OpaquePointer) throws -> StoredItem {
@@ -241,6 +258,7 @@ enum ItemStoreColumns {
       modificationDate: ItemStoreDatabase.isNull(statement, 7)
         ? nil : Date(timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(statement, 7))),
       fingerprint: ItemStoreDatabase.text(statement, 8),
+      inTrash: ItemStoreDatabase.int64(statement, 10) == 1,
       sequence: UInt64(ItemStoreDatabase.int64(statement, 9))
     )
   }

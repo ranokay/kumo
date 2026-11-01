@@ -190,6 +190,7 @@ struct DebugDriveExchange {
     )
   }
 
+  // swiftlint:disable:next function_body_length
   private func handle(
     _ answer: SocketAnswer,
     pid: Int32,
@@ -242,6 +243,16 @@ struct DebugDriveExchange {
         .error(domain: "socket", code: 0, description: reason)
       )
       return .unreachable(reason: reason)
+    case .modified(let answerID, let item):
+      logger.info(
+        "extension received a modified item",
+        .identifier(answerID.uuidString),
+        .identifier(item.identifier)
+      )
+      return .unreachable(reason: "the debug Drive does not change items")
+    case .deleted(let answerID):
+      logger.info("extension received a deleted item", .identifier(answerID.uuidString))
+      return .unreachable(reason: "the debug Drive does not delete items")
     }
   }
 

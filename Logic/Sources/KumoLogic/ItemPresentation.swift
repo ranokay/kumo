@@ -1,6 +1,12 @@
 import CryptoKit
 import Foundation
 
+/// The raw value of `NSFileProviderTrashContainerItemIdentifier`, which stays in
+/// this package so the logic tests can name the Trash without File Provider.
+public enum FinderContainer {
+  public static let trashIdentifier = "NSFileProviderTrashContainerItemIdentifier"
+}
+
 /// What Finder sees for one store row. The extension maps these plain values
 /// onto File Provider's types and adds nothing of its own.
 public struct FinderItemValue: Sendable, Equatable {
@@ -14,6 +20,9 @@ public struct FinderItemValue: Sendable, Equatable {
   public let contentModificationDate: Date?
   public let contentVersion: Data
   public let metadataVersion: Data
+  /// True for a direct child of the Rubbish Bin, which Finder shows in its
+  /// Trash.
+  public let inTrash: Bool
 
   public init(
     identifier: String,
@@ -24,7 +33,8 @@ public struct FinderItemValue: Sendable, Equatable {
     creationDate: Date,
     contentModificationDate: Date?,
     contentVersion: Data,
-    metadataVersion: Data
+    metadataVersion: Data,
+    inTrash: Bool = false
   ) {
     self.identifier = identifier
     self.parentIdentifier = parentIdentifier
@@ -35,6 +45,7 @@ public struct FinderItemValue: Sendable, Equatable {
     self.contentModificationDate = contentModificationDate
     self.contentVersion = contentVersion
     self.metadataVersion = metadataVersion
+    self.inTrash = inTrash
   }
 }
 
@@ -51,9 +62,10 @@ public enum ItemPresentation {
     // MEGA reports no modification date for a folder; Finder shows a date for
     // every item, so a folder uses its creation date.
     let modified = item.modificationDate ?? item.creationDate
+    let parent = item.inTrash ? FinderContainer.trashIdentifier : item.parent?.hex
     return FinderItemValue(
       identifier: item.identifier.hex,
-      parentIdentifier: item.parent?.hex,
+      parentIdentifier: parent,
       filename: item.name,
       kind: item.kind,
       documentSize: item.kind == .file ? item.size : nil,
@@ -62,10 +74,12 @@ public enum ItemPresentation {
       contentVersion: Data((contentVersion ?? item.handle).hex.utf8),
       metadataVersion: metadataVersion(
         name: item.name,
-        parent: item.parent?.hex,
+        parent: parent,
         creationDate: item.creationDate,
-        modificationDate: modified
-      )
+        modificationDate: modified,
+        inTrash: item.inTrash
+      ),
+      inTrash: item.inTrash
     )
   }
 
@@ -88,6 +102,27 @@ public enum ItemPresentation {
     )
   }
 
+  /// The Trash container itself. Its header requires it to allow adding
+  /// sub-items and writing (`docs/research/fp-excluded-items.md`).
+  public static func trash(displayName: String) -> FinderItemValue {
+    FinderItemValue(
+      identifier: FinderContainer.trashIdentifier,
+      parentIdentifier: nil,
+      filename: displayName,
+      kind: .folder,
+      documentSize: nil,
+      creationDate: .distantPast,
+      contentModificationDate: .distantPast,
+      contentVersion: Data("kumo-trash-v1".utf8),
+      metadataVersion: metadataVersion(
+        name: "kumo-trash-v1",
+        parent: nil,
+        creationDate: .distantPast,
+        modificationDate: .distantPast
+      )
+    )
+  }
+
   /// SHA-256 over a canonical, locale-free encoding of the fields Finder uses
   /// to decide an item's metadata changed (ADR-0004, ADR-0006 adds the Access
   /// level later).
@@ -95,7 +130,8 @@ public enum ItemPresentation {
     name: String,
     parent: String?,
     creationDate: Date,
-    modificationDate: Date?
+    modificationDate: Date?,
+    inTrash: Bool = false
   ) -> Data {
     var bytes = Data("kumo-item-metadata-v1\n".utf8)
     bytes.append(Data(name.utf8))
@@ -108,6 +144,11 @@ public enum ItemPresentation {
       bytes.append(Data("\(seconds(modificationDate))".utf8))
     } else {
       bytes.append(Data("-".utf8))
+    }
+    // Only trashed rows change the encoding, so every other row keeps the
+    // metadata version it had before the Trash was synced.
+    if inTrash {
+      bytes.append(1)
     }
     return Data(SHA256.hash(data: bytes))
   }
