@@ -1,0 +1,308 @@
+#if KUMO_DEBUG
+  import Foundation
+
+  extension DebugRequest: Codable {
+    private enum CodingKeys: String, CodingKey {
+      case kind
+      case id
+      case email
+      case password
+      case account
+      case timeout
+      case path
+      case identifier
+      case source
+      case itemKind
+    }
+
+    private enum Kind: String, Codable {
+      case signIn
+      case driveStates
+      case waitUntilStable
+      case readRow
+      case evictItem
+      case evictIdentifier
+      case holdWorkingSetSignal
+      case releaseWorkingSetSignal
+      case forceCatchUp
+      case forceReload
+      case placeItem
+    }
+
+    // The wire format's one case per message kind.
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let id = try container.decode(UUID.self, forKey: .id)
+      switch try container.decode(Kind.self, forKey: .kind) {
+      case .signIn:
+        self = .signIn(
+          id: id,
+          email: try container.decode(String.self, forKey: .email),
+          password: try container.decode(String.self, forKey: .password)
+        )
+      case .driveStates:
+        self = .driveStates(id: id)
+      case .waitUntilStable:
+        self = .waitUntilStable(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          timeout: try container.decode(TimeInterval.self, forKey: .timeout)
+        )
+      case .readRow:
+        self = .readRow(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          path: try container.decode(String.self, forKey: .path)
+        )
+      case .evictItem:
+        self = .evictItem(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          path: try container.decode(String.self, forKey: .path)
+        )
+      case .evictIdentifier:
+        self = .evictIdentifier(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          identifier: try container.decode(String.self, forKey: .identifier)
+        )
+      case .holdWorkingSetSignal:
+        self = .holdWorkingSetSignal(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
+      case .releaseWorkingSetSignal:
+        self = .releaseWorkingSetSignal(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
+      case .forceCatchUp:
+        self = .forceCatchUp(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
+      case .forceReload:
+        self = .forceReload(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
+      case .placeItem:
+        self = .placeItem(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          path: try container.decode(String.self, forKey: .path),
+          source: try container.decodeIfPresent(String.self, forKey: .source),
+          kind: try container.decode(String.self, forKey: .itemKind)
+        )
+      }
+    }
+
+    // The wire format's one case per message kind.
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      switch self {
+      case .signIn(let id, let email, let password):
+        try container.encode(Kind.signIn, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(email, forKey: .email)
+        try container.encode(password, forKey: .password)
+      case .driveStates(let id):
+        try container.encode(Kind.driveStates, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .waitUntilStable(let id, let account, let timeout):
+        try container.encode(Kind.waitUntilStable, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(timeout, forKey: .timeout)
+      case .readRow(let id, let account, let path):
+        try container.encode(Kind.readRow, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(path, forKey: .path)
+      case .evictItem(let id, let account, let path):
+        try container.encode(Kind.evictItem, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(path, forKey: .path)
+      case .evictIdentifier(let id, let account, let identifier):
+        try container.encode(Kind.evictIdentifier, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(identifier, forKey: .identifier)
+      case .holdWorkingSetSignal(let id, let account):
+        try container.encode(Kind.holdWorkingSetSignal, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .releaseWorkingSetSignal(let id, let account):
+        try container.encode(Kind.releaseWorkingSetSignal, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .forceCatchUp(let id, let account):
+        try container.encode(Kind.forceCatchUp, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .forceReload(let id, let account):
+        try container.encode(Kind.forceReload, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .placeItem(let id, let account, let path, let source, let kind):
+        try container.encode(Kind.placeItem, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(path, forKey: .path)
+        try container.encodeIfPresent(source, forKey: .source)
+        try container.encode(kind, forKey: .itemKind)
+      }
+    }
+  }
+
+  extension DebugAnswer: Codable {
+    private enum CodingKeys: String, CodingKey {
+      case kind
+      case id
+      case email
+      case path
+      case drives
+      case elapsed
+      case row
+      case reason
+    }
+
+    private enum Kind: String, Codable {
+      case signedIn
+      case driveStates
+      case stable
+      case row
+      case evicted
+      case signalHeld
+      case signalReleased
+      case caughtUp
+      case reloaded
+      case itemPlaced
+      case failure
+    }
+
+    // The wire format's one case per answer kind.
+    // swiftlint:disable:next cyclomatic_complexity
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let id = try container.decode(UUID.self, forKey: .id)
+      switch try container.decode(Kind.self, forKey: .kind) {
+      case .signedIn:
+        self = .signedIn(
+          id: id,
+          email: try container.decode(String.self, forKey: .email),
+          path: try container.decode(DebugSignInPath.self, forKey: .path)
+        )
+      case .driveStates:
+        self = .driveStates(
+          id: id,
+          drives: try container.decode([DebugDriveState].self, forKey: .drives)
+        )
+      case .stable:
+        self = .stable(id: id, elapsed: try container.decode(TimeInterval.self, forKey: .elapsed))
+      case .row:
+        self = .row(id: id, row: try container.decode(DebugRow.self, forKey: .row))
+      case .evicted:
+        self = .evicted(id: id)
+      case .signalHeld:
+        self = .signalHeld(id: id)
+      case .signalReleased:
+        self = .signalReleased(id: id)
+      case .caughtUp:
+        self = .caughtUp(id: id)
+      case .reloaded:
+        self = .reloaded(id: id)
+      case .itemPlaced:
+        self = .itemPlaced(id: id)
+      case .failure:
+        self = .failure(
+          id: id,
+          reason: try container.decode(String.self, forKey: .reason)
+        )
+      }
+    }
+
+    // The wire format's one case per answer kind.
+    // swiftlint:disable:next cyclomatic_complexity
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      switch self {
+      case .signedIn(let id, let email, let path):
+        try container.encode(Kind.signedIn, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(email, forKey: .email)
+        try container.encode(path, forKey: .path)
+      case .driveStates(let id, let drives):
+        try container.encode(Kind.driveStates, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(drives, forKey: .drives)
+      case .stable(let id, let elapsed):
+        try container.encode(Kind.stable, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(elapsed, forKey: .elapsed)
+      case .row(let id, let row):
+        try container.encode(Kind.row, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(row, forKey: .row)
+      case .evicted(let id):
+        try container.encode(Kind.evicted, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .signalHeld(let id):
+        try container.encode(Kind.signalHeld, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .signalReleased(let id):
+        try container.encode(Kind.signalReleased, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .caughtUp(let id):
+        try container.encode(Kind.caughtUp, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .reloaded(let id):
+        try container.encode(Kind.reloaded, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .itemPlaced(let id):
+        try container.encode(Kind.itemPlaced, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .failure(let id, let reason):
+        try container.encode(Kind.failure, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(reason, forKey: .reason)
+      }
+    }
+  }
+
+  extension DebugMessage: Codable {
+    private enum CodingKeys: String, CodingKey {
+      case request
+      case answer
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      if container.contains(.request) {
+        self = .request(try container.decode(DebugRequestEnvelope.self, forKey: .request))
+      } else if container.contains(.answer) {
+        self = .answer(try container.decode(DebugAnswer.self, forKey: .answer))
+      } else {
+        throw DecodingError.dataCorrupted(
+          DecodingError.Context(
+            codingPath: decoder.codingPath,
+            debugDescription: "DebugMessage needs a request or answer key"
+          )
+        )
+      }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      switch self {
+      case .request(let value):
+        try container.encode(value, forKey: .request)
+      case .answer(let value):
+        try container.encode(value, forKey: .answer)
+      }
+    }
+  }
+#endif

@@ -40,9 +40,12 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
     // AllowsEvicting is deprecated in favour of `contentPolicy`, but the header
     // still says an item without it "will never be evicted", so it stays for
     // Finder's Remove Download and eviction under disk pressure (ADR-0013).
+    // Adding sub-items is what makes a folder writable in Finder, so the
+    // system can hand Kumo a createItem (ADR-0012). A file must allow writing
+    // so a saved edit reaches modifyItem.
     value.kind == .folder
-      ? [.allowsReading, .allowsContentEnumerating, .allowsEvicting]
-      : [.allowsReading, .allowsEvicting]
+      ? [.allowsReading, .allowsContentEnumerating, .allowsEvicting, .allowsAddingSubItems]
+      : [.allowsReading, .allowsWriting, .allowsEvicting]
   }
 
   // `contentPolicy` is left at Apple's `.inherited` default: an explicit

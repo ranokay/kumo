@@ -52,6 +52,28 @@ public struct ItemStoreReader: Sendable {
     return found
   }
 
+  /// The creation Kumo recorded for a system template identifier, so a
+  /// replayed `createItem` finds the same identifier (ADR-0003).
+  public func pendingUpload(templateIdentifier: String) throws -> PendingUpload? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStorePendingUploads.find(template: templateIdentifier, in: handle)
+  }
+
+  public func pendingUpload(identifier: ItemIdentifier) throws -> PendingUpload? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStorePendingUploads.find(identifier: identifier, in: handle)
+  }
+
+  /// A store with a pending creation may have lost held changes to a crash, so
+  /// resume reconciles the whole tree (ADR-0012).
+  public func pendingUploadCount() throws -> Int {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStorePendingUploads.count(in: handle)
+  }
+
   public func itemCount() throws -> Int {
     let handle = try open()
     defer { sqlite3_close(handle) }

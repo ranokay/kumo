@@ -7,25 +7,48 @@ extension MegaSDKAdapter {
   public func uploadFile(
     at url: URL,
     named name: String,
-    in parent: MegaHandle
+    in parent: MegaHandle,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode {
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<MegaNode, Error>) in
-      client.uploadFile(atPath: url.path, name: name, parent: parent.rawValue) {
-        node, failure in
-        if let failure {
-          if failure.code == MegaAPIError.exists {
-            continuation.resume(throwing: MegaError.alreadyExists(name))
-          } else {
-            continuation.resume(throwing: Self.generalError(failure, node: parent))
+      client.uploadFile(
+        atPath: url.path,
+        name: name,
+        parent: parent.rawValue,
+        progress: { transferred, total in
+          progress(MegaTransferProgress(transferred: transferred, total: total))
+        },
+        completion: { node, failure in
+          if let failure {
+            if failure.code == MegaAPIError.exists {
+              continuation.resume(throwing: MegaError.alreadyExists(name))
+            } else {
+              continuation.resume(throwing: Self.generalError(failure, node: parent))
+            }
+            return
           }
+          guard let node else {
+            continuation.resume(throwing: MegaError.nodeNotFound(parent))
+            return
+          }
+          continuation.resume(returning: Self.node(node))
+        }
+      )
+    }
+  }
+
+  /// Every Version of a file, current first. MEGA's Version chain lives in the
+  /// node's children, and `getChildren` does not expose it.
+  public func versions(of handle: MegaHandle) async throws -> [MegaNode] {
+    try await withCheckedThrowingContinuation {
+      (continuation: CheckedContinuation<[MegaNode], Error>) in
+      client.versionsOfNode(withHandle: handle.rawValue) { versions, failure in
+        if let failure {
+          continuation.resume(throwing: Self.generalError(failure, node: handle))
           return
         }
-        guard let node else {
-          continuation.resume(throwing: MegaError.nodeNotFound(parent))
-          return
-        }
-        continuation.resume(returning: Self.node(node))
+        continuation.resume(returning: (versions ?? []).map(Self.node))
       }
     }
   }

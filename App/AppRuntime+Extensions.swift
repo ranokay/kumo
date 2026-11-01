@@ -22,6 +22,9 @@ extension AppRuntime {
       return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answerText))]
     case .fetchContents(_, let value, _), .cancelFetch(_, let value, _):
       domain = value
+    case .beginCreation(_, let value, _, _, _, _),
+      .upload(_, let value, _, _, _, _, _, _):
+      domain = value
     }
 
     guard let domain, let router = service.router(forDomain: domain, appDescription: answerText)

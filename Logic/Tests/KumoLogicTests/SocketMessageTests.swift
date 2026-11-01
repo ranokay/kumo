@@ -34,6 +34,87 @@ struct SocketMessageTests {
     #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
   }
 
+  @Test func beginCreationRoundTrips() throws {
+    let message = SocketMessage.request(
+      .beginCreation(
+        id: id,
+        domain: "domain",
+        template: "7C0F1D2A-0000-4000-8000-000000000001",
+        parent: "0123456789abcdef",
+        name: "notes.txt",
+        kind: "file"
+      )
+    )
+    let data = try JSONEncoder().encode(message)
+    #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
+  }
+
+  @Test func uploadRoundTrips() throws {
+    let request = SocketMessage.request(
+      .upload(
+        id: id,
+        domain: "domain",
+        item: "0123456789abcdef",
+        template: "7C0F1D2A-0000-4000-8000-000000000001",
+        parent: nil,
+        name: "notes.txt",
+        kind: "file",
+        path: "/Users/me/Library/Group Containers/group/Uploads/domain/0123456789abcdef"
+      )
+    )
+    let data = try JSONEncoder().encode(request)
+    #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == request)
+
+    let progress = SocketMessage.progress(
+      .upload(id: id, transferred: 38, total: 76))
+    let progressData = try JSONEncoder().encode(progress)
+    #expect(try JSONDecoder().decode(SocketMessage.self, from: progressData) == progress)
+  }
+
+  @Test func uploadAnswersRoundTrip() throws {
+    let item = SocketItem(
+      identifier: "0123456789abcdef",
+      parent: "fedcba9876543210",
+      name: "notes.txt",
+      kind: "file",
+      size: 76,
+      creationDate: 1_800_000_000,
+      modificationDate: 1_800_000_001,
+      handle: "00000000000000aa"
+    )
+    let answers: [SocketMessage] = [
+      .answer(.creationBegun(id: id, item: "0123456789abcdef")),
+      .answer(.uploaded(id: id, item: item)),
+      .answer(.uploadFailure(id: id, reason: "MEGA did not answer", code: .serverUnreachable)),
+    ]
+    for message in answers {
+      let data = try JSONEncoder().encode(message)
+      #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
+    }
+  }
+
+  @Test func uploadDecodesFromPinnedJSON() throws {
+    let json = Data(
+      #"{"request":{"kind":"upload","id":"11111111-2222-3333-4444-555555555555","domain":"d","item":"0123456789abcdef","name":"a.txt","itemKind":"file"}}"#
+        .utf8
+    )
+    #expect(
+      try JSONDecoder().decode(SocketMessage.self, from: json)
+        == .request(
+          .upload(
+            id: id,
+            domain: "d",
+            item: "0123456789abcdef",
+            template: nil,
+            parent: nil,
+            name: "a.txt",
+            kind: "file",
+            path: nil
+          )
+        )
+    )
+  }
+
   @Test func requestDecodesFromPinnedJSON() throws {
     let json = Data(
       #"{"request":{"kind":"appDescription","id":"11111111-2222-3333-4444-555555555555"}}"#.utf8

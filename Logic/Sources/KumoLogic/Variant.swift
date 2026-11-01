@@ -45,6 +45,13 @@ public struct Variant: Sendable, Equatable {
     containerURL.appendingPathComponent("Downloads", isDirectory: true)
   }
 
+  /// The extension's upload staging folder. A `createItem` or `modifyItem`
+  /// clones the system's source into `Uploads/<domain>/<item identifier>` and
+  /// the app uploads that clone (ADR-0012).
+  public var uploadStagingURL: URL {
+    containerURL.appendingPathComponent("Uploads", isDirectory: true)
+  }
+
   /// The app-group file that holds the last time an extension process started
   /// Kumo, so the once-a-minute limit survives extension restarts.
   public var appLaunchStampURL: URL {

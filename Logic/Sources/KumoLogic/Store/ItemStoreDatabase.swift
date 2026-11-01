@@ -184,6 +184,19 @@ enum ItemStoreDatabase {
     );
     CREATE INDEX IF NOT EXISTS version_halves_lookup
       ON version_halves (parent_identifier, name);
+    CREATE TABLE IF NOT EXISTS pending_uploads (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      template_identifier TEXT,
+      parent_identifier TEXT,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS pending_uploads_template
+      ON pending_uploads (template_identifier)
+      WHERE template_identifier IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS pending_uploads_lookup
+      ON pending_uploads (parent_identifier, name, kind);
     """
 
   /// Indexes that depend on the change-journal column, so they run after the

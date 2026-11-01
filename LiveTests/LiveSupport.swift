@@ -6,7 +6,7 @@ import Testing
 /// stable (`LiveSession`). The MEGA test run wraps the body so its folder is
 /// created and deleted for good on every exit.
 func withLiveApp<T>(
-  _ body: (LiveApp, _ email: String, _ run: MegaNode) async throws -> T
+  _ body: (LiveApp, _ email: String, _ run: MegaNode, any MegaProtocol) async throws -> T
 ) async throws -> T {
   let config = try LiveConfig.load()
 
@@ -16,7 +16,7 @@ func withLiveApp<T>(
       runID: config.runID
     ) { mega, run in
       _ = try await mega.createFolder(named: "marker", in: run.handle)
-      return try await body(app, email, run)
+      return try await body(app, email, run, mega)
     }
   }
 }

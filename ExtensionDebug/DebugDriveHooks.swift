@@ -213,6 +213,28 @@ struct DebugDriveExchange {
         .error(domain: "socket", code: 0, description: reason)
       )
       return .unreachable(reason: reason)
+    case .creationBegun(let answerID, let item):
+      logger.info(
+        "extension received a creation identifier",
+        .identifier(answerID.uuidString),
+        .identifier(item)
+      )
+      return .unreachable(reason: "the debug Drive does not upload")
+    case .uploaded(let answerID, let item):
+      logger.info(
+        "extension received an uploaded item",
+        .identifier(answerID.uuidString),
+        .identifier(item.identifier)
+      )
+      return .unreachable(reason: "the debug Drive does not upload")
+    case .uploadFailure(let answerID, let reason, let code):
+      logger.error(
+        "extension received an upload failure",
+        .identifier(answerID.uuidString),
+        .answer(code.rawValue),
+        .error(domain: "socket", code: 0, description: reason)
+      )
+      return .unreachable(reason: reason)
     }
   }
 

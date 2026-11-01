@@ -12,6 +12,15 @@ struct DebugProtocolTests {
       .driveStates(id: id),
       .waitUntilStable(id: id, account: "kumo@example.com", timeout: 60),
       .readRow(id: id, account: "kumo@example.com", path: "Photos/a.jpg"),
+      .evictItem(id: id, account: "kumo@example.com", path: "Photos/a.jpg"),
+      .evictIdentifier(id: id, account: "kumo@example.com", identifier: "0123456789abcdef"),
+      .placeItem(
+        id: id,
+        account: "kumo@example.com",
+        path: "Kumo tests/run/a.txt",
+        source: "/tmp/source.txt",
+        kind: "file"
+      ),
       .holdWorkingSetSignal(id: id, account: "kumo@example.com"),
       .releaseWorkingSetSignal(id: id, account: "kumo@example.com"),
       .forceCatchUp(id: id, account: "kumo@example.com"),
@@ -61,6 +70,7 @@ struct DebugProtocolTests {
       .signalReleased(id: id),
       .caughtUp(id: id),
       .reloaded(id: id),
+      .itemPlaced(id: id),
       .failure(id: id, reason: "no row"),
     ]
     for answer in answers {

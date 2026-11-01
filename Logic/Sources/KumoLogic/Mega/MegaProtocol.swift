@@ -311,9 +311,16 @@ public protocol MegaProtocol: Sendable {
   /// the Account's original value, even when it fails.
   func setFileVersioning(_ enabled: Bool) async throws
   func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode
-  /// Uploads a local file under `parent`. The tests and the test CLI use it as
-  /// a second writer; the app's own uploads arrive with a later ticket.
-  func uploadFile(at url: URL, named name: String, in parent: MegaHandle) async throws -> MegaNode
+  /// Uploads a local file under `parent`, reporting the bytes MEGA has taken.
+  /// A file of the same name in `parent` becomes the first Version of the new
+  /// node, or is replaced when versioning is off (ADR-0003). The returned node
+  /// is MEGA's new node; its handle is the new content version.
+  func uploadFile(
+    at url: URL,
+    named name: String,
+    in parent: MegaHandle,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws -> MegaNode
   /// Renames a node in place. MEGA keeps its handle (ADR-0003).
   func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode
   /// Moves a node inside the Account's own trees. MEGA keeps its handle
@@ -357,6 +364,14 @@ public protocol MegaProtocol: Sendable {
 }
 
 extension MegaProtocol {
+  /// An upload whose caller does not need its byte counts, such as the test
+  /// CLI's second-writer writes.
+  public func uploadFile(at url: URL, named name: String, in parent: MegaHandle) async throws
+    -> MegaNode
+  {
+    try await uploadFile(at: url, named: name, in: parent) { _ in }
+  }
+
   /// Change batches only, for callers that do not need the reload markers.
   public func observeNodeChanges(
     _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void

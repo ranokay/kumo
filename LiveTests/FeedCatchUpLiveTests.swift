@@ -8,7 +8,7 @@ extension FeedLiveTests {
     .scenario("FEED-2")
   )
   func catchUpBringsInChanges() async throws {
-    try await withLiveApp { app, email, run in
+    try await withLiveApp { app, email, run, _ in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"
@@ -57,7 +57,7 @@ extension FeedLiveTests {
     .scenario("FEED-3")
   )
   func forcedReloadKeepsTheAnchor() async throws {
-    try await withLiveApp { app, email, run in
+    try await withLiveApp { app, email, run, _ in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"

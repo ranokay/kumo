@@ -1,0 +1,135 @@
+import Foundation
+import SQLite3
+
+/// A creation Kumo started but MEGA has not answered yet (ADR-0003). The
+/// identifier is minted before MEGA assigns a handle; the template identifier
+/// is the one the system's `createItem` carries, so a creation replayed after a
+/// crash finds this row.
+public struct PendingUpload: Sendable, Equatable {
+  public let identifier: ItemIdentifier
+  public let templateIdentifier: String?
+  public let parent: ItemIdentifier?
+  public let name: String
+  public let kind: MegaNodeKind
+  public let createdAt: Date
+
+  public init(
+    identifier: ItemIdentifier,
+    templateIdentifier: String?,
+    parent: ItemIdentifier?,
+    name: String,
+    kind: MegaNodeKind,
+    createdAt: Date
+  ) {
+    self.identifier = identifier
+    self.templateIdentifier = templateIdentifier
+    self.parent = parent
+    self.name = name
+    self.kind = kind
+    self.createdAt = createdAt
+  }
+}
+
+/// The pending-upload table's only accessors. The app records and clears rows;
+/// the extension never writes the item store (ADR-0002).
+enum ItemStorePendingUploads {
+  static let columns = """
+    identifier, template_identifier, parent_identifier, name, kind, created_at
+    """
+
+  /// Records a creation, or returns the row already recorded for the same
+  /// template or identifier. A second extension process may begin the same
+  /// creation; both must receive the first identifier.
+  static func record(_ upload: PendingUpload, in handle: OpaquePointer) throws -> PendingUpload {
+    if let existing = try find(identifier: upload.identifier, in: handle) {
+      return existing
+    }
+    if let template = upload.templateIdentifier,
+      let existing = try find(template: template, in: handle)
+    {
+      return existing
+    }
+    let insert = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      INSERT INTO pending_uploads (
+        identifier, template_identifier, parent_identifier, name, kind, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(identifier) DO NOTHING
+      """
+    )
+    defer { sqlite3_finalize(insert) }
+    ItemStoreDatabase.bind(insert, 1, upload.identifier.hex)
+    ItemStoreDatabase.bindOptional(insert, 2, upload.templateIdentifier)
+    ItemStoreDatabase.bindOptional(insert, 3, upload.parent?.hex)
+    ItemStoreDatabase.bind(insert, 4, upload.name)
+    ItemStoreDatabase.bind(insert, 5, upload.kind == .folder ? "folder" : "file")
+    ItemStoreDatabase.bind(insert, 6, ItemStoreWriter.seconds(upload.createdAt))
+    _ = try ItemStoreDatabase.step(insert, in: handle)
+    if let stored = try find(identifier: upload.identifier, in: handle) {
+      return stored
+    }
+    // A lost race on the template index: return whoever recorded first.
+    if let template = upload.templateIdentifier,
+      let stored = try find(template: template, in: handle)
+    {
+      return stored
+    }
+    throw ItemStoreError.corruptedRow("pending upload \(upload.identifier.hex) was not recorded")
+  }
+
+  static func find(template: String, in handle: OpaquePointer) throws -> PendingUpload? {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT \(columns) FROM pending_uploads WHERE template_identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, template)
+    return try row(from: select, in: handle)
+  }
+
+  static func find(identifier: ItemIdentifier, in handle: OpaquePointer) throws -> PendingUpload? {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT \(columns) FROM pending_uploads WHERE identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, identifier.hex)
+    return try row(from: select, in: handle)
+  }
+
+  static func delete(identifier: ItemIdentifier, in handle: OpaquePointer) throws {
+    let delete = try ItemStoreDatabase.prepare(
+      handle, "DELETE FROM pending_uploads WHERE identifier = ?")
+    defer { sqlite3_finalize(delete) }
+    ItemStoreDatabase.bind(delete, 1, identifier.hex)
+    _ = try ItemStoreDatabase.step(delete, in: handle)
+  }
+
+  static func count(in handle: OpaquePointer) throws -> Int {
+    let select = try ItemStoreDatabase.prepare(handle, "SELECT COUNT(*) FROM pending_uploads")
+    defer { sqlite3_finalize(select) }
+    guard try ItemStoreDatabase.step(select, in: handle) else { return 0 }
+    return Int(ItemStoreDatabase.int64(select, 0))
+  }
+
+  private static func row(
+    from select: OpaquePointer,
+    in handle: OpaquePointer
+  ) throws -> PendingUpload? {
+    guard try ItemStoreDatabase.step(select, in: handle) else { return nil }
+    guard
+      let identifierText = ItemStoreDatabase.text(select, 0),
+      let identifier = ItemIdentifier(hex: identifierText),
+      let name = ItemStoreDatabase.text(select, 3),
+      let kindText = ItemStoreDatabase.text(select, 4)
+    else {
+      throw ItemStoreError.corruptedRow("a pending upload is corrupt")
+    }
+    return PendingUpload(
+      identifier: identifier,
+      templateIdentifier: ItemStoreDatabase.text(select, 1),
+      parent: ItemStoreDatabase.text(select, 2).flatMap(ItemIdentifier.init(hex:)),
+      name: name,
+      kind: kindText == "folder" ? .folder : .file,
+      createdAt: Date(
+        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 5)))
+    )
+  }
+}

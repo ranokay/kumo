@@ -13,7 +13,7 @@ struct DownloadLiveTests {
 
   @Test("OPEN-1: opening a Placeholder downloads it", .scenario("OPEN-1"))
   func openingAPlaceholderDownloadsIt() async throws {
-    try await withLiveApp { app, email, _ in
+    try await withLiveApp { app, email, _, _ in
       let folder = try app.driveFolder(for: email)
       let url = Self.itemURL(folder: folder, path: itemPath)
       try await waitForVisiblePath(url)
@@ -36,7 +36,7 @@ struct DownloadLiveTests {
     .scenario("OPEN-2")
   )
   func openingStartsKumo() async throws {
-    try await withLiveApp { app, email, _ in
+    try await withLiveApp { app, email, _, _ in
       let folder = try app.driveFolder(for: email)
       let url = Self.itemURL(folder: folder, path: itemPath)
       try await waitForVisiblePath(url)
@@ -66,7 +66,7 @@ struct DownloadLiveTests {
     .scenario("OPEN-3")
   )
   func removeDownloadAndReopen() async throws {
-    try await withLiveApp { app, email, _ in
+    try await withLiveApp { app, email, _, _ in
       let folder = try app.driveFolder(for: email)
       let url = Self.itemURL(folder: folder, path: itemPath)
       try await waitForVisiblePath(url)

@@ -85,8 +85,13 @@ final class StorageFailingMega: ForwardingMega, @unchecked Sendable {
     try await inner.createFolder(named: name, in: parent)
   }
 
-  func uploadFile(at url: URL, named name: String, in parent: MegaHandle) async throws -> MegaNode {
-    try await inner.uploadFile(at: url, named: name, in: parent)
+  func uploadFile(
+    at url: URL,
+    named name: String,
+    in parent: MegaHandle,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws -> MegaNode {
+    try await inner.uploadFile(at: url, named: name, in: parent, progress: progress)
   }
 
   func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode {

@@ -14,7 +14,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     var changeHandler: (@Sendable (MegaNodeEvent) -> Void)?
   }
 
-  private let server: FakeMegaServer
+  let server: FakeMegaServer
   private let fetchError: MegaError?
   private let streamID = UUID()
   private let changeListenerID = UUID()
@@ -127,25 +127,6 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       }
       return session.account
     }
-  }
-
-  public func createFolder(named name: String, in parent: MegaHandle) async throws -> MegaNode {
-    _ = try fetchedEmail()
-    return try server.createFolder(named: name, in: parent, token: try signedInToken())
-  }
-
-  public func uploadFile(
-    at url: URL,
-    named name: String,
-    in parent: MegaHandle
-  ) async throws -> MegaNode {
-    _ = try fetchedEmail()
-    return try server.uploadFile(
-      at: url,
-      named: name,
-      in: parent,
-      token: try signedInToken()
-    )
   }
 
   public func fileVersioning() async throws -> Bool {
@@ -277,7 +258,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     }
   }
 
-  private func signedInToken() throws -> String {
+  func signedInToken() throws -> String {
     try state.withLock { state in
       guard let session = state.session else {
         throw MegaError.notSignedIn
@@ -286,7 +267,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     }
   }
 
-  private func fetchedEmail() throws -> String {
+  func fetchedEmail() throws -> String {
     try state.withLock { state in
       guard let session = state.session else {
         throw MegaError.notSignedIn

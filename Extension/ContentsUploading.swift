@@ -1,0 +1,297 @@
+@preconcurrency import FileProvider
+import Foundation
+import KumoLogic
+
+/// Forwards `createItem` and `modifyItem` to the app.
+///
+/// Only the app writes the item store (ADR-0002). A creation first asks the app
+/// to record it and return the identifier; the extension then clones the
+/// system's content into the app-group upload staging folder under that
+/// identifier and asks the app to upload it. The call completes only once MEGA
+/// has the node and the app wrote its row (ADR-0012).
+extension KumoFileProviderExtension {
+  func forwardCreate(
+    basedOn itemTemplate: NSFileProviderItem,
+    contents url: URL?,
+    completionHandler:
+      @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
+  ) -> Progress {
+    let progress = Progress(totalUnitCount: -1)
+    guard isAccountDomain, let connection, let variant else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    let template = itemTemplate.itemIdentifier.rawValue
+    guard template != NSFileProviderItemIdentifier.rootContainer.rawValue,
+      !template.isEmpty
+    else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    let parent: ItemIdentifier?
+    if itemTemplate.parentItemIdentifier == .rootContainer {
+      parent = nil
+    } else if let parsed = ItemIdentifier(hex: itemTemplate.parentItemIdentifier.rawValue) {
+      parent = parsed
+    } else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    let kind: MegaNodeKind = itemTemplate.contentType == .folder ? .folder : .file
+    if kind == .file, url == nil {
+      completionHandler(nil, [], false, CocoaError(.featureUnsupported))
+      return progress
+    }
+    let request = CreateRequest(
+      template: template,
+      parent: parent,
+      name: itemTemplate.filename,
+      kind: kind,
+      contents: url,
+      connection: connection,
+      domainIdentifier: domain.identifier.rawValue,
+      stagingURL: variant.uploadStagingURL.appendingPathComponent(
+        domain.identifier.rawValue, isDirectory: true),
+      progress: ProgressBox(progress),
+      completion: UploadCompletionBox(completionHandler),
+      logger: logger
+    )
+    DispatchQueue.global(qos: .userInitiated).async {
+      performCreate(request)
+    }
+    return progress
+  }
+
+  /// A change without content. Until the rename and move ticket, only
+  /// metadata-only changes are acknowledged: Kumo returns its row unchanged
+  /// and the system stops retrying. A rename or move is still refused.
+  func forwardMetadataModify(
+    _ item: NSFileProviderItem,
+    changedFields: NSFileProviderItemFields,
+    completionHandler:
+      @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
+  ) -> Progress {
+    let unsupported: NSFileProviderItemFields = [.filename, .parentItemIdentifier, .contents]
+    guard changedFields.isDisjoint(with: unsupported) else {
+      completionHandler(nil, [], false, CocoaError(.featureUnsupported))
+      return Progress()
+    }
+    guard isAccountDomain, let account,
+      let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue),
+      let row = try? account.reader.item(identifier)
+    else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return Progress()
+    }
+    completionHandler(FileProviderItem(ItemPresentation.present(row)), [], true, nil)
+    return Progress()
+  }
+
+  func forwardModify(
+    _ item: NSFileProviderItem,
+    contents url: URL?,
+    completionHandler:
+      @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
+  ) -> Progress {
+    let progress = Progress(totalUnitCount: -1)
+    guard let url else {
+      completionHandler(nil, [], false, CocoaError(.featureUnsupported))
+      return progress
+    }
+    guard isAccountDomain, let account, let connection, let variant else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    guard let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue) else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    let row: StoredItem
+    do {
+      guard let found = try account.reader.item(identifier), found.kind == .file else {
+        completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+        return progress
+      }
+      row = found
+    } catch {
+      logger.error("modifyItem could not read a row", .error(error))
+      completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
+      return progress
+    }
+    let request = ModifyRequest(
+      identifier: identifier,
+      row: row,
+      contents: url,
+      connection: connection,
+      domainIdentifier: domain.identifier.rawValue,
+      stagingURL: variant.uploadStagingURL.appendingPathComponent(
+        domain.identifier.rawValue, isDirectory: true),
+      progress: ProgressBox(progress),
+      completion: UploadCompletionBox(completionHandler),
+      logger: logger
+    )
+    DispatchQueue.global(qos: .userInitiated).async {
+      performModify(request)
+    }
+    return progress
+  }
+}
+
+/// One `createItem` call's inputs, so the background work captures values
+/// rather than the extension.
+private struct CreateRequest: Sendable {
+  let template: String
+  let parent: ItemIdentifier?
+  let name: String
+  let kind: MegaNodeKind
+  let contents: URL?
+  let connection: AppConnection
+  let domainIdentifier: String
+  let stagingURL: URL
+  let progress: ProgressBox
+  let completion: UploadCompletionBox
+  let logger: KumoLogger
+}
+
+/// One `modifyItem` call's inputs.
+private struct ModifyRequest: Sendable {
+  let identifier: ItemIdentifier
+  let row: StoredItem
+  let contents: URL
+  let connection: AppConnection
+  let domainIdentifier: String
+  let stagingURL: URL
+  let progress: ProgressBox
+  let completion: UploadCompletionBox
+  let logger: KumoLogger
+}
+
+private func performCreate(_ request: CreateRequest) {
+  do {
+    let identifierHex = try request.connection.beginCreation(
+      id: UUID(),
+      domain: request.domainIdentifier,
+      template: request.template,
+      parent: request.parent?.hex,
+      name: request.name,
+      kind: request.kind
+    )
+    guard let identifier = ItemIdentifier(hex: identifierHex) else {
+      throw AppConnection.Failure.malformedAnswer
+    }
+    var staged: URL?
+    if request.kind == .file {
+      guard let contents = request.contents else { throw CocoaError(.fileNoSuchFile) }
+      let destination = request.stagingURL.appendingPathComponent(identifier.hex)
+      // A replay clones the current content over whatever a crash left in
+      // staging, so a stale clone never uploads in its place.
+      try FileCloner.replaceClone(from: contents, to: destination)
+      staged = destination
+      request.progress.progress.totalUnitCount = fileSize(of: destination)
+    }
+    let item = try request.connection.upload(
+      id: UUID(),
+      domain: request.domainIdentifier,
+      item: identifier.hex,
+      template: request.template,
+      parent: request.parent?.hex,
+      name: request.name,
+      kind: request.kind,
+      path: staged
+    ) { transferred, total in
+      request.progress.progress.completedUnitCount = transferred
+      if total > 0 {
+        request.progress.progress.totalUnitCount = total
+      }
+    }
+    request.completion.call(
+      FileProviderItem(ItemPresentation.present(item.stored)), [], false, nil)
+  } catch {
+    request.logger.error(
+      "createItem failed",
+      .identifier(request.template),
+      .error(error)
+    )
+    request.completion.call(nil, [], false, uploadError(error))
+  }
+}
+
+private func performModify(_ request: ModifyRequest) {
+  do {
+    let destination = request.stagingURL.appendingPathComponent(request.identifier.hex)
+    // Always the content this call handed over, never an older clone.
+    try FileCloner.replaceClone(from: request.contents, to: destination)
+    request.progress.progress.totalUnitCount = fileSize(of: destination)
+    let uploaded = try request.connection.upload(
+      id: UUID(),
+      domain: request.domainIdentifier,
+      item: request.identifier.hex,
+      template: nil,
+      parent: request.row.parent?.hex,
+      name: request.row.name,
+      kind: .file,
+      path: destination
+    ) { transferred, total in
+      request.progress.progress.completedUnitCount = transferred
+      if total > 0 {
+        request.progress.progress.totalUnitCount = total
+      }
+    }
+    request.completion.call(
+      FileProviderItem(ItemPresentation.present(uploaded.stored)), [], false, nil)
+  } catch {
+    request.logger.error(
+      "modifyItem failed",
+      .identifier(request.identifier.hex),
+      .error(error)
+    )
+    request.completion.call(nil, [], false, uploadError(error))
+  }
+}
+
+private func fileSize(of url: URL) -> Int64 {
+  let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+  return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+}
+
+/// The File Provider error an app failure maps to (ADR-0012).
+private func uploadError(_ error: any Error) -> any Error {
+  switch error {
+  case AppConnection.Failure.uploadFailed(let code):
+    switch code {
+    case .serverUnreachable:
+      return NSFileProviderError(.serverUnreachable)
+    case .notAuthenticated:
+      return NSFileProviderError(.notAuthenticated)
+    case .insufficientQuota:
+      return NSFileProviderError(.insufficientQuota)
+    case .cannotSynchronize:
+      return NSFileProviderError(.cannotSynchronize)
+    }
+  case AppConnection.Failure.cancelled:
+    return NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
+  default:
+    return NSFileProviderError(.serverUnreachable)
+  }
+}
+
+/// The File Provider completion handler may run on any queue, and its type is
+/// not Sendable, so the upload carries it in this box.
+nonisolated final class UploadCompletionBox: @unchecked Sendable {
+  private let store: (NSFileProviderItem?, NSFileProviderItemFields, Bool, (any Error)?) -> Void
+
+  init(
+    _ store: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, (any Error)?) -> Void
+  ) {
+    self.store = store
+  }
+
+  func call(
+    _ item: NSFileProviderItem?,
+    _ fields: NSFileProviderItemFields,
+    _ persisted: Bool,
+    _ error: (any Error)?
+  ) {
+    store(item, fields, persisted, error)
+  }
+}

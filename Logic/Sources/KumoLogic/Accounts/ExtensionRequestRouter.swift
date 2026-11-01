@@ -21,31 +21,153 @@ public struct ExtensionRequestRouter: Sendable {
     case .appDescription(let id):
       return .appDescription(id: id, text: appDescription)
     case .fetchContents(let id, _, let item):
-      guard let identifier = ItemIdentifier(hex: item) else {
-        return .failure(id: id, reason: "not an item identifier")
-      }
-      send(.started(id: id))
-      do {
-        let contents = try await engine.download(item: identifier, call: id) { progress in
-          send(
-            .download(
-              id: id,
-              transferred: progress.transferred,
-              total: progress.total
-            ))
-        }
-        return .contents(id: id, path: contents.path.path, handle: contents.handle.hex)
-      } catch DownloadFailure.cancelled {
-        return .cancelled(id: id)
-      } catch {
-        return .failure(id: id, reason: String(describing: error))
-      }
+      return await fetchContents(id: id, item: item, send: send)
     case .cancelFetch(let id, _, let item):
-      guard let identifier = ItemIdentifier(hex: item) else {
-        return .failure(id: id, reason: "not an item identifier")
+      return await cancelFetch(id: id, item: item)
+    case .beginCreation(let id, _, let template, let parent, let name, let kind):
+      return await beginCreation(
+        id: id, template: template, parent: parent, name: name, kind: kind, send: send)
+    case .upload(let id, _, let item, let template, let parent, let name, let kind, let path):
+      return await upload(
+        id: id,
+        item: item,
+        template: template,
+        parent: parent,
+        name: name,
+        kind: kind,
+        path: path,
+        send: send
+      )
+    }
+  }
+
+  private func fetchContents(
+    id: UUID,
+    item: String,
+    send: @escaping @Sendable (SocketProgress) -> Void
+  ) async -> SocketAnswer {
+    guard let identifier = ItemIdentifier(hex: item) else {
+      return .failure(id: id, reason: "not an item identifier")
+    }
+    send(.started(id: id))
+    do {
+      let contents = try await engine.download(item: identifier, call: id) { progress in
+        send(
+          .download(
+            id: id,
+            transferred: progress.transferred,
+            total: progress.total
+          ))
       }
-      await engine.cancelDownload(item: identifier, call: id)
+      return .contents(id: id, path: contents.path.path, handle: contents.handle.hex)
+    } catch DownloadFailure.cancelled {
       return .cancelled(id: id)
+    } catch {
+      return .failure(id: id, reason: String(describing: error))
+    }
+  }
+
+  private func cancelFetch(id: UUID, item: String) async -> SocketAnswer {
+    guard let identifier = ItemIdentifier(hex: item) else {
+      return .failure(id: id, reason: "not an item identifier")
+    }
+    await engine.cancelDownload(item: identifier, call: id)
+    return .cancelled(id: id)
+  }
+
+  // The socket request carries the call's fields one by one.
+  // swiftlint:disable:next function_parameter_count
+  private func beginCreation(
+    id: UUID,
+    template: String,
+    parent: String?,
+    name: String,
+    kind: String,
+    send: @escaping @Sendable (SocketProgress) -> Void
+  ) async -> SocketAnswer {
+    send(.started(id: id))
+    do {
+      let pending = try await engine.beginCreation(
+        template: template,
+        parent: try Self.parent(from: parent),
+        name: name,
+        kind: try Self.kind(from: kind)
+      )
+      return .creationBegun(id: id, item: pending.identifier.hex)
+    } catch {
+      return Self.uploadFailure(id: id, error: error)
+    }
+  }
+
+  // The socket request carries the call's fields one by one.
+  // swiftlint:disable:next function_parameter_count
+  private func upload(
+    id: UUID,
+    item: String,
+    template: String?,
+    parent: String?,
+    name: String,
+    kind: String,
+    path: String?,
+    send: @escaping @Sendable (SocketProgress) -> Void
+  ) async -> SocketAnswer {
+    send(.started(id: id))
+    do {
+      guard let identifier = ItemIdentifier(hex: item) else {
+        return .uploadFailure(
+          id: id, reason: "not an item identifier", code: .cannotSynchronize)
+      }
+      let row = try await engine.upload(
+        item: identifier,
+        template: template,
+        parent: try Self.parent(from: parent),
+        name: name,
+        kind: try Self.kind(from: kind),
+        stagedPath: path.map { URL(fileURLWithPath: $0) },
+        call: id
+      ) { progress in
+        send(
+          .upload(
+            id: id,
+            transferred: progress.transferred,
+            total: progress.total
+          ))
+      }
+      return .uploaded(id: id, item: SocketItem(row))
+    } catch {
+      return Self.uploadFailure(id: id, error: error)
+    }
+  }
+
+  /// nil is the Drive root. A malformed value throws, so it can never be
+  /// mistaken for the root.
+  private static func parent(from value: String?) throws -> ItemIdentifier? {
+    guard let value else { return nil }
+    guard let identifier = ItemIdentifier(hex: value) else {
+      throw UploadFailure.invalidStagingPath
+    }
+    return identifier
+  }
+
+  private static func kind(from value: String) throws -> MegaNodeKind {
+    switch value {
+    case "file": return .file
+    case "folder": return .folder
+    default: throw UploadFailure.invalidStagingPath
+    }
+  }
+
+  private static func uploadFailure(id: UUID, error: any Error) -> SocketAnswer {
+    switch error {
+    case UploadFailure.serverUnreachable:
+      return .uploadFailure(id: id, reason: String(describing: error), code: .serverUnreachable)
+    case UploadFailure.notSignedIn, MegaError.notSignedIn, MegaError.sessionExpired:
+      return .uploadFailure(id: id, reason: String(describing: error), code: .notAuthenticated)
+    case MegaError.mega(let code, _) where code == -17:
+      return .uploadFailure(id: id, reason: String(describing: error), code: .insufficientQuota)
+    default:
+      return .uploadFailure(
+        id: id, reason: String(describing: error), code: .cannotSynchronize)
     }
   }
 }

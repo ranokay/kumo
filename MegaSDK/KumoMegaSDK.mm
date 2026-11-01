@@ -1014,6 +1014,7 @@ NSString *KumoUserAgent() {
 - (void)uploadFileAtPath:(NSString *)path
                     name:(NSString *)name
                   parent:(uint64_t)parentHandle
+                progress:(void (^_Nullable)(long long, long long))progress
               completion:(void (^)(KumoMegaNode *_Nullable,
                                    KumoMegaFailure *_Nullable))completion {
   mega::MegaApi *api = _state->api.get();
@@ -1029,7 +1030,7 @@ NSString *KumoUserAgent() {
     return;
   }
   auto *listener = new KumoTransferListener(
-      nil, nil,
+      nil, progress,
       ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
         KumoMegaFailure *failure = KumoFailureFromError(error);
         if (failure) {
@@ -1046,6 +1047,32 @@ NSString *KumoUserAgent() {
       });
   api->startUpload(path.UTF8String, parent.get(), name.UTF8String, -1, NULL, false, false,
                    NULL, listener);
+}
+
+- (void)versionsOfNodeWithHandle:(uint64_t)handle
+                      completion:(void (^)(NSArray<KumoMegaNode *> *_Nullable,
+                                           KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoReadFailure(api);
+  if (notReady) {
+    completion(nil, notReady);
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
+                                @"The node is not in the tree"));
+    return;
+  }
+  std::unique_ptr<mega::MegaNodeList> versions(api->getVersions(node.get()));
+  NSMutableArray<KumoMegaNode *> *result = [NSMutableArray array];
+  for (int index = 0; versions && index < versions->size(); index++) {
+    KumoMegaNode *version = KumoNode(versions->get(index));
+    if (version) {
+      [result addObject:version];
+    }
+  }
+  completion(result, nil);
 }
 
 - (void)renameNodeWithHandle:(uint64_t)handle
