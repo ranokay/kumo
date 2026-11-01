@@ -16,6 +16,10 @@ struct KumoMegaClientState {
   /// caller starts and cancels while the SDK thread finishes.
   std::mutex downloadsMutex;
   std::map<std::string, std::shared_ptr<mega::MegaCancelToken>> downloads;
+  /// One cancel token per upload run in this client, keyed by the token the
+  /// caller chose. A newer save cancels the older run through this map.
+  std::mutex uploadsMutex;
+  std::map<uint64_t, std::shared_ptr<mega::MegaCancelToken>> uploads;
   /// The listener that reports downloads the SDK resumed after a restart.
   /// It must die after the MegaApi joins its worker thread, so `api` is
   /// declared last.
@@ -1014,6 +1018,7 @@ NSString *KumoUserAgent() {
 - (void)uploadFileAtPath:(NSString *)path
                     name:(NSString *)name
                   parent:(uint64_t)parentHandle
+             cancelToken:(uint64_t)cancelToken
                 progress:(void (^_Nullable)(long long, long long))progress
               completion:(void (^)(KumoMegaNode *_Nullable,
                                    KumoMegaFailure *_Nullable))completion {
@@ -1029,9 +1034,19 @@ NSString *KumoUserAgent() {
                                 @"The parent folder is not in the tree"));
     return;
   }
+  std::shared_ptr<mega::MegaCancelToken> token(
+      mega::MegaCancelToken::createInstance());
+  {
+    std::lock_guard<std::mutex> lock(_state->uploadsMutex);
+    _state->uploads[cancelToken] = token;
+  }
   auto *listener = new KumoTransferListener(
       nil, progress,
       ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
+        {
+          std::lock_guard<std::mutex> lock(_state->uploadsMutex);
+          _state->uploads.erase(cancelToken);
+        }
         KumoMegaFailure *failure = KumoFailureFromError(error);
         if (failure) {
           completion(nil, failure);
@@ -1046,7 +1061,21 @@ NSString *KumoUserAgent() {
         completion(KumoNode(node.get()), nil);
       });
   api->startUpload(path.UTF8String, parent.get(), name.UTF8String, -1, NULL, false, false,
-                   NULL, listener);
+                   token.get(), listener);
+}
+
+- (void)cancelUploadWithToken:(uint64_t)cancelToken {
+  std::shared_ptr<mega::MegaCancelToken> token;
+  {
+    std::lock_guard<std::mutex> lock(_state->uploadsMutex);
+    auto found = _state->uploads.find(cancelToken);
+    if (found != _state->uploads.end()) {
+      token = found->second;
+    }
+  }
+  if (token) {
+    token->cancel();
+  }
 }
 
 - (void)versionsOfNodeWithHandle:(uint64_t)handle

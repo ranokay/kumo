@@ -197,6 +197,11 @@ enum ItemStoreDatabase {
       WHERE template_identifier IS NOT NULL;
     CREATE INDEX IF NOT EXISTS pending_uploads_lookup
       ON pending_uploads (parent_identifier, name, kind);
+    CREATE TABLE IF NOT EXISTS created_items (
+      template_identifier TEXT PRIMARY KEY NOT NULL,
+      identifier TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
     """
 
   /// Indexes that depend on the change-journal column, so they run after the

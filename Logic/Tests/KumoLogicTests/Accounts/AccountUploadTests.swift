@@ -9,7 +9,7 @@ import Testing
 /// at ten seconds while its request carries on (UPLOAD-8, UPLOAD-9, UPLOAD-11,
 /// UPLOAD-12).
 @Suite("Account uploads")
-struct AccountUploadTests {
+struct AccountUploadTests {  // swiftlint:disable:this type_body_length
 
   @Test("UPLOAD-8: a new file uploads, its row holds MEGA's handle, and it reports progress")
   func aNewFileUploads() async throws {
@@ -240,5 +240,64 @@ struct AccountUploadTests {
     #expect(row.kind == .folder)
     #expect(harness.server.uploads.createFolderRequests(named: "Slow Folder") == 1)
     _ = record
+  }
+
+  @Test(
+    "UPLOAD-12: a folder replayed after its commit keeps its identifier and asks MEGA once"
+  )
+  func aFolderReplayAfterCommitKeepsItsIdentifier() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let template = UUID().uuidString
+    let pending = try await harness.engine.beginCreation(
+      template: template,
+      parent: documents.identifier,
+      name: "Once",
+      kind: .folder
+    )
+    harness.server.uploads.holdCreateFolder(named: "Once")
+    let first = Task {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: template,
+        parent: documents.identifier,
+        name: "Once",
+        kind: .folder,
+        stagedPath: nil
+      )
+    }
+    #expect(await harness.server.uploads.waitUntilCreateFolderHeld(named: "Once"))
+    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    var firstError: (any Error)?
+    do { _ = try await first.value } catch { firstError = error }
+    #expect(firstError as? UploadFailure == .serverUnreachable)
+
+    harness.server.uploads.releaseCreateFolders()
+    let committed = try #require(await waitForRow(reader, ["Documents", "Once"]))
+    #expect(committed.identifier == pending.identifier)
+
+    // The system retries the creation after the commit landed. The retry gets
+    // the same identifier and row, and MEGA sees one createFolder.
+    let replayed = try await harness.engine.beginCreation(
+      template: template,
+      parent: documents.identifier,
+      name: "Once",
+      kind: .folder
+    )
+    #expect(replayed.identifier == pending.identifier)
+    let row = try await harness.engine.upload(
+      item: replayed.identifier,
+      template: template,
+      parent: documents.identifier,
+      name: "Once",
+      kind: .folder,
+      stagedPath: nil
+    )
+    #expect(row == committed)
+    #expect(row.handle == committed.handle)
+    #expect(harness.server.uploads.createFolderRequests(named: "Once") == 1)
   }
 }

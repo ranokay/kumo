@@ -165,20 +165,6 @@ public struct MegaFetchProgress: Sendable, Equatable {
   }
 }
 
-/// One run of a download. A cancel or a completion carries its run's token, so
-/// a stale event never touches a newer download of the same file.
-public struct MegaDownloadToken: Hashable, Sendable, CustomStringConvertible {
-  public let rawValue: UUID
-
-  public init(rawValue: UUID = UUID()) {
-    self.rawValue = rawValue
-  }
-
-  public var description: String {
-    rawValue.uuidString
-  }
-}
-
 /// Bytes a file download has written and the size it is heading for.
 public struct MegaTransferProgress: Sendable, Equatable {
   public let transferred: Int64
@@ -319,8 +305,12 @@ public protocol MegaProtocol: Sendable {
     at url: URL,
     named name: String,
     in parent: MegaHandle,
+    as token: MegaUploadToken,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode
+  /// Stops the upload run `token` identifies. A transfer that already finished
+  /// is left alone.
+  func cancelUpload(as token: MegaUploadToken) async
   /// Renames a node in place. MEGA keeps its handle (ADR-0003).
   func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode
   /// Moves a node inside the Account's own trees. MEGA keeps its handle
@@ -370,6 +360,21 @@ extension MegaProtocol {
     -> MegaNode
   {
     try await uploadFile(at: url, named: name, in: parent) { _ in }
+  }
+
+  public func uploadFile(
+    at url: URL,
+    named name: String,
+    in parent: MegaHandle,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws -> MegaNode {
+    try await uploadFile(
+      at: url,
+      named: name,
+      in: parent,
+      as: MegaUploadToken(),
+      progress: progress
+    )
   }
 
   /// Change batches only, for callers that do not need the reload markers.

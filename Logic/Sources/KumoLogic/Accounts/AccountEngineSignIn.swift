@@ -89,6 +89,9 @@ extension AccountEngine {
       if hadPendingUploads {
         do {
           try await forceReload()
+          // A new Version's marker has served its purpose; the next modifyItem
+          // writes its own. A creation's marker still holds its template.
+          try? ItemStoreWriter(url: storeFileURL).clearEditMarkers()
           logger?.info("app reconciled changes a pending upload held")
         } catch {
           logger?.error(

@@ -194,6 +194,7 @@ struct AccountUploadFeedTests {
   @Test(
     "UPLOAD-11: a replayed create re-clones over the staged file and the newer content wins"
   )
+  // swiftlint:disable:next function_body_length
   func aReplayedCloneSupersedesTheStaleUpload() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -241,6 +242,9 @@ struct AccountUploadFeedTests {
     #expect(current.identifier == pending.identifier)
 
     harness.server.uploads.releaseUploads()
+    #expect(
+      harness.server.uploads.cancelledUploads >= 1,
+      "superseding did not cancel the older SDK upload")
     let staleResult = try await stale.value
     #expect(staleResult == current, "the stale upload won the call")
     #expect(try reader.item(pending.identifier)?.size == Int64(secondContents.count))

@@ -40,8 +40,9 @@ struct UploadExtensionTests {
       contents: source,
       options: [],
       request: NSFileProviderRequest()
-    ) { item, fields, persisted, error in
-      completion.finish(item: item, fields: fields, persisted: persisted, error: error)
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     }
     #expect(progress.totalUnitCount > 0 || progress.totalUnitCount == -1)
     #expect(completion.wait())
@@ -71,7 +72,7 @@ struct UploadExtensionTests {
     #expect(
       staged.deletingLastPathComponent().lastPathComponent == fixture.domain.identifier.rawValue)
     #expect(try Data(contentsOf: staged) == sourceContents)
-    #expect(completion.persisted == false)
+    #expect(completion.shouldFetchContent == false)
   }
 
   @Test("UPLOAD-11: a replayed create re-clones over the stale staged file")
@@ -107,8 +108,9 @@ struct UploadExtensionTests {
       contents: source,
       options: [],
       request: NSFileProviderRequest()
-    ) { item, fields, persisted, error in
-      completion.finish(item: item, fields: fields, persisted: persisted, error: error)
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     }
 
     #expect(completion.wait())
@@ -147,8 +149,9 @@ struct UploadExtensionTests {
       contents: source,
       options: [],
       request: NSFileProviderRequest()
-    ) { item, fields, persisted, error in
-      completion.finish(item: item, fields: fields, persisted: persisted, error: error)
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     }
 
     #expect(completion.wait())
@@ -194,8 +197,9 @@ struct UploadExtensionTests {
       contents: source,
       options: [],
       request: NSFileProviderRequest()
-    ) { item, fields, persisted, error in
-      completion.finish(item: item, fields: fields, persisted: persisted, error: error)
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     }
 
     #expect(completion.wait())
@@ -229,8 +233,9 @@ struct UploadExtensionTests {
       contents: source,
       options: [],
       request: NSFileProviderRequest()
-    ) { item, fields, persisted, error in
-      completion.finish(item: item, fields: fields, persisted: persisted, error: error)
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     }
 
     #expect(app.waitUntilHeld())
@@ -295,7 +300,7 @@ final class CreateCompletion: @unchecked Sendable {
   private struct Result {
     var item: (any NSFileProviderItem)?
     var fields: NSFileProviderItemFields = []
-    var persisted = false
+    var shouldFetchContent = false
     var error: (any Error)?
   }
 
@@ -308,10 +313,10 @@ final class CreateCompletion: @unchecked Sendable {
     return result.item
   }
 
-  var persisted: Bool {
+  var shouldFetchContent: Bool {
     lock.lock()
     defer { lock.unlock() }
-    return result.persisted
+    return result.shouldFetchContent
   }
 
   var error: (any Error)? {
@@ -323,11 +328,12 @@ final class CreateCompletion: @unchecked Sendable {
   func finish(
     item: (any NSFileProviderItem)?,
     fields: NSFileProviderItemFields,
-    persisted: Bool,
+    shouldFetchContent: Bool,
     error: (any Error)?
   ) {
     lock.lock()
-    result = Result(item: item, fields: fields, persisted: persisted, error: error)
+    result = Result(
+      item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     lock.unlock()
     semaphore.signal()
   }

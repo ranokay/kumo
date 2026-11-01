@@ -219,9 +219,14 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 - (void)uploadFileAtPath:(NSString *)path
                     name:(NSString *)name
                   parent:(uint64_t)parentHandle
+             cancelToken:(uint64_t)cancelToken
                 progress:(void (^_Nullable)(long long transferred, long long total))progress
               completion:(void (^)(KumoMegaNode *_Nullable node,
                                    KumoMegaFailure *_Nullable failure))completion;
+
+/// Stops the upload whose cancel token is `cancelToken`. The token stays alive
+/// until the transfer's finish, as the SDK requires.
+- (void)cancelUploadWithToken:(uint64_t)cancelToken;
 
 /// All Versions of a file, current first, as MEGA's `getVersions` reports them.
 - (void)versionsOfNodeWithHandle:(uint64_t)handle

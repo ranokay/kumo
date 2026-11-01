@@ -254,9 +254,15 @@ final class GatedMega: ForwardingMega, @unchecked Sendable {
     at url: URL,
     named name: String,
     in parent: MegaHandle,
+    as token: MegaUploadToken,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode {
-    try await inner.uploadFile(at: url, named: name, in: parent, progress: progress)
+    try await inner.uploadFile(
+      at: url, named: name, in: parent, as: token, progress: progress)
+  }
+
+  func cancelUpload(as token: MegaUploadToken) async {
+    await inner.cancelUpload(as: token)
   }
 
   func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode {

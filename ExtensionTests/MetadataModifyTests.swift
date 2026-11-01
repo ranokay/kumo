@@ -30,14 +30,15 @@ struct MetadataModifyTests {
       contents: nil,
       options: [],
       request: NSFileProviderRequest()
-    ) { item, fields, persisted, error in
-      completion.finish(item: item, fields: fields, persisted: persisted, error: error)
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     }
 
     #expect(completion.wait())
     #expect(completion.error == nil)
     #expect(completion.item?.itemIdentifier.rawValue == fixture.fileIdentifier.hex)
-    #expect(completion.persisted)
+    #expect(completion.shouldFetchContent == false)
   }
 
   @Test("UPLOAD-8: a rename without content is still refused")
@@ -61,8 +62,9 @@ struct MetadataModifyTests {
       contents: nil,
       options: [],
       request: NSFileProviderRequest()
-    ) { item, fields, persisted, error in
-      completion.finish(item: item, fields: fields, persisted: persisted, error: error)
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
     }
 
     #expect(completion.wait())

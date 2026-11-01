@@ -167,7 +167,7 @@ From ADR-0012, which leaves these to Kumo Dev because the header leaves them ope
 | UPLOAD-9 | A creation replayed with the same template identifier finds the same pending row and identifier | Logic |
 | UPLOAD-10 | The node feed reporting Kumo's own upload, before or after its call completes, writes nothing and requests no download; a new Version does the same with versioning on and off | Logic |
 | UPLOAD-11 | A saved edit uploads a new Version, keeps the identifier, and MEGA keeps the earlier Version when versioning is on | Logic, SDK, Live |
-| UPLOAD-12 | A new folder uploads; a content-less change MEGA hasn't answered within 10 seconds fails its call with `serverUnreachable` while the request carries on, and the retry completes | Logic, Live |
+| UPLOAD-12 | A new folder uploads; a content-less change MEGA hasn't answered within 10 seconds fails its call with `serverUnreachable` while the request carries on, and the retry completes | Logic |
 | UPLOAD-13 | While an upload's call is open, Finder reports it uploading with its progress and refuses Remove Download | Live |
 
 UPLOAD-5 measured 2026-11-01: with `NSExtensionFileProviderUploadPipelineDepth` absent from the extension's Info.plist, eight 8 MB files placed at once ran at most 4 uploads at a time (`build/live/2026-11-01T05-52-05Z-live/kumo-window.log`). The system's default is 4, and Kumo sets 4 explicitly; the download depth stays 8.

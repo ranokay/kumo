@@ -60,6 +60,14 @@ public struct ItemStoreReader: Sendable {
     return try ItemStorePendingUploads.find(template: templateIdentifier, in: handle)
   }
 
+  /// The identifier a creation committed, for a replay after its completion
+  /// was lost.
+  public func createdItem(templateIdentifier: String) throws -> ItemIdentifier? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStorePendingUploads.created(template: templateIdentifier, in: handle)
+  }
+
   public func pendingUpload(identifier: ItemIdentifier) throws -> PendingUpload? {
     let handle = try open()
     defer { sqlite3_close(handle) }

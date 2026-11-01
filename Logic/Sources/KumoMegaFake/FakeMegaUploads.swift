@@ -12,6 +12,7 @@ extension FakeMega {
     at url: URL,
     named name: String,
     in parent: MegaHandle,
+    as token: MegaUploadToken,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode {
     _ = try fetchedEmail()
@@ -27,8 +28,17 @@ extension FakeMega {
     )
     // MEGA can report the new node before the transfer finishes. The change is
     // already in the feed at this point.
-    await server.uploads.waitIfUploadHeld()
+    let cancelled = await server.uploads.waitIfUploadHeld(token: token)
+    if cancelled {
+      throw MegaError.cancelled
+    }
     progress(MegaTransferProgress(transferred: size, total: size))
     return node
+  }
+
+  // The protocol's cancel is async; the fake stops the run synchronously.
+  // swiftlint:disable:next async_without_await
+  public func cancelUpload(as token: MegaUploadToken) async {
+    server.uploads.cancel(token)
   }
 }

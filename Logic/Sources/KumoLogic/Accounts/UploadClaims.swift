@@ -32,9 +32,9 @@ final class UploadClaims: Sendable {
   init() {}
 
   /// Starts a generation for a claim and returns it. A newer save supersedes
-  /// the older attempt, and the older attempt's held changes go with it: they
-  /// describe a node the newer upload replaced, and replaying them would insert
-  /// a stale item. A crash never reaches this path; resume reconciles instead.
+  /// the older attempt, and everything the older claim held passes to the newer
+  /// one: a foreign change is never dropped. A change a newer feed event already
+  /// replaced is removed by `discard(handle:)`.
   func begin(_ claim: Claim) -> UUID {
     let generation = UUID()
     state.withLock { claims in
@@ -45,10 +45,25 @@ final class UploadClaims: Sendable {
         parent: claim.parent,
         name: claim.name,
         kind: claim.kind,
-        size: claim.size
+        size: claim.size,
+        held: claims[claim.item]?.held ?? []
       )
     }
     return generation
+  }
+
+  /// A newer feed event for `handle` replaces anything held for it, so a stale
+  /// own-upload change is never replayed after it became an old Version.
+  func discard(handle: MegaHandle) {
+    state.withLock { claims in
+      for (item, var claim) in claims {
+        let before = claim.held.count
+        claim.held.removeAll { $0.node.handle == handle }
+        if claim.held.count != before {
+          claims[item] = claim
+        }
+      }
+    }
   }
 
   /// Holds `change` for the upload it belongs to. Returns false when no upload

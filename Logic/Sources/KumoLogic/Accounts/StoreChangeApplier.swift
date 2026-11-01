@@ -103,6 +103,10 @@ final class StoreChangeApplier: @unchecked Sendable {
       state.afterReload.append(batch)
     } else {
       let kept = batch.changes.filter { !claims.route($0) }
+      for change in kept {
+        // A newer state for this node makes anything held for it stale.
+        claims.discard(handle: change.node.handle)
+      }
       if !kept.isEmpty {
         state.queue.append(MegaNodeChangeBatch(changes: kept))
         flush(&state)

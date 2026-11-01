@@ -34,6 +34,80 @@ extension AccountUploads {
     guard row.kind == .folder else { throw UploadFailure.notAFolder }
   }
 
+  /// A creation whose completion was lost is already committed. The retry gets
+  /// its row and starts no second upload (ADR-0003).
+  func committedCreation(
+    item: ItemIdentifier,
+    template: String?,
+    stagedPath: URL?
+  ) throws -> StoredItem? {
+    guard let template,
+      let committed = try ItemStoreReader(url: storeURL).item(item)
+    else {
+      return nil
+    }
+    if let stagedPath {
+      try? FileManager.default.removeItem(at: stagedPath)
+    }
+    try? ItemStoreWriter(url: storeURL).discardPendingUpload(identifier: item)
+    completed[item] = committed
+    logger?.info(
+      "app answered a replayed creation",
+      .identifier(item.hex),
+      .identifier(template)
+    )
+    return committed
+  }
+
+  // MEGA may already have the creation: a crash between its answer and the
+  // commit leaves the pending row and a reconciled row. Re-key the row MEGA
+  // made to the identifier `createItem` minted, without asking MEGA for a
+  // second folder or file.
+  // swiftlint:disable:next function_parameter_count
+  func adoptCreationMEGAAlreadyHad(
+    item: ItemIdentifier,
+    template: String?,
+    name: String,
+    parent: ItemIdentifier?,
+    kind: MegaNodeKind,
+    stagedPath: URL?
+  ) throws -> StoredItem? {
+    guard template != nil,
+      let sameName = try ItemStoreReader(url: storeURL).item(named: name, parent: parent),
+      sameName.kind == kind,
+      sameName.identifier != item
+    else {
+      return nil
+    }
+    let node = MegaNode(
+      handle: sameName.handle,
+      parent: nil,
+      name: sameName.name,
+      kind: sameName.kind,
+      size: sameName.size,
+      creationDate: sameName.creationDate,
+      modificationDate: sameName.modificationDate,
+      fingerprint: sameName.fingerprint
+    )
+    let row = try ItemStoreWriter(url: storeURL).commitUpload(
+      identifier: item,
+      templateIdentifier: template,
+      node: node,
+      parent: sameName.parent,
+      now: clock.now
+    )
+    if let stagedPath {
+      try? FileManager.default.removeItem(at: stagedPath)
+    }
+    completed[item] = row
+    logger?.info(
+      "app adopted a creation MEGA already had",
+      .identifier(item.hex),
+      .identifier(row.handle.hex)
+    )
+    return row
+  }
+
   func sourceStamp(for url: URL) throws -> SourceStamp {
     guard
       let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),

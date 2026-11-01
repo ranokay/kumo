@@ -59,6 +59,7 @@ actor AccountUploads {
     let stagedPath: URL?
     let stamp: SourceStamp
     let oldHandle: MegaHandle?
+    let existing: StoredItem?
     let mega: any MegaProtocol
   }
 
@@ -66,6 +67,8 @@ actor AccountUploads {
     let id: UUID
     let stamp: SourceStamp
     let task: Task<Result<StoredItem, any Error>, Never>
+    let token: MegaUploadToken?
+    let mega: any MegaProtocol
     var sinks: [UUID: @Sendable (MegaTransferProgress) -> Void]
   }
 
@@ -76,10 +79,10 @@ actor AccountUploads {
   let storeURL: URL
   let stagingURL: URL
   let clock: any KumoClock
-  private let pending: PendingWork
-  private let claims: UploadClaims
+  let pending: PendingWork
+  let claims: UploadClaims
   let logger: KumoLogger?
-  private let callbacks: AccountUploadCallbacks
+  let callbacks: AccountUploadCallbacks
   var running: [ItemIdentifier: Run] = [:]
   /// The row a superseded call can answer with when the newer run already
   /// committed and left no run behind.
@@ -115,7 +118,24 @@ actor AccountUploads {
     let reader = ItemStoreReader(url: storeURL)
     try validateParent(parent, reader: reader)
     guard !name.isEmpty else { throw UploadFailure.itemMissing }
-    return try ItemStoreWriter(url: storeURL).beginUpload(
+    let writer = try ItemStoreWriter(url: storeURL)
+    if let committed = try reader.createdItem(templateIdentifier: template),
+      let row = try reader.item(committed)
+    {
+      // The creation committed before its completion reached the system.
+      return PendingUpload(
+        identifier: committed,
+        templateIdentifier: template,
+        parent: row.parent,
+        name: row.name,
+        kind: row.kind,
+        createdAt: row.creationDate
+      )
+    }
+    if (try reader.createdItem(templateIdentifier: template)) != nil {
+      try writer.deleteCreatedItem(templateIdentifier: template)
+    }
+    return try writer.beginUpload(
       identifier: ItemIdentifier.random(),
       templateIdentifier: template,
       parent: parent,
@@ -139,6 +159,11 @@ actor AccountUploads {
     mega: any MegaProtocol,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> StoredItem {
+    if let committed = try committedCreation(
+      item: item, template: template, stagedPath: stagedPath)
+    {
+      return committed
+    }
     let request = try makeCall(
       item: item,
       template: template,
@@ -148,11 +173,31 @@ actor AccountUploads {
       stagedPath: stagedPath,
       mega: mega
     )
+    if let adopted = try adoptCreationMEGAAlreadyHad(
+      item: item,
+      template: template,
+      name: name,
+      parent: parent,
+      kind: kind,
+      stagedPath: stagedPath
+    ) {
+      return adopted
+    }
     if var run = running[request.item], run.stamp == request.stamp {
       run.sinks[call] = progress
       running[request.item] = run
       return try await wait(
         item: request.item, call: call, kind: request.kind, progress: progress)
+    }
+    if let older = running[request.item] {
+      // A newer save replaces the source file while the older transfer is
+      // still reading it. Stop that transfer in the SDK; its held changes pass
+      // to the new claim.
+      older.task.cancel()
+      if let token = older.token {
+        await older.mega.cancelUpload(as: token)
+      }
+      running[request.item] = nil
     }
     let run = start(request, callID: call, progress: progress)
     running[request.item] = run
@@ -161,7 +206,7 @@ actor AccountUploads {
   }
 
   // The socket request carries the call's fields one by one.
-  // swiftlint:disable:next function_parameter_count
+  // swiftlint:disable:next function_parameter_count function_body_length
   private func makeCall(
     item: ItemIdentifier,
     template: String?,
@@ -203,6 +248,16 @@ actor AccountUploads {
     } else {
       stamp = .folder
     }
+    // Every upload leaves a durable marker, so a crash during a new Version
+    // also makes resume reconcile the tree (ADR-0012).
+    _ = try ItemStoreWriter(url: storeURL).beginUpload(
+      identifier: item,
+      templateIdentifier: template,
+      parent: parent,
+      name: name,
+      kind: kind,
+      now: clock.now
+    )
     return Call(
       item: item,
       template: template,
@@ -213,104 +268,8 @@ actor AccountUploads {
       stagedPath: stagedPath,
       stamp: stamp,
       oldHandle: existing?.handle,
+      existing: existing,
       mega: mega
     )
-  }
-
-  private func start(
-    _ call: Call, callID: UUID, progress: @escaping @Sendable (MegaTransferProgress) -> Void
-  )
-    -> Run
-  {
-    let id = UUID()
-    completed[call.item] = nil
-    let claim = claims.begin(
-      UploadClaims.Claim(
-        item: call.item,
-        generation: UUID(),
-        oldHandle: call.oldHandle,
-        parent: call.parentHandle,
-        name: call.name,
-        kind: call.kind,
-        size: call.kind == .file ? call.stamp.size : nil
-      ))
-    let task = Task { [weak self] in
-      guard let self else { return Result<StoredItem, any Error>.failure(UploadFailure.superseded) }
-      return await self.perform(run: id, claim: claim, call: call)
-    }
-    return Run(id: id, stamp: call.stamp, task: task, sinks: [callID: progress])
-  }
-
-  private func uploadNode(run id: UUID, call: Call) async throws -> MegaNode {
-    if call.kind == .folder {
-      return try await call.mega.createFolder(named: call.name, in: call.parentHandle)
-    }
-    guard let stagedPath = call.stagedPath else {
-      throw UploadFailure.invalidStagingPath
-    }
-    let node = try await call.mega.uploadFile(
-      at: stagedPath, named: call.name, in: call.parentHandle
-    ) { [weak self] value in
-      Task { await self?.noteProgress(item: call.item, run: id, value: value) }
-    }
-    // The SDK's last tick and the finish can race; deliver one final tick
-    // before the run ends so Finder's bar completes.
-    noteProgress(
-      item: call.item,
-      run: id,
-      value: MegaTransferProgress(
-        transferred: node.size ?? 0,
-        total: node.size ?? 0
-      )
-    )
-    return node
-  }
-
-  private func perform(run id: UUID, claim: UUID, call: Call) async -> Result<StoredItem, any Error>
-  {
-    await pending.begin()
-    do {
-      let node = try await uploadNode(run: id, call: call)
-      guard running[call.item]?.id == id else {
-        await pending.end()
-        return .failure(UploadFailure.superseded)
-      }
-      running[call.item] = nil
-      let row = try ItemStoreWriter(url: storeURL).commitUpload(
-        identifier: call.item,
-        templateIdentifier: call.template,
-        node: node,
-        parent: call.parent,
-        now: clock.now
-      )
-      if let stagedPath = call.stagedPath {
-        try? FileManager.default.removeItem(at: stagedPath)
-      }
-      completed[call.item] = row
-      await callbacks.storeDidChange()
-      let held = claims.end(call.item, generation: claim)
-      await pending.end()
-      callbacks.releaseHeld(held)
-      logger?.info(
-        "app uploaded an item",
-        .identifier(call.item.hex),
-        .identifier(node.handle.hex),
-        .count(Int(node.size ?? 0))
-      )
-      return .success(row)
-    } catch {
-      if running[call.item]?.id == id {
-        running[call.item] = nil
-      }
-      let held = claims.end(call.item, generation: claim)
-      await pending.end()
-      callbacks.releaseHeld(held)
-      logger?.error(
-        "app upload failed",
-        .identifier(call.item.hex),
-        .error(error)
-      )
-      return .failure(error)
-    }
   }
 }

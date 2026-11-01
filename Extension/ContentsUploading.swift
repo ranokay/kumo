@@ -83,7 +83,7 @@ extension KumoFileProviderExtension {
       completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
       return Progress()
     }
-    completionHandler(FileProviderItem(ItemPresentation.present(row)), [], true, nil)
+    completionHandler(FileProviderItem(ItemPresentation.present(row)), [], false, nil)
     return Progress()
   }
 
@@ -289,9 +289,9 @@ nonisolated final class UploadCompletionBox: @unchecked Sendable {
   func call(
     _ item: NSFileProviderItem?,
     _ fields: NSFileProviderItemFields,
-    _ persisted: Bool,
+    _ shouldFetchContent: Bool,
     _ error: (any Error)?
   ) {
-    store(item, fields, persisted, error)
+    store(item, fields, shouldFetchContent, error)
   }
 }

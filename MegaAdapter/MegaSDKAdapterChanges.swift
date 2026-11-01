@@ -8,6 +8,7 @@ extension MegaSDKAdapter {
     at url: URL,
     named name: String,
     in parent: MegaHandle,
+    as token: MegaUploadToken,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode {
     try await withCheckedThrowingContinuation {
@@ -16,6 +17,7 @@ extension MegaSDKAdapter {
         atPath: url.path,
         name: name,
         parent: parent.rawValue,
+        cancelToken: token.rawValue,
         progress: { transferred, total in
           progress(MegaTransferProgress(transferred: transferred, total: total))
         },
@@ -36,6 +38,12 @@ extension MegaSDKAdapter {
         }
       )
     }
+  }
+
+  // The protocol's cancel is async; the SDK call is synchronous.
+  // swiftlint:disable:next async_without_await
+  public func cancelUpload(as token: MegaUploadToken) async {
+    client.cancelUpload(withToken: token.rawValue)
   }
 
   /// Every Version of a file, current first. MEGA's Version chain lives in the

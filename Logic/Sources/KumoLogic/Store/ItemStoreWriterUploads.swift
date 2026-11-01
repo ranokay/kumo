@@ -41,6 +41,14 @@ extension ItemStoreWriter {
   ) throws -> StoredItem {
     try inTransaction { handle in
       try ItemStorePendingUploads.delete(identifier: identifier, in: handle)
+      if let templateIdentifier {
+        try ItemStorePendingUploads.recordCreated(
+          template: templateIdentifier,
+          identifier: identifier,
+          now: now,
+          in: handle
+        )
+      }
       var sequence = try sequence(handle)
       let used = try ItemStoreDatabase.prepare(
         handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
@@ -74,6 +82,21 @@ extension ItemStoreWriter {
         throw ItemStoreError.corruptedRow("uploaded row \(identifier.hex) vanished")
       }
       return stored
+    }
+  }
+
+  /// Drops the markers a new Version's upload leaves. Resume calls it once the
+  /// reconcile has recovered everything they held.
+  public func clearEditMarkers() throws {
+    try inTransaction { handle in
+      try ItemStorePendingUploads.deleteEdits(in: handle)
+    }
+  }
+
+  /// Forgets a creation's committed identifier when its row no longer exists.
+  public func deleteCreatedItem(templateIdentifier: String) throws {
+    try inTransaction { handle in
+      try ItemStorePendingUploads.deleteCreated(template: templateIdentifier, in: handle)
     }
   }
 

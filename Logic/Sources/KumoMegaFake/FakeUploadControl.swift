@@ -1,4 +1,5 @@
 import Foundation
+import KumoLogic
 import Synchronization
 
 /// Holds upload work so the engine's own-upload ordering is deterministic: a
@@ -9,7 +10,9 @@ public final class FakeUploadControl: Sendable {
     /// Park the next file upload after the tree change is emitted.
     var holdNextUpload = false
     var uploadsHeld = 0
-    var uploadWaiters: [CheckedContinuation<Void, Never>] = []
+    var uploadWaiters: [MegaUploadToken: CheckedContinuation<Bool, Never>] = [:]
+    var cancelledUploads: Set<MegaUploadToken> = []
+    var cancelCount = 0
     /// Folder names whose creation parks until the test releases them.
     var heldFolders: Set<String> = []
     var folderWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -36,30 +39,51 @@ public final class FakeUploadControl: Sendable {
   }
 
   public func releaseUploads() {
-    let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+    let waiters = state.withLock {
+      state -> [MegaUploadToken: CheckedContinuation<Bool, Never>] in
       state.uploadsHeld = 0
       let waiters = state.uploadWaiters
       state.uploadWaiters.removeAll()
       return waiters
     }
-    for waiter in waiters {
-      waiter.resume()
+    for waiter in waiters.values {
+      waiter.resume(returning: false)
     }
   }
 
-  func waitIfUploadHeld() async {
+  func waitIfUploadHeld(token: MegaUploadToken) async -> Bool {
     await withCheckedContinuation { continuation in
-      let held = state.withLock { state -> Bool in
-        guard state.holdNextUpload else { return false }
-        state.holdNextUpload = false
-        state.uploadsHeld += 1
-        state.uploadWaiters.append(continuation)
-        return true
+      var immediate: Bool?
+      state.withLock { state in
+        if state.cancelledUploads.contains(token) {
+          immediate = true
+        } else if state.holdNextUpload {
+          state.holdNextUpload = false
+          state.uploadsHeld += 1
+          state.uploadWaiters[token] = continuation
+        } else {
+          immediate = false
+        }
       }
-      if !held {
-        continuation.resume()
+      if let immediate {
+        continuation.resume(returning: immediate)
       }
     }
+  }
+
+  /// Stops a parked upload, as the SDK's cancel token does. The node the fake
+  /// already put in its tree stays; MEGA's own cancel would stop it earlier.
+  public func cancel(_ token: MegaUploadToken) {
+    let waiter = state.withLock { state -> CheckedContinuation<Bool, Never>? in
+      state.cancelledUploads.insert(token)
+      state.cancelCount += 1
+      return state.uploadWaiters.removeValue(forKey: token)
+    }
+    waiter?.resume(returning: true)
+  }
+
+  public var cancelledUploads: Int {
+    state.withLock { $0.cancelCount }
   }
 
   /// Parks a creation of `name` in `parent` until the test releases folder

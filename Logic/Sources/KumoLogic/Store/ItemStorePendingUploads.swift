@@ -102,6 +102,58 @@ enum ItemStorePendingUploads {
     _ = try ItemStoreDatabase.step(delete, in: handle)
   }
 
+  /// The identifier a creation used once its upload committed, so a replayed
+  /// `createItem` finds the same item after the completion was lost (ADR-0003).
+  static func created(template: String, in handle: OpaquePointer) throws -> ItemIdentifier? {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT identifier FROM created_items WHERE template_identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, template)
+    guard try ItemStoreDatabase.step(select, in: handle),
+      let text = ItemStoreDatabase.text(select, 0)
+    else {
+      return nil
+    }
+    return ItemIdentifier(hex: text)
+  }
+
+  static func recordCreated(
+    template: String,
+    identifier: ItemIdentifier,
+    now: Date,
+    in handle: OpaquePointer
+  ) throws {
+    let insert = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      INSERT INTO created_items (template_identifier, identifier, created_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(template_identifier) DO UPDATE SET
+        identifier = excluded.identifier, created_at = excluded.created_at
+      """
+    )
+    defer { sqlite3_finalize(insert) }
+    ItemStoreDatabase.bind(insert, 1, template)
+    ItemStoreDatabase.bind(insert, 2, identifier.hex)
+    ItemStoreDatabase.bind(insert, 3, ItemStoreWriter.seconds(now))
+    _ = try ItemStoreDatabase.step(insert, in: handle)
+  }
+
+  static func deleteCreated(template: String, in handle: OpaquePointer) throws {
+    let delete = try ItemStoreDatabase.prepare(
+      handle, "DELETE FROM created_items WHERE template_identifier = ?")
+    defer { sqlite3_finalize(delete) }
+    ItemStoreDatabase.bind(delete, 1, template)
+    _ = try ItemStoreDatabase.step(delete, in: handle)
+  }
+
+  /// Edits only mark that a crash may have lost held changes; once resume
+  /// reconciled the tree, the next modifyItem writes its own marker.
+  static func deleteEdits(in handle: OpaquePointer) throws {
+    try ItemStoreDatabase.execute(
+      handle, "DELETE FROM pending_uploads WHERE template_identifier IS NULL")
+  }
+
   static func count(in handle: OpaquePointer) throws -> Int {
     let select = try ItemStoreDatabase.prepare(handle, "SELECT COUNT(*) FROM pending_uploads")
     defer { sqlite3_finalize(select) }
