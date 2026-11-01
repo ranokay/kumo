@@ -6,11 +6,9 @@ extension AccountEngine {
   public func changeItem(
     item: ItemIdentifier,
     name: String,
-    destination: ItemDestination,
-    call: UUID = UUID()
+    destination: ItemDestination
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    _ = call
     return try await edits.change(
       item: item, name: name, destination: destination, mega: mega)
   }
@@ -19,11 +17,9 @@ extension AccountEngine {
   /// delete inside it (ADR-0005).
   public func deleteItem(
     item: ItemIdentifier,
-    recursive: Bool,
-    call: UUID = UUID()
+    recursive: Bool
   ) async throws {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    _ = call
     try await edits.delete(item: item, recursive: recursive, mega: mega)
   }
 

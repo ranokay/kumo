@@ -95,69 +95,29 @@ actor AccountEdits {
         }
       }
     #endif
-    if row.name == name, destination == Self.currentDestination(row) {
+    if running[item] == nil, row.name == name, destination == Self.currentDestination(row) {
       return row
     }
-    if let run = running[item], run.name == name, run.destination == destination {
-      return try await wait(for: run)
+    // One ten-second limit covers the whole change: any older change for the
+    // item it must queue behind, and its own MEGA request. The work itself
+    // carries on when the call fails (ADR-0012).
+    let task = Task { [weak self] in
+      guard let self else { throw UploadFailure.superseded }
+      return try await self.serializedChange(
+        item: item, name: name, destination: destination, mega: mega)
     }
-    if let older = running[item] {
-      _ = await older.task.value
-    }
-    // The older change may have renamed the item or given a new Version a new
-    // handle, so the run starts from the row as it stands now.
-    guard let current = try ItemStoreReader(url: storeURL).item(item) else {
-      throw UploadFailure.itemMissing
-    }
-    let run = start(item: item, row: current, name: name, destination: destination, mega: mega)
-    running[item] = run
-    return try await wait(for: run)
-  }
-
-  /// Deletes the item. One outside the Rubbish Bin moves there and comes back
-  /// through the working set as a Trash item; one already in the bin is
-  /// deleted for good (ADR-0005).
-  func delete(
-    item: ItemIdentifier,
-    recursive: Bool,
-    mega: any MegaProtocol
-  ) async throws {
-    await uploads.awaitRunning(item)
-    let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(item) else {
-      // The change feed already removed it, so the deletion holds.
-      return
-    }
-    // A non-recursive delete of a folder with children is refused, outside the
-    // Trash as well as inside it (`NSFileProviderReplicatedExtension.h:783-786`).
-    if row.kind == .folder, !recursive,
-      try !reader.page(parent: item, after: nil, limit: 1).items.isEmpty
-    {
-      throw UploadFailure.directoryNotEmpty
-    }
-    guard try Self.isInTrash(row, reader: reader) else {
-      _ = try await change(
-        item: item,
-        name: row.name,
-        destination: .trash,
-        mega: mega,
-        allowArmedEdit: false
-      )
-      return
-    }
-    let run = startDelete(item: item, row: row, mega: mega)
     do {
       try await CompletionRace.wait(
         timeout: AccountUploads.contentlessTimeout,
         clock: clock
       ) {
-        try await run.value
+        _ = try await task.value
       }
     } catch CompletionRace.Failure.timedOut {
-      logger?.warning("app delete call timed out", .identifier(item.hex))
+      logger?.warning("app edit call timed out", .identifier(item.hex))
       throw UploadFailure.serverUnreachable
     }
-    try await run.value
+    return try await task.value
   }
 
   #if KUMO_DEBUG
@@ -296,5 +256,102 @@ actor AccountEdits {
         throw error
       }
     }
+  }
+}
+
+extension AccountEdits {
+  /// Applies the change once every older change for the item has finished, and
+  /// re-reads `running[item]` after each wait so one item never has two MEGA
+  /// changes in flight. A call whose name and destination match a running or
+  /// finished change joins it.
+  private func serializedChange(
+    item: ItemIdentifier,
+    name: String,
+    destination: ItemDestination,
+    mega: any MegaProtocol
+  ) async throws -> StoredItem {
+    while true {
+      if let run = running[item] {
+        if run.name == name, run.destination == destination {
+          return try await Self.stored(from: await run.task.value)
+        }
+        _ = await run.task.value
+        continue
+      }
+      let reader = ItemStoreReader(url: storeURL)
+      guard let current = try reader.item(item) else {
+        throw UploadFailure.itemMissing
+      }
+      if current.name == name, destination == Self.currentDestination(current) {
+        return current
+      }
+      let run = start(
+        item: item, row: current, name: name, destination: destination, mega: mega)
+      running[item] = run
+      return try await Self.stored(from: await run.task.value)
+    }
+  }
+
+  /// Deletes the item. One outside the Rubbish Bin moves there and comes back
+  /// through the working set as a Trash item; one already in the bin is
+  /// deleted for good (ADR-0005). The ten-second limit covers any older change
+  /// for the item it queues behind and the delete itself (ADR-0012).
+  func delete(
+    item: ItemIdentifier,
+    recursive: Bool,
+    mega: any MegaProtocol
+  ) async throws {
+    await uploads.awaitRunning(item)
+    let task = Task { [weak self] in
+      guard let self else { throw UploadFailure.superseded }
+      try await self.serializedDelete(item: item, recursive: recursive, mega: mega)
+    }
+    do {
+      try await CompletionRace.wait(
+        timeout: AccountUploads.contentlessTimeout,
+        clock: clock
+      ) {
+        try await task.value
+      }
+    } catch CompletionRace.Failure.timedOut {
+      logger?.warning("app delete call timed out", .identifier(item.hex))
+      throw UploadFailure.serverUnreachable
+    }
+    try await task.value
+  }
+
+  /// Deletes the item once no change for it is in flight, and re-reads
+  /// `running[item]` after each wait so the two never overlap.
+  private func serializedDelete(
+    item: ItemIdentifier,
+    recursive: Bool,
+    mega: any MegaProtocol
+  ) async throws {
+    while let run = running[item] {
+      _ = await run.task.value
+    }
+    let reader = ItemStoreReader(url: storeURL)
+    guard let row = try reader.item(item) else {
+      // The change feed already removed it, so the deletion holds.
+      return
+    }
+    // A non-recursive delete of a folder with children is refused, outside the
+    // Trash as well as inside it (`NSFileProviderReplicatedExtension.h:783-786`).
+    if row.kind == .folder, !recursive,
+      try !reader.page(parent: item, after: nil, limit: 1).items.isEmpty
+    {
+      throw UploadFailure.directoryNotEmpty
+    }
+    guard try Self.isInTrash(row, reader: reader) else {
+      _ = try await change(
+        item: item,
+        name: row.name,
+        destination: .trash,
+        mega: mega,
+        allowArmedEdit: false
+      )
+      return
+    }
+    try await startDelete(item: item, row: row, mega: mega).value
   }
 }

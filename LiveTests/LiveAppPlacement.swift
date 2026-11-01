@@ -12,7 +12,9 @@ extension LiveApp {
   }
 
   /// Writes a large source file into the app group without holding it in
-  /// memory.
+  /// memory. Every chunk carries the file's own tag, so MEGA cannot answer the
+  /// upload from its deduplicated copies and a scenario that watches an upload
+  /// run has a real transfer in front of it.
   func placeLargeSource(named name: String, megabytes: Int) throws -> URL {
     let directory = containerURL.appendingPathComponent("LiveSources", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -22,8 +24,11 @@ extension LiveApp {
     }
     let handle = try FileHandle(forWritingTo: url)
     defer { try? handle.close() }
-    let block = Data(repeating: 0x5A, count: 1 << 20)
-    for _ in 0..<megabytes {
+    let tag = Data("\(url.lastPathComponent)".utf8)
+    var block = Data(repeating: 0x5A, count: 1 << 20)
+    block.replaceSubrange(0..<min(tag.count, 64), with: tag.prefix(64))
+    for index in 0..<megabytes {
+      block[64] = UInt8(truncatingIfNeeded: index)
       try handle.write(contentsOf: block)
     }
     return url

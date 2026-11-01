@@ -84,6 +84,41 @@ struct ItemStoreMigrationTests {
     #expect(row.handle == added.handle)
   }
 
+  @Test("MOVE-2: an old store gains in_trash and the Rubbish Bin without losing rows")
+  func anOldStoreGainsTheTrash() throws {
+    let directory = try makeTemporaryDirectory("store-trash-migration")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    let root = MegaHandle(0xA100)
+    let bin = MegaHandle(0xA200)
+    let identifier = ItemIdentifier(rawValue: 0x1234)
+    try writeOldStore(url: url, root: root, identifier: identifier)
+
+    let writer = try ItemStoreWriter(url: url)
+    let reader = ItemStoreReader(url: url)
+    #expect(try reader.item(identifier)?.inTrash == false)
+    #expect(try reader.rubbishHandle() == nil)
+
+    // Resume reconciles the store when it has no Rubbish Bin handle.
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let trashed = MegaNode(
+      handle: MegaHandle(0xB100),
+      parent: bin,
+      name: "old.txt",
+      kind: .file,
+      size: 3,
+      creationDate: now,
+      modificationDate: now,
+      fingerprint: nil
+    )
+    try writer.reconcile(items: [trashed], root: root, trashRoot: bin, now: now)
+
+    #expect(try reader.rubbishHandle() == bin)
+    let rows = try reader.trashPage(after: nil, limit: 10).items
+    #expect(rows.map(\.identifier) == [identifier])
+    #expect(try reader.item(at: ["old.txt"]) == nil)
+  }
+
   private func writeOldStore(
     url: URL,
     root: MegaHandle,
