@@ -1,5 +1,3 @@
-import Foundation
-
 extension AccountEngine {
   /// Renames the item, moves it, or both, through this Account's MEGA client.
   /// The answer is the row MEGA's result was written to (ADR-0005, ADR-0012).

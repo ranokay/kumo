@@ -149,21 +149,6 @@ actor AccountEdits {
     return Run(id: id, name: name, destination: destination, task: task)
   }
 
-  private func wait(for run: Run) async throws -> StoredItem {
-    do {
-      try await CompletionRace.wait(
-        timeout: AccountUploads.contentlessTimeout,
-        clock: clock
-      ) {
-        _ = try Self.stored(from: await run.task.value)
-      }
-    } catch CompletionRace.Failure.timedOut {
-      logger?.warning("app edit call timed out")
-      throw UploadFailure.serverUnreachable
-    }
-    return try Self.stored(from: await run.task.value)
-  }
-
   private func perform(
     id: UUID,
     _ call: Call
