@@ -87,11 +87,125 @@ extension MegaContract {
       "the watcher saw no removal for \(added.handle)")
   }
 
-  static func writeChangeFile() throws -> URL {
+  /// FEED-2 at the protocol seam: a catch-up completes only when MEGA's
+  /// pending action packets are in the tree and in the watcher's feed.
+  public static func catchUpBringsInChanges(_ context: MegaContractContext) async {
+    var writer: (any MegaProtocol)?
+    var watcher: (any MegaProtocol)?
+    do {
+      let writing = try await context.makeMega()
+      writer = writing
+      _ = try await writing.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await writing.fetchNodes { _ in
+        // The scenario does not need fetch progress.
+      }
+      let root = try await writing.rootNode()
+      let tests = try await MegaTestRun.ensureTestsFolder(writing, root: root)
+
+      let watching = try await context.makeMega()
+      watcher = watching
+      _ = try await watching.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await watching.fetchNodes { _ in
+        // The scenario does not need fetch progress.
+      }
+      let recorder = MegaChangeRecorder()
+      watching.observeNodeEvents { recorder.record($0) }
+
+      try await MegaTestRun.withRun(
+        writing,
+        testsFolder: tests,
+        runID: MegaTestRun.runID(at: Date(), suffix: "catchup")
+      ) { run in
+        let local = try writeChangeFile(named: "caught-up.txt")
+        defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+        let added = try await writing.uploadFile(
+          at: local, named: "caught-up.txt", in: run.handle)
+
+        try await watching.catchup()
+
+        let read = try await watching.node(added.handle)
+        #expect(read.name == "caught-up.txt", "catch-up left the tree stale")
+        #expect(
+          await recorder.wait(
+            for: added.handle,
+            where: { !$0.isRemoved && $0.node.name == "caught-up.txt" }
+          ),
+          "catch-up completed before the change reached the feed")
+      }
+    } catch {
+      Issue.record("catch-up scenario failed: \(error)")
+    }
+    try? await watcher?.logout()
+    try? await writer?.logout()
+  }
+
+  /// FEED-3 at the protocol seam: a reload asks for the whole tree again and
+  /// ends with the `NULL` batch the engine reconciles.
+  public static func reloadRereadsTheTree(_ context: MegaContractContext) async {
+    var writer: (any MegaProtocol)?
+    var watcher: (any MegaProtocol)?
+    do {
+      let writing = try await context.makeMega()
+      writer = writing
+      _ = try await writing.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await writing.fetchNodes { _ in
+        // The scenario does not need fetch progress.
+      }
+      let root = try await writing.rootNode()
+      let tests = try await MegaTestRun.ensureTestsFolder(writing, root: root)
+
+      let watching = try await context.makeMega()
+      watcher = watching
+      _ = try await watching.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await watching.fetchNodes { _ in
+        // The scenario does not need fetch progress.
+      }
+      let recorder = MegaChangeRecorder()
+      watching.observeNodeEvents { recorder.record($0) }
+
+      try await MegaTestRun.withRun(
+        writing,
+        testsFolder: tests,
+        runID: MegaTestRun.runID(at: Date(), suffix: "reload")
+      ) { run in
+        let local = try writeChangeFile(named: "reloaded.txt")
+        defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+        let added = try await writing.uploadFile(
+          at: local, named: "reloaded.txt", in: run.handle)
+        recorder.reset()
+
+        try await watching.reload()
+
+        #expect(
+          await recorder.waitForBatchEnd(timeout: 90),
+          "the reload never reported its NULL batch")
+        let read = try await watching.node(added.handle)
+        #expect(read.name == "reloaded.txt", "the reloaded tree is missing the file")
+      }
+    } catch {
+      Issue.record("reload scenario failed: \(error)")
+    }
+    try? await watcher?.logout()
+    try? await writer?.logout()
+  }
+
+  static func writeChangeFile(named name: String = "change.txt") throws -> URL {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("kumo-feed-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let url = directory.appendingPathComponent("change.txt")
+    let url = directory.appendingPathComponent(name)
     try Data("a change made elsewhere".utf8).write(to: url)
     return url
   }
@@ -103,9 +217,22 @@ final class MegaChangeRecorder: @unchecked Sendable {
   private struct State {
     var changes: [MegaNodeChange] = []
     var batches: [[MegaNodeChange]] = []
+    var reloads = 0
+    var batchEnds = 0
   }
 
   private let state = Mutex(State())
+
+  func record(_ event: MegaNodeEvent) {
+    switch event {
+    case .changes(let batch):
+      record(batch)
+    case .reloading:
+      state.withLock { $0.reloads += 1 }
+    case .batchEnded:
+      state.withLock { $0.batchEnds += 1 }
+    }
+  }
 
   func record(_ batch: MegaNodeChangeBatch) {
     state.withLock { state in
@@ -118,6 +245,8 @@ final class MegaChangeRecorder: @unchecked Sendable {
     state.withLock { state in
       state.changes.removeAll()
       state.batches.removeAll()
+      state.reloads = 0
+      state.batchEnds = 0
     }
   }
 
@@ -150,6 +279,18 @@ final class MegaChangeRecorder: @unchecked Sendable {
         state.batches.contains(where: predicate)
       }
       if found {
+        return true
+      }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    return false
+  }
+
+  /// Waits for the `NULL` batch a reload reports.
+  func waitForBatchEnd(timeout: TimeInterval = 60) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if state.withLock({ $0.batchEnds > 0 }) {
         return true
       }
       try? await Task.sleep(for: .milliseconds(100))

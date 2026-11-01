@@ -69,6 +69,40 @@ public struct ItemStoreWriter: Sendable {
     }
   }
 
+  /// Reconciles the store with the whole tree a full reload reports. Each
+  /// difference is written as an ordinary change in one transaction, so
+  /// identifiers, the store's epoch and existing anchors survive (ADR-0004).
+  /// Returns the highest sequence written, or nil when the tree matches.
+  @discardableResult
+  public func reconcile(
+    items: [MegaNode],
+    root: MegaHandle,
+    now: Date
+  ) throws -> UInt64? {
+    guard items.allSatisfy({ $0.handle != root }) else {
+      throw ItemStoreError.rootIsNotAnItem(root)
+    }
+    let handle = try ItemStoreDatabase.open(url, readOnly: false)
+    defer { sqlite3_close(handle) }
+    try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
+    do {
+      guard try rootHandle(handle) == root else {
+        throw ItemStoreError.invalidTree(root)
+      }
+      let changes = try ItemStoreReload.changes(handle: handle, root: root, items: items)
+      let applied = try ItemStoreChangeApplication(
+        handle: handle,
+        root: root,
+        now: now
+      ).apply(changes)
+      try ItemStoreDatabase.execute(handle, "COMMIT")
+      return applied
+    } catch {
+      try? ItemStoreDatabase.execute(handle, "ROLLBACK")
+      throw error
+    }
+  }
+
   /// Removes tombstones older than 30 days. The sequence of the highest removed
   /// tombstone becomes the store's floor: an anchor below it has missed a
   /// deletion and expires (ADR-0004).

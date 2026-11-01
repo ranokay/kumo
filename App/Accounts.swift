@@ -11,6 +11,7 @@ final class AccountService {
   private let sessions: KeychainSessionStore
   let fileProvider: KumoFileProviderManager
   private let megaFactory: MegaSDKFactory
+  private let macEvents: any MacEvents
   private let logger: KumoLogger
   private var engines: [String: AccountEngine] = [:]
 
@@ -21,6 +22,7 @@ final class AccountService {
     sessions = KeychainSessionStore(service: variant.keychainService)
     fileProvider = KumoFileProviderManager(logger: logger)
     megaFactory = MegaSDKFactory(directory: variant.megaSDKDirectoryURL)
+    macEvents = SystemMacEvents(logger: logger)
   }
 
   func accounts() -> [AccountRecord] {
@@ -94,6 +96,7 @@ final class AccountService {
       registry: registry,
       sessions: sessions,
       fileProvider: fileProvider,
+      macEvents: macEvents,
       logger: logger
     )
   }

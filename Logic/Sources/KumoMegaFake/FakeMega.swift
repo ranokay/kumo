@@ -11,7 +11,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   private struct ClientState {
     var session: MegaSession?
     var fetchedNodes = false
-    var changeHandler: (@Sendable (MegaNodeChangeBatch) -> Void)?
+    var changeHandler: (@Sendable (MegaNodeEvent) -> Void)?
   }
 
   private let server: FakeMegaServer
@@ -94,6 +94,9 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
         state.fetchedNodes = true
       }
     }
+    // Every full fetch ends with the SDK's NULL node batch, including a
+    // routine resume's.
+    server.send(.batchEnded, listenerID: changeListenerID)
   }
 
   public func rootNode() async throws -> MegaNode {
@@ -101,7 +104,9 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   }
 
   public func children(of folder: MegaHandle) async throws -> [MegaNode] {
-    try server.children(of: folder, email: try fetchedEmail())
+    let email = try fetchedEmail()
+    await server.waitForNodeReads(email: email)
+    return try server.children(of: folder, email: email)
   }
 
   public func node(_ handle: MegaHandle) async throws -> MegaNode {
@@ -162,8 +167,8 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     try server.remove(handle, token: try signedInToken())
   }
 
-  public func observeNodeChanges(
-    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+  public func observeNodeEvents(
+    _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
   ) {
     state.withLock { $0.changeHandler = handler }
     rebindChangeListener()
@@ -240,13 +245,6 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     completions
   }
 
-  public func retryPendingConnections() async throws {
-    guard let email = state.withLock({ $0.session?.account.email }) else {
-      throw MegaError.notSignedIn
-    }
-    server.recordRetry(email: email)
-  }
-
   public func logout() async throws {
     let token = try state.withLock { state -> String in
       guard let session = state.session else {
@@ -311,4 +309,33 @@ extension FakeMega {
   }
 }
 
+extension FakeMega {
+  public func retryPendingConnections() async throws {
+    guard let email = state.withLock({ $0.session?.account.email }) else {
+      throw MegaError.notSignedIn
+    }
+    server.recordRetry(email: email)
+  }
+
+  public func catchup() async throws {
+    let email = try state.withLock { state -> String in
+      guard let session = state.session else {
+        throw MegaError.notSignedIn
+      }
+      return session.account.email
+    }
+    server.recordCatchUp(email: email)
+    await server.waitForCatchUp(email: email)
+    server.catchUp(listenerID: changeListenerID)
+  }
+
+  /// A forced reload reads the whole tree from the servers and ends with the
+  /// SDK's NULL batch. It sends no `EVENT_RELOADING`, which only API_ETOOMANY
+  /// produces (`src/megaclient.cpp:26177-26197`).
+  public func reload() async throws {
+    _ = try fetchedEmail()
+    server.reload(listenerID: changeListenerID)
+  }
+
+}
 // swiftlint:enable async_without_await

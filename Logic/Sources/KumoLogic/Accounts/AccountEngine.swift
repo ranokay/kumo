@@ -6,58 +6,6 @@ import Foundation
 /// later work for the Account reuses that client. The app builds one engine per
 /// Account and forwards events.
 public actor AccountEngine {
-  public enum Failure: Error, Equatable, CustomStringConvertible {
-    case sessionMissing(MegaHandle)
-    case accountAlreadyAdded(String)
-    case domainMismatch(expected: String, found: String)
-    case userMismatch(expected: MegaHandle, found: MegaHandle)
-    case rootMismatch(expected: MegaHandle, found: MegaHandle)
-
-    public var description: String {
-      switch self {
-      case .sessionMissing(let handle):
-        return "no Session for Account \(handle.hex)"
-      case .accountAlreadyAdded(let email):
-        return "\(email) is already an Account"
-      case .domainMismatch(let expected, let found):
-        return "this engine holds \(expected), not \(found)"
-      case .userMismatch(let expected, let found):
-        return "the Session belongs to \(found.hex), not \(expected.hex)"
-      case .rootMismatch(let expected, let found):
-        return "the store holds root \(expected.hex), but MEGA reports \(found.hex)"
-      }
-    }
-  }
-
-  /// What waiting for stability found when the system answered.
-  public struct StabilityReport: Sendable, Equatable {
-    /// How long the system wait and Kumo's pending work took together.
-    public let elapsed: TimeInterval
-
-    public init(elapsed: TimeInterval) {
-      self.elapsed = elapsed
-    }
-  }
-
-  public enum StabilityError: Error, Equatable, CustomStringConvertible {
-    case driveTurnedOff(displayName: String, finderPath: String?)
-    case systemWaitFailed(String)
-    case timedOut
-
-    public var description: String {
-      switch self {
-      case .driveTurnedOff(let displayName, let finderPath):
-        let folder = finderPath ?? "its Finder window"
-        return
-          "The Drive \"\(displayName)\" is turned off. Click Enable in its Finder window: \(folder)"
-      case .systemWaitFailed(let reason):
-        return "waitForStabilization failed: \(reason)"
-      case .timedOut:
-        return "Kumo's pending work did not finish before the timeout"
-      }
-    }
-  }
-
   public nonisolated let domainIdentifier: String
   private let megaFactory: any MegaFactory
   private let storeDirectory: URL
@@ -69,10 +17,15 @@ public actor AccountEngine {
   let pending = PendingWork()
   let clock: any KumoClock
   let logger: KumoLogger?
+  let macEvents: any MacEvents
   var mega: (any MegaProtocol)?
   var record: AccountRecord?
   var downloadObserver: Task<Void, Never>?
   var changeApplier: StoreChangeApplier?
+  var macObserver: Task<Void, Never>?
+  var catchUpTask: Task<CatchUpOutcome, Never>?
+  var reloadInProgress = false
+  var reloadWaiters: [CheckedContinuation<Void, Never>] = []
   var signalGeneration = 0
   var signalledGeneration = 0
   var signalStarting = false
@@ -97,6 +50,7 @@ public actor AccountEngine {
     sessions: any SessionStore,
     fileProvider: any FileProviderManaging,
     clock: any KumoClock = SystemKumoClock(),
+    macEvents: any MacEvents = NoMacEvents(),
     logger: KumoLogger? = nil
   ) {
     self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
@@ -107,6 +61,7 @@ public actor AccountEngine {
     self.sessions = sessions
     self.fileProvider = fileProvider
     self.clock = clock
+    self.macEvents = macEvents
     self.logger = logger
     let (panelAccountChanges, panelAccountContinuation) = AsyncStream.makeStream(
       of: PanelAccount.self,
@@ -199,6 +154,7 @@ public actor AccountEngine {
       )
       self.record = record
       startPanelAccount(panelAccount, mega: mega)
+      startObservingMacEvents()
       await pending.end()
       return record
     } catch {
@@ -284,6 +240,7 @@ public actor AccountEngine {
       try await ensureDomain(record)
       self.record = record
       startPanelAccount(panelAccount, mega: mega)
+      startObservingMacEvents()
       await downloads.sweepStaleFiles()
       await fileProvider.signalErrorResolved(
         driveIdentifier: record.domainIdentifier,

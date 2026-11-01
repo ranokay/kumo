@@ -20,10 +20,12 @@ struct StoreChangeApplierTests {
       storeURL: storeURL,
       clock: SystemKumoClock(),
       logger: nil,
-      holding: false
-    ) {
-      writes.withLock { $0 += 1 }
-    }
+      holding: false,
+      onWrite: {
+        writes.withLock { $0 += 1 }
+      },
+      onReload: {}
+    )
 
     let root = MegaHandle(0xA100)
     let folder = node(0xB100, parent: root, name: "Documents", kind: .folder)
@@ -31,7 +33,8 @@ struct StoreChangeApplierTests {
     let renamed = node(
       0xC100, parent: folder.handle, name: "renamed.csv", kind: .file, size: 3)
 
-    applier.receive(MegaNodeChangeBatch(changes: [MegaNodeChange(node: file, isRemoved: false)]))
+    applier.receive(
+      .changes(MegaNodeChangeBatch(changes: [MegaNodeChange(node: file, isRemoved: false)])))
     #expect(writes.withLock { $0 } == 0, "a failed open wrote a change")
 
     try FileManager.default.removeItem(at: storeURL)
@@ -39,7 +42,7 @@ struct StoreChangeApplierTests {
     try writer.writeFullDrive(root: root, items: [folder])
 
     applier.receive(
-      MegaNodeChangeBatch(changes: [MegaNodeChange(node: renamed, isRemoved: false)]))
+      .changes(MegaNodeChangeBatch(changes: [MegaNodeChange(node: renamed, isRemoved: false)])))
 
     let reader = ItemStoreReader(url: storeURL)
     #expect(try reader.item(at: ["Documents", "renamed.csv"])?.handle == file.handle)
@@ -57,15 +60,18 @@ struct StoreChangeApplierTests {
       storeURL: storeURL,
       clock: clock,
       logger: nil,
-      holding: false
-    ) {
-      writes.withLock { $0 += 1 }
-    }
+      holding: false,
+      onWrite: {
+        writes.withLock { $0 += 1 }
+      },
+      onReload: {}
+    )
 
     let root = MegaHandle(0xA100)
     let folder = node(0xB100, parent: root, name: "Documents", kind: .folder)
     let file = node(0xC100, parent: folder.handle, name: "budget.csv", kind: .file, size: 3)
-    applier.receive(MegaNodeChangeBatch(changes: [MegaNodeChange(node: file, isRemoved: false)]))
+    applier.receive(
+      .changes(MegaNodeChangeBatch(changes: [MegaNodeChange(node: file, isRemoved: false)])))
     #expect(writes.withLock { $0 } == 0)
 
     try FileManager.default.removeItem(at: storeURL)

@@ -300,3 +300,29 @@ final class LiveApp {
     }
   }
 }
+
+extension LiveApp {
+  /// Runs Kumo's wake/network catch-up for the Account, timeout included.
+  func forceCatchUp(account: String) throws {
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 60).send(
+      .forceCatchUp(id: UUID(), account: account)
+    )
+    guard case .caughtUp = answer else {
+      throw LiveFailure.unexpected("unexpected catch-up answer \(answer)")
+    }
+    print("live forced a catch-up")
+  }
+
+  /// Forces the SDK to read the whole tree from the servers and reconcile the
+  /// store. A real reload of a large Account can take a while.
+  func forceReload(account: String) throws {
+    let answer = try DebugSocketClient(path: socketURL, token: token, timeout: 180).send(
+      .forceReload(id: UUID(), account: account)
+    )
+    guard case .reloaded = answer else {
+      throw LiveFailure.unexpected("unexpected reload answer \(answer)")
+    }
+    print("live forced a reload")
+  }
+
+}

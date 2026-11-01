@@ -101,10 +101,18 @@ final class StorageFailingMega: MegaProtocol, @unchecked Sendable {
     try await inner.remove(handle)
   }
 
-  func observeNodeChanges(
-    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+  func observeNodeEvents(
+    _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
   ) {
-    inner.observeNodeChanges(handler)
+    inner.observeNodeEvents(handler)
+  }
+
+  func catchup() async throws {
+    try await inner.catchup()
+  }
+
+  func reload() async throws {
+    try await inner.reload()
   }
 
   func download(

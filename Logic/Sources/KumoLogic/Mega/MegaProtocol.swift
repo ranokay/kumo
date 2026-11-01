@@ -96,6 +96,16 @@ public struct MegaNodeChangeBatch: Sendable, Equatable {
   }
 }
 
+/// One event from MEGA's node feed. `reloading` is `EVENT_RELOADING`, which the
+/// SDK sends before it reloads the whole tree from the servers. `batchEnded` is
+/// the `NULL` node list the SDK sends at the end of every full fetch, including
+/// a routine resume and a reload.
+public enum MegaNodeEvent: Sendable, Equatable {
+  case changes(MegaNodeChangeBatch)
+  case reloading
+  case batchEnded
+}
+
 public struct MegaAccount: Sendable, Equatable {
   public let userHandle: MegaHandle
   public let email: String
@@ -311,10 +321,21 @@ public protocol MegaProtocol: Sendable {
   func move(_ handle: MegaHandle, to parent: MegaHandle) async throws -> MegaNode
   /// Deletes a node and its descendants for good. It never moves them to the Rubbish Bin.
   func remove(_ handle: MegaHandle) async throws
-  /// Receives each `onNodesUpdate` batch synchronously on the SDK thread. The
-  /// handler must commit everything it writes before it returns, so the app's
-  /// journal is durable before the SDK commits its sequence number (ADR-0004).
-  func observeNodeChanges(_ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void)
+  /// Receives each node-feed event synchronously on the SDK thread: change
+  /// batches, the start of a full reload, and the `NULL` batch that ends a full
+  /// fetch. The handler must commit everything it writes before it returns, so
+  /// the app's journal is durable before the SDK commits its sequence number
+  /// (ADR-0004).
+  func observeNodeEvents(_ handler: @escaping @Sendable (MegaNodeEvent) -> Void)
+  /// Asks MEGA to deliver pending action packets. The SDK's `catchup` has no
+  /// timeout and no failure path: offline it stays pending
+  /// (`docs/research/mega-sdk-resume-and-accounts.md`), so the caller applies
+  /// its own.
+  func catchup() async throws
+  /// Re-reads the whole Account tree from the servers. The client reports a
+  /// `batchEnded` event when the reload's fetch finishes; the engine
+  /// reconciles its store then.
+  func reload() async throws
   /// Downloads the file to `url`, reporting the bytes it writes. The bytes land
   /// in the file the caller names, so a restart can resume from it (ADR-0013).
   func download(
@@ -333,4 +354,17 @@ public protocol MegaProtocol: Sendable {
   /// before it answers (#15).
   func retryPendingConnections() async throws
   func logout() async throws
+}
+
+extension MegaProtocol {
+  /// Change batches only, for callers that do not need the reload markers.
+  public func observeNodeChanges(
+    _ handler: @escaping @Sendable (MegaNodeChangeBatch) -> Void
+  ) {
+    observeNodeEvents { event in
+      if case .changes(let batch) = event {
+        handler(batch)
+      }
+    }
+  }
 }

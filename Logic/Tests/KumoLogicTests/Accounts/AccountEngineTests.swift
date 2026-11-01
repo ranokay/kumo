@@ -250,9 +250,10 @@ func makeHarness(
   sessions: RecordingSessionStore? = nil,
   manager: RecordingFileProviderManager? = nil,
   domainIdentifier: String? = nil,
-  clock: ManualKumoClock? = nil
+  clock: ManualKumoClock? = nil,
+  fixture: MegaFixture = MegaFixtures.firstAccount,
+  macEvents: any MacEvents = NoMacEvents()
 ) throws -> Harness {
-  let fixture = MegaFixtures.firstAccount
   let root = try directory ?? makeTemporaryDirectory("engine")
   let server =
     server
@@ -275,7 +276,8 @@ func makeHarness(
     registry: registry,
     sessions: sessions,
     fileProvider: manager,
-    clock: clock
+    clock: clock,
+    macEvents: macEvents
   )
   return Harness(
     directory: root,
@@ -292,4 +294,22 @@ func makeHarness(
     downloadsBase: downloadsBase,
     storeDirectory: storeDirectory
   )
+}
+
+/// A Mac a logic test drives by hand. The engine subscribes after sign-in or
+/// resume, as it does to `SystemMacEvents`.
+final class FakeMac: MacEvents, @unchecked Sendable {
+  private let broadcaster = MacEventBroadcaster()
+
+  func events() -> AsyncStream<MacEvent> {
+    broadcaster.events()
+  }
+
+  func emit(_ event: MacEvent) {
+    broadcaster.send(event)
+  }
+
+  var subscriberCount: Int {
+    broadcaster.subscriberCount
+  }
 }

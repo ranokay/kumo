@@ -99,6 +99,10 @@
         return await handleWorkingSetSignal(id: id, account: account, hold: true)
       case .releaseWorkingSetSignal(let id, let account):
         return await handleWorkingSetSignal(id: id, account: account, hold: false)
+      case .forceCatchUp(let id, let account):
+        return await handleForceCatchUp(id: id, account: account)
+      case .forceReload(let id, let account):
+        return await handleForceReload(id: id, account: account)
       }
     }
 
@@ -215,6 +219,38 @@
         return .failure(id: id, reason: String(describing: error))
       }
     }
+
+    /// Runs the same per-Account catch-up path a wake or network event uses,
+    /// timeout included.
+    private func handleForceCatchUp(id: UUID, account: String) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.catchUp(email: account)
+        logger.info("debug catch-up completed")
+        return .caughtUp(id: id)
+      } catch {
+        logger.error(
+          "debug catch-up failed",
+          .error(error)
+        )
+        return .failure(id: id, reason: String(describing: error))
+      }
+    }
+
+    private func handleForceReload(id: UUID, account: String) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        try await service.reload(email: account)
+        logger.info("debug reload completed")
+        return .reloaded(id: id)
+      } catch {
+        logger.error(
+          "debug reload failed",
+          .error(error)
+        )
+        return .failure(id: id, reason: String(describing: error))
+      }
+    }
   }
 
   enum AccountLookupError: Error, CustomStringConvertible {
@@ -270,6 +306,23 @@
         throw AccountLookupError.missing(email)
       }
       return try await engine(for: record).readRow(at: path)
+    }
+
+    /// Runs the production wake/network catch-up for one Account.
+    func catchUp(email: String) async throws {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      try await engine(for: record).forceCatchUp()
+    }
+
+    /// Re-reads the tree and reconciles the store, as a server-forced reload
+    /// does.
+    func reload(email: String) async throws {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      try await engine(for: record).forceReload()
     }
 
     /// Holds or releases the Drive's working-set signal. A live test uses it as
