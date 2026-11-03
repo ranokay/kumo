@@ -20,6 +20,9 @@ final class AccountService {
   /// keyed by the Drive and the call. A thumbnail request waits this way while
   /// the app starts; `true` means the system cancelled the wait.
   private var driveWaiters: [String: [UUID: CheckedContinuation<Bool, Never>]] = [:]
+  /// Cancels for a Drive the app doesn't know yet. Its request can still
+  /// arrive, so the cancel is kept until `routerWaiting` consumes it.
+  private var cancelledDriveWaits: [String: Set<UUID>] = [:]
 
   init(variant: Variant, logger: KumoLogger) {
     self.variant = variant
@@ -174,9 +177,18 @@ final class AccountService {
     appDescription: String,
     call: UUID
   ) async -> ExtensionRequestRouter? {
+    if consumeCancelledDriveWait(call: call, domain: identifier) {
+      return nil
+    }
     while router(forDomain: identifier, appDescription: appDescription) == nil {
+      // The cancel check and the park are one actor step: a cancel either finds
+      // the waiter or leaves its id for this check.
       let cancelled = await withCheckedContinuation {
         (continuation: CheckedContinuation<Bool, Never>) in
+        if consumeCancelledDriveWait(call: call, domain: identifier) {
+          continuation.resume(returning: true)
+          return
+        }
         driveWaiters[identifier, default: [:]][call] = continuation
       }
       if cancelled { return nil }
@@ -187,8 +199,24 @@ final class AccountService {
   /// Ends a thumbnail request's wait for its Account, for a system cancel that
   /// arrives before the Account exists.
   func cancelThumbnailWait(call: UUID, domain: String) {
-    guard let waiter = driveWaiters[domain]?.removeValue(forKey: call) else { return }
-    waiter.resume(returning: true)
+    if let waiter = driveWaiters[domain]?.removeValue(forKey: call) {
+      if driveWaiters[domain]?.isEmpty == true {
+        driveWaiters[domain] = nil
+      }
+      waiter.resume(returning: true)
+      return
+    }
+    // The app doesn't know this Account yet, so the request may still arrive.
+    guard !accounts().contains(where: { $0.domainIdentifier == domain }) else { return }
+    cancelledDriveWaits[domain, default: []].insert(call)
+  }
+
+  private func consumeCancelledDriveWait(call: UUID, domain: String) -> Bool {
+    guard var waits = cancelledDriveWaits[domain], waits.remove(call) != nil else {
+      return false
+    }
+    cancelledDriveWaits[domain] = waits.isEmpty ? nil : waits
+    return true
   }
 
   private func driveDidBecomeKnown(_ identifier: String) {

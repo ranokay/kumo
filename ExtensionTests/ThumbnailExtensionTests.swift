@@ -48,18 +48,61 @@ struct ThumbnailExtensionTests {
 
     #expect(end.wait())
     #expect(end.error == nil)
-    #expect(
-      recorder.result(file)?.data == preview,
-      "the item with an image did not receive MEGA's bytes")
-    #expect(recorder.result(file)?.error == nil)
-    let failed = recorder.result(photo)
-    #expect(failed?.data == nil)
-    #expect((failed?.error as? NSFileProviderError)?.code == .serverUnreachable)
-    #expect((recorder.result(folder)?.error as? NSFileProviderError)?.code == .noSuchItem)
-    #expect((recorder.result(missing)?.error as? NSFileProviderError)?.code == .noSuchItem)
+    let delivered = try #require(recorder.result(file))
+    #expect(delivered.data == preview, "the item with an image did not receive MEGA's bytes")
+    #expect(delivered.error == nil)
+    let failed = try #require(recorder.result(photo))
+    #expect(failed.data == nil)
+    #expect((failed.error as? NSFileProviderError)?.code == .serverUnreachable)
+    let refusedFolder = try #require(recorder.result(folder))
+    #expect((refusedFolder.error as? NSFileProviderError)?.code == .noSuchItem)
+    let refusedMissing = try #require(recorder.result(missing))
+    #expect((refusedMissing.error as? NSFileProviderError)?.code == .noSuchItem)
     #expect(
       app.thumbnailRequests == [[file, photo]],
       "the call forwarded something other than its two files")
+  }
+
+  @Test("THUMB-1: a present no-image answer reaches File Provider without an error")
+  func noImageReachesFileProviderWithoutAnError() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let item = fixture.photoIdentifier.hex
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      holds: false,
+      thumbnailAnswers: [
+        item: SocketThumbnail(item: item, data: nil, failure: nil)
+      ]
+    )
+    defer { app.stop() }
+    let provider = fixture.extensionInstance(
+      connection: AppConnection(
+        variant: fixture.variant,
+        launcher: RefusingAppLauncher(),
+        launchWait: 0.2
+      )
+    )
+    let recorder = ThumbnailRecorder()
+    let end = ThumbnailCallExpectation()
+
+    let progress = provider.fetchThumbnails(
+      for: [NSFileProviderItemIdentifier(item)],
+      requestedSize: CGSize(width: 2048, height: 2048),
+      perThumbnailCompletionHandler: { identifier, data, error in
+        recorder.record(identifier.rawValue, data: data, error: error)
+      },
+      completionHandler: { end.finish($0) }
+    )
+
+    #expect(end.wait())
+    #expect(end.error == nil)
+    #expect(progress.isFinished)
+    let delivered = try #require(recorder.result(item))
+    #expect(delivered.data == nil)
+    #expect(delivered.error == nil, "MEGA's no-image answer became an error")
   }
 
   @Test("THUMB-1: an Account domain without its store answers retryable errors")
@@ -88,7 +131,7 @@ struct ThumbnailExtensionTests {
     let end = ThumbnailCallExpectation()
     let item = NSFileProviderItemIdentifier(ItemIdentifier(rawValue: 0xFFFF_0000_0000_0008).hex)
 
-    _ = provider.fetchThumbnails(
+    let progress = provider.fetchThumbnails(
       for: [item],
       requestedSize: CGSize(width: 2048, height: 2048),
       perThumbnailCompletionHandler: { identifier, data, error in
@@ -99,8 +142,10 @@ struct ThumbnailExtensionTests {
 
     #expect(end.wait())
     #expect(end.error == nil)
+    #expect(progress.isFinished, "the answered call left its Progress unfinished")
+    let delivered = try #require(recorder.result(item.rawValue))
     #expect(
-      (recorder.result(item.rawValue)?.error as? NSFileProviderError)?.code == .serverUnreachable,
+      (delivered.error as? NSFileProviderError)?.code == .serverUnreachable,
       "a Drive whose store is missing was answered as a final no-image")
   }
 

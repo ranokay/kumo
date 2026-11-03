@@ -28,6 +28,7 @@ extension KumoFileProviderExtension {
       for identifier in itemIdentifiers {
         perThumbnailCompletionHandler(identifier, nil, nil)
       }
+      progress.completedUnitCount = progress.totalUnitCount
       completionHandler(nil)
       return progress
     }
@@ -38,6 +39,7 @@ extension KumoFileProviderExtension {
       for identifier in itemIdentifiers {
         perThumbnailCompletionHandler(identifier, nil, NSFileProviderError(.serverUnreachable))
       }
+      progress.completedUnitCount = progress.totalUnitCount
       completionHandler(nil)
       return progress
     }
