@@ -66,7 +66,7 @@ public actor AccountThumbnails {
     call: UUID,
     mega: any MegaProtocol
   ) async throws -> [ThumbnailImage] {
-    if cancelledCalls.remove(call) != nil {
+    if consumeCancelled(call: call) {
       throw ThumbnailFailure.cancelled
     }
     let task = Task.detached(priority: .userInitiated) {
@@ -90,6 +90,13 @@ public actor AccountThumbnails {
       return
     }
     cancelledCalls.insert(call)
+  }
+
+  /// Takes the cancel that arrived before its call did. A request still parked
+  /// at the engine's gate checks this, so a cancel that won the race with the
+  /// fetch ends the call instead of leaving it held.
+  func consumeCancelled(call: UUID) -> Bool {
+    cancelledCalls.remove(call) != nil
   }
 
   private nonisolated static func fetchAll(

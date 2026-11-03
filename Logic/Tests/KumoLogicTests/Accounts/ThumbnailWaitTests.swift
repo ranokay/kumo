@@ -1,0 +1,124 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import KumoLogic
+
+/// THUMB-2 and the gate half of THUMB-3: a request that reaches the app while
+/// its Account is not ready waits, and a system cancel ends it at once even
+/// then.
+@Suite("Thumbnail waits")
+struct ThumbnailWaitTests {
+  @Test("THUMB-2: a request waits until the app answers")
+  func requestWaitsUntilTheAccountIsReady() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let record = try await signInFirstAccount(harness)
+    let video = try #require(
+      try await harness.engine.readRow(at: "Videos/large-test-pattern.mp4"))
+    let imageHandle = try #require(harness.fixture.imageFileHandle)
+
+    let waiting = makeUnreadyEngine(harness, domainIdentifier: record.domainIdentifier)
+    let router = ExtensionRequestRouter(engine: waiting, appDescription: "Kumo")
+    let answer = Mutex<SocketAnswer?>(nil)
+    let call = Task {
+      let value = await router.handle(
+        .fetchThumbnails(
+          id: UUID(),
+          domain: record.domainIdentifier,
+          items: [video.identifier.hex]
+        ),
+        send: { _ in }
+      )
+      answer.withLock { $0 = value }
+    }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(
+      answer.withLock { $0 } == nil,
+      "the request was answered before the Account was ready")
+
+    try await waiting.resume(record)
+    _ = await call.value
+    guard case .thumbnails(_, let images) = answer.withLock({ $0 }) else {
+      Issue.record("the waiting request did not answer with thumbnails")
+      return
+    }
+    #expect(images.first?.data == harness.fixture.images[imageHandle]?.preview)
+  }
+
+  @Test("THUMB-3: a cancel ends a request held at the engine gate at once")
+  func cancelEndsARequestWaitingAtTheGate() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let record = try await signInFirstAccount(harness)
+    let video = try #require(
+      try await harness.engine.readRow(at: "Videos/large-test-pattern.mp4"))
+    let waiting = makeUnreadyEngine(harness, domainIdentifier: record.domainIdentifier)
+    let router = ExtensionRequestRouter(engine: waiting, appDescription: "Kumo")
+    let domain = record.domainIdentifier
+    let callID = UUID()
+    let answer = Mutex<SocketAnswer?>(nil)
+    let call = Task {
+      let value = await router.handle(
+        .fetchThumbnails(id: callID, domain: domain, items: [video.identifier.hex]),
+        send: { _ in }
+      )
+      answer.withLock { $0 = value }
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(
+      await waiting.thumbnailWaiters.count == 1,
+      "the request did not park at the gate")
+
+    #expect(
+      await router.handle(
+        .cancelThumbnails(id: callID, domain: domain), send: { _ in })
+        == .cancelled(id: callID))
+    #expect(
+      await waitUntil { answer.withLock { $0 } != nil },
+      "the cancelled request stayed parked at the gate")
+    #expect(answer.withLock { $0 } == .cancelled(id: callID))
+    #expect(
+      await waiting.thumbnailWaiters.isEmpty,
+      "the gate still holds the cancelled call")
+    _ = await call.value
+  }
+
+  @Test("THUMB-3: a cancel that arrives before the request still ends it at the gate")
+  func cancelThatArrivesBeforeTheRequestEndsIt() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let record = try await signInFirstAccount(harness)
+    let video = try #require(
+      try await harness.engine.readRow(at: "Videos/large-test-pattern.mp4"))
+    let waiting = makeUnreadyEngine(harness, domainIdentifier: record.domainIdentifier)
+    let router = ExtensionRequestRouter(engine: waiting, appDescription: "Kumo")
+    let domain = record.domainIdentifier
+    let callID = UUID()
+
+    // The cancel reaches the app before the fetch, as two socket connections can
+    // arrive in either order.
+    #expect(
+      await router.handle(
+        .cancelThumbnails(id: callID, domain: domain), send: { _ in })
+        == .cancelled(id: callID))
+    #expect(
+      await router.handle(
+        .fetchThumbnails(id: callID, domain: domain, items: [video.identifier.hex]),
+        send: { _ in }
+      ) == .cancelled(id: callID))
+    #expect(await waiting.thumbnailWaiters.isEmpty)
+  }
+
+  private func waitUntil(
+    timeout: TimeInterval = 2,
+    _ condition: () -> Bool
+  ) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+  }
+}

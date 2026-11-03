@@ -20,7 +20,9 @@ public actor AccountEngine {
   /// The states that hold thumbnail requests. This ticket starts with the app's
   /// start; later Account-state tickets add theirs in `AccountEngineThumbnails`.
   var thumbnailBlocks: Set<ThumbnailBlock> = [.appStarting]
-  var thumbnailWaiters: [CheckedContinuation<Void, Never>] = []
+  /// Requests parked at the gate, keyed by call so a system cancel can end just
+  /// its own request.
+  var thumbnailWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
   let uploadClaims = UploadClaims()
   private let uploadCallbacks = AccountUploadCallbacks()
   let pending = PendingWork()
