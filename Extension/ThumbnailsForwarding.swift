@@ -23,10 +23,20 @@ extension KumoFileProviderExtension {
     completionHandler: @escaping (Error?) -> Void
   ) -> Progress {
     let progress = Progress(totalUnitCount: Int64(itemIdentifiers.count))
-    guard isAccountDomain, let account, let connection else {
-      // A Drive with no Account, such as the debug Drive, has no MEGA images.
+    guard isAccountDomain else {
+      // The debug Drive has no MEGA images.
       for identifier in itemIdentifiers {
         perThumbnailCompletionHandler(identifier, nil, nil)
+      }
+      completionHandler(nil)
+      return progress
+    }
+    guard let account, let connection else {
+      // Without the store or the app group Kumo can't tell whether a file has
+      // an image. A nil answer would be final for the content version, so the
+      // item keeps a retryable error (ADR-0017).
+      for identifier in itemIdentifiers {
+        perThumbnailCompletionHandler(identifier, nil, NSFileProviderError(.serverUnreachable))
       }
       completionHandler(nil)
       return progress
