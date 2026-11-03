@@ -24,6 +24,10 @@ public final class FakeMegaServer: Sendable {
     let userHandle: MegaHandle
     var nodes: [MegaHandle: MegaNode]
     var contents: [MegaHandle: Data]
+    var images: [MegaHandle: MegaFileImages]
+    /// A failure a test makes one node's image fetch end with, such as MEGA
+    /// refusing an image for a file. It is reported after the fetch starts.
+    var imageErrors: [MegaHandle: MegaError] = [:]
     var rubbishBin: Set<MegaHandle>
     var nextHandle: UInt64
     var details: MegaAccountDetails
@@ -69,6 +73,9 @@ public final class FakeMegaServer: Sendable {
   /// Downloads a test can hold, resume or cancel.
   public let downloads = FakeDownloadControl()
 
+  /// Image fetches a test can hold, resume or cancel.
+  public let images = FakeImageControl()
+
   /// Uploads and folder requests a test can hold.
   public let uploads = FakeUploadControl()
 
@@ -89,6 +96,7 @@ public final class FakeMegaServer: Sendable {
         userHandle: fixture.account.userHandle,
         nodes: nodes,
         contents: fixture.fileContents,
+        images: fixture.images,
         rubbishBin: [],
         nextHandle: highestHandle + 1,
         details: fixture.accountDetails,

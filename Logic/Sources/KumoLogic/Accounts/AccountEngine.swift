@@ -16,6 +16,11 @@ public actor AccountEngine {
   let fileProvider: any FileProviderManaging
   let downloads: AccountDownloads
   let uploads: AccountUploads
+  let thumbnails = AccountThumbnails()
+  /// The states that hold thumbnail requests. This ticket starts with the app's
+  /// start; later Account-state tickets add theirs in `AccountEngineThumbnails`.
+  var thumbnailBlocks: Set<ThumbnailBlock> = [.appStarting]
+  var thumbnailWaiters: [CheckedContinuation<Void, Never>] = []
   let uploadClaims = UploadClaims()
   private let uploadCallbacks = AccountUploadCallbacks()
   let pending = PendingWork()
@@ -273,6 +278,9 @@ extension AccountEngine {
     observeDownloads(mega)
     observeStorage(mega)
     panelAccountContinuation.yield(panelAccount)
+    // The client and the store are ready now, so a thumbnail request that
+    // arrived during app start can be answered.
+    releaseThumbnails(from: .appStarting)
   }
 
   /// Watches MEGA's pushed storage changes. Each one refreshes the Account's

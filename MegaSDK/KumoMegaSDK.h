@@ -54,6 +54,13 @@ typedef NS_ENUM(NSInteger, KumoMegaStorageState) {
   KumoMegaStorageStatePaywall = 4,
 };
 
+/// The two images MEGA keeps for a file. A node without the requested one fails
+/// its fetch with `API_ENOENT` (`include/megaapi.h:15401-15490`).
+typedef NS_ENUM(NSInteger, KumoMegaImageKind) {
+  KumoMegaImageKindThumbnail = 0,
+  KumoMegaImageKindPreview = 1,
+};
+
 /// A copied snapshot of one MEGA node. The SDK's node is released before this
 /// leaves the layer.
 @interface KumoMegaNode : NSObject
@@ -227,6 +234,20 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Stops the upload whose cancel token is `cancelToken`. The token stays alive
 /// until the transfer's finish, as the SDK requires.
 - (void)cancelUploadWithToken:(uint64_t)cancelToken;
+
+/// Writes MEGA's image for the node to `destination`, as MEGA stores it: JPEG,
+/// PNG or WebP, with the SDK's padding after it. A file MEGA holds no image of
+/// that kind for fails with `API_ENOENT` (-9).
+- (void)fetchImageOfKind:(KumoMegaImageKind)kind
+                    node:(uint64_t)handle
+             destination:(NSString *)destination
+              completion:(void (^)(KumoMegaFailure *_Nullable failure))completion
+    NS_SWIFT_NAME(fetchImage(ofKind:node:destination:completion:));
+
+/// Drops a pending image fetch for the node and kind. It does nothing when none
+/// runs.
+- (void)cancelImageOfKind:(KumoMegaImageKind)kind node:(uint64_t)handle
+    NS_SWIFT_NAME(cancelImage(ofKind:node:));
 
 /// All Versions of a file, current first, as MEGA's `getVersions` reports them.
 - (void)versionsOfNodeWithHandle:(uint64_t)handle

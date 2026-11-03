@@ -846,6 +846,45 @@ NSString *KumoUserAgent() {
   completion(KumoNode(node.get()), nil);
 }
 
+- (void)fetchImageOfKind:(KumoMegaImageKind)kind
+                    node:(uint64_t)handle
+             destination:(NSString *)destination
+              completion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoReadFailure(api);
+  if (notReady) {
+    completion(notReady);
+    return;
+  }
+  // getPreview has no handle overload, and the cancel calls take the node too.
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node) {
+    completion(KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
+    return;
+  }
+  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
+    completion(KumoFailureFromError(error));
+  }, nil, _state->accountLabel);
+  if (kind == KumoMegaImageKindPreview) {
+    api->getPreview(node.get(), destination.UTF8String, listener);
+  } else {
+    api->getThumbnail(node.get(), destination.UTF8String, listener);
+  }
+}
+
+- (void)cancelImageOfKind:(KumoMegaImageKind)kind node:(uint64_t)handle {
+  mega::MegaApi *api = _state->api.get();
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node) {
+    return;
+  }
+  if (kind == KumoMegaImageKindPreview) {
+    api->cancelGetPreview(node.get());
+  } else {
+    api->cancelGetThumbnail(node.get());
+  }
+}
+
 - (void)accountWithCompletion:(void (^)(KumoMegaAccount *_Nullable,
                                         KumoMegaFailure *_Nullable))completion {
   mega::MegaApi *api = _state->api.get();

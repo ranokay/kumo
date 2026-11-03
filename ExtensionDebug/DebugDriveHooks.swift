@@ -203,6 +203,13 @@ struct DebugDriveExchange {
     case .contents(let answerID, _, _):
       logger.info("extension received contents", .identifier(answerID.uuidString))
       return .unreachable(reason: "the debug Drive does not download")
+    case .thumbnails(let answerID, let images):
+      logger.info(
+        "extension received thumbnails",
+        .identifier(answerID.uuidString),
+        .count(images.count)
+      )
+      return .unreachable(reason: "the debug Drive has no images")
     case .cancelled(let answerID):
       logger.info("extension received a cancelled answer", .identifier(answerID.uuidString))
       return .unreachable(reason: "cancelled")

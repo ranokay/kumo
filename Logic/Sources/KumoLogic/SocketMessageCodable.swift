@@ -7,6 +7,7 @@ extension SocketRequest: Codable {
     case id
     case domain
     case item
+    case items
     case template
     case parent
     case name
@@ -18,6 +19,8 @@ extension SocketRequest: Codable {
     case appDescription
     case fetchContents
     case cancelFetch
+    case fetchThumbnails
+    case cancelThumbnails
     case beginCreation
     case upload
   }
@@ -39,6 +42,17 @@ extension SocketRequest: Codable {
         id: id,
         domain: try container.decode(String.self, forKey: .domain),
         item: try container.decode(String.self, forKey: .item)
+      )
+    case .fetchThumbnails:
+      self = .fetchThumbnails(
+        id: id,
+        domain: try container.decode(String.self, forKey: .domain),
+        items: try container.decode([String].self, forKey: .items)
+      )
+    case .cancelThumbnails:
+      self = .cancelThumbnails(
+        id: id,
+        domain: try container.decode(String.self, forKey: .domain)
       )
     case .beginCreation:
       self = .beginCreation(
@@ -79,6 +93,15 @@ extension SocketRequest: Codable {
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
       try container.encode(item, forKey: .item)
+    case .fetchThumbnails(let id, let domain, let items):
+      try container.encode(Kind.fetchThumbnails, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(domain, forKey: .domain)
+      try container.encode(items, forKey: .items)
+    case .cancelThumbnails(let id, let domain):
+      try container.encode(Kind.cancelThumbnails, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(domain, forKey: .domain)
     case .beginCreation(let id, let domain, let template, let parent, let name, let kind):
       try container.encode(Kind.beginCreation, forKey: .kind)
       try container.encode(id, forKey: .id)
@@ -166,6 +189,8 @@ extension SocketAnswer: Codable {
     case handle
     case reason
     case item
+    case items
+    case images
     case code
   }
 
@@ -174,6 +199,7 @@ extension SocketAnswer: Codable {
     case contents
     case cancelled
     case failure
+    case thumbnails
     case creationBegun
     case uploaded
     case uploadFailure
@@ -200,6 +226,11 @@ extension SocketAnswer: Codable {
       self = .failure(
         id: id,
         reason: try container.decode(String.self, forKey: .reason)
+      )
+    case .thumbnails:
+      self = .thumbnails(
+        id: id,
+        images: try container.decode([SocketThumbnail].self, forKey: .images)
       )
     case .creationBegun:
       self = .creationBegun(
@@ -239,6 +270,10 @@ extension SocketAnswer: Codable {
       try container.encode(Kind.failure, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(reason, forKey: .reason)
+    case .thumbnails(let id, let images):
+      try container.encode(Kind.thumbnails, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(images, forKey: .images)
     case .creationBegun(let id, let item):
       try container.encode(Kind.creationBegun, forKey: .kind)
       try container.encode(id, forKey: .id)

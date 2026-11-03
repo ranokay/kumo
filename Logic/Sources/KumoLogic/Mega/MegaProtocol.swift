@@ -191,82 +191,6 @@ public struct MegaDownloadCompletion: Sendable, Equatable {
   }
 }
 
-/// Kumo's typed view of MEGA's failures. Codes come from `megaapi.h`'s `ErrorCodes`,
-/// or from Kumo where the SDK has no code for the state.
-public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
-  /// API_EKEY or API_ENOENT at sign-in.
-  case invalidCredentials
-  /// API_ESID, or a Session MEGA no longer accepts.
-  case sessionExpired
-  /// Kumo asked before a Session was established.
-  case notSignedIn
-  /// Kumo read nodes before `fetchNodes` completed; the SDK answers NULL there.
-  case nodesNotFetched
-  case nodeNotFound(MegaHandle)
-  /// API_EEXIST when MEGA refuses a second folder of the same name.
-  case alreadyExists(String)
-  /// MEGA's login completed but returned no Session string.
-  case missingSessionKey
-  /// A resumed Session left no user handle.
-  case missingUserHandle
-  /// MEGA's session list has no row for the client that asked.
-  case sessionRowMissing
-  /// MEGA has no email for the Account after `fetchNodes`.
-  case missingAccountEmail
-  /// MEGA's account-details request returned no details.
-  case missingAccountDetails
-  /// A session-list row carried no user agent.
-  case missingUserAgent
-  /// A download or upload was cancelled, either by the user or by Kumo.
-  case cancelled
-  /// Every other code, kept with MEGA's text so the app can name the cause.
-  case mega(code: Int, message: String)
-
-  public var description: String {
-    switch self {
-    case .invalidCredentials: return "invalid credentials"
-    case .sessionExpired: return "session expired"
-    case .notSignedIn: return "not signed in"
-    case .nodesNotFetched: return "nodes not fetched"
-    case .nodeNotFound(let handle): return "node \(handle) not found"
-    case .alreadyExists(let name): return "already exists: \(name)"
-    case .missingSessionKey: return "MEGA returned no Session string"
-    case .missingUserHandle: return "MEGA returned no user handle"
-    case .sessionRowMissing: return "MEGA's session list has no current row"
-    case .missingAccountEmail: return "MEGA has no email for the Account"
-    case .missingAccountDetails: return "MEGA returned no account details"
-    case .missingUserAgent: return "the session row has no user agent"
-    case .cancelled: return "cancelled"
-    case .mega(let code, let message): return "MEGA error \(code): \(message)"
-    }
-  }
-}
-
-extension MegaError: CustomNSError {
-  public static var errorDomain: String {
-    "dev.ranokay.kumo.mega"
-  }
-
-  public var errorCode: Int {
-    switch self {
-    case .invalidCredentials: return -14
-    case .sessionExpired: return -15
-    case .notSignedIn: return -1000
-    case .nodesNotFetched: return -1001
-    case .nodeNotFound: return -1002
-    case .alreadyExists: return -12
-    case .missingSessionKey: return -1003
-    case .missingUserHandle: return -1004
-    case .sessionRowMissing: return -1005
-    case .missingAccountEmail: return -1006
-    case .missingAccountDetails: return -1010
-    case .missingUserAgent: return -1007
-    case .cancelled: return -1008
-    case .mega(let code, _): return code
-    }
-  }
-}
-
 /// Every call Kumo makes to MEGA goes through this protocol (ADR-0007). The SDK
 /// adapter and the fake implement it, and one contract suite runs against both.
 public protocol MegaProtocol: Sendable {
@@ -347,6 +271,13 @@ public protocol MegaProtocol: Sendable {
   /// Downloads that finished without a call in this run, because the SDK
   /// resumed them from its transfer cache after Kumo restarted.
   func downloadCompletions() -> AsyncStream<MegaDownloadCompletion>
+  /// Writes MEGA's image for the node to `url`, as MEGA stores it: JPEG, PNG or
+  /// WebP, with the SDK's padding after it. A file MEGA holds no image of that
+  /// kind for throws `.noImage` (`docs/research/mega-thumbnails.md`).
+  func image(_ kind: MegaImageKind, of handle: MegaHandle, to url: URL) async throws
+  /// Drops a pending image fetch for that node and kind. A finished fetch is
+  /// left alone.
+  func cancelImage(_ kind: MegaImageKind, of handle: MegaHandle) async
   /// Retries MEGA's pending connections. Every extension request does this
   /// before it answers (#15).
   func retryPendingConnections() async throws

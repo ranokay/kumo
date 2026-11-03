@@ -252,9 +252,11 @@ From ADR-0017.
 
 | ID | Scenario | Layers |
 |---|---|---|
-| THUMB-1 | Which image Kumo returns: MEGA's preview, its thumbnail when there is no preview, or none | Logic |
+| THUMB-1 | Which image Kumo returns: MEGA's preview, its thumbnail when there is no preview, or none | Logic, Extension |
 | THUMB-2 | A request waits in each state that blocks it and is answered once the state clears | Logic |
-| THUMB-3 | A request the system cancels ends with `NSUserCancelledError` and drops its fetch | Logic |
+| THUMB-3 | A request the system cancels ends with `NSUserCancelledError` and drops its fetch | Logic, Extension |
+| THUMB-4 | A failure for one file is that file's error, and the call's other images still arrive | Logic, Extension |
+| THUMB-5 | Thumbnails aren't transfers: a request answers while transfer work is pending, and adds no pending work or Transfers row | Logic |
 
 ### STREAM: streaming part of a large file
 
@@ -316,6 +318,7 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-13 | A new file uploads with monotonic progress that ends complete, and MEGA lists it in its folder | Logic, SDK |
 | MEGA-14 | A second upload of the same name becomes a new Version with a new handle, one file in the folder, and the earlier Version kept under it when versioning is on | Logic, SDK |
 | MEGA-15 | A new folder uploads and holds a file | Logic, SDK |
+| MEGA-16 | `getPreview` and `getThumbnail` write MEGA's image for a file with both, and `API_ENOENT` is the answer for a file with neither | Logic, SDK |
 
 ## Measured once
 
