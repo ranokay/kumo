@@ -97,7 +97,7 @@ struct UploadLiveTests {
         #expect(after.identifier == before.identifier, "the new Version changed the identifier")
         #expect(after.size == Int64(second.count))
         let beforeHandle = try #require(MegaHandle(hex: before.handle))
-        let old = try await mega.node(beforeHandle)
+        let old = try await waitForEarlierVersion(mega, handle: beforeHandle, under: after.handle)
         #expect(
           old.parent?.hex == after.handle, "MEGA did not keep the earlier Version")
         let versions = try cli.run(["versions", "\(runPath)/\(name)"])
@@ -195,6 +195,24 @@ extension UploadLiveTests {
       try await Task.sleep(for: .milliseconds(250))
     }
     throw LiveFailure.unexpected("the upload of \(path) never reached the store")
+  }
+
+  /// The old Version as the runner's own client sees it. That client learns of
+  /// the re-parenting from MEGA's feed a moment after Kumo's call completes, so
+  /// the read waits for it instead of asserting on a possibly stale tree.
+  func waitForEarlierVersion(
+    _ mega: any MegaProtocol,
+    handle: MegaHandle,
+    under newHandle: String,
+    timeout: TimeInterval = 30
+  ) async throws -> MegaNode {
+    let deadline = Date().addingTimeInterval(timeout)
+    var node = try await mega.node(handle)
+    while node.parent?.hex != newHandle, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(250))
+      node = try await mega.node(handle)
+    }
+    return node
   }
 
   func waitForUploadedItem(
