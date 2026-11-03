@@ -8,3 +8,5 @@ extend-ignore-re = [
 
 [default.extend-identifiers]
 PNGs = "PNGs"
+# The flag in com.apple.fileprovider.trash-put-back#PN, not a typo for "ON".
+PN = "PN"

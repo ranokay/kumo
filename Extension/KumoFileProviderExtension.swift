@@ -215,17 +215,24 @@ final class KumoFileProviderExtension:
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
+    if changedFields.contains(.extendedAttributes) {
+      logger.info(
+        "modifyItem received extended attributes",
+        .identifier(item.itemIdentifier.rawValue),
+        .answer(item.extendedAttributes?.keys.sorted().joined(separator: ",") ?? "")
+      )
+    }
     if newContents == nil {
       // The system propagates a local mtime change after an upload this way.
       // Kumo has nothing to store for it, and refusing would keep fileproviderd
       // retrying the item forever.
-      forwardMetadataModify(
+      return forwardMetadataModify(
         item,
         changedFields: changedFields,
         completionHandler: completionHandler
       )
     } else {
-      forwardModify(
+      return forwardModify(
         item,
         contents: newContents,
         completionHandler: completionHandler
