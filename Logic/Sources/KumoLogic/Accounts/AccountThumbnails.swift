@@ -92,9 +92,9 @@ public actor AccountThumbnails {
     cancelledCalls.insert(call)
   }
 
-  /// Takes the cancel that arrived before its call did. A request still parked
-  /// at the engine's gate checks this, so a cancel that won the race with the
-  /// fetch ends the call instead of leaving it held.
+  /// Takes the cancel that arrived between the engine marking a call as
+  /// fetching and this actor registering its run. The fetch then ends cancelled
+  /// instead of running with its cancel already spent.
   func consumeCancelled(call: UUID) -> Bool {
     cancelledCalls.remove(call) != nil
   }

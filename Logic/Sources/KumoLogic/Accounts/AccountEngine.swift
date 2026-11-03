@@ -20,6 +20,13 @@ public actor AccountEngine {
   /// The states that hold thumbnail requests. This ticket starts with the app's
   /// start; later Account-state tickets add theirs in `AccountEngineThumbnails`.
   var thumbnailBlocks: Set<ThumbnailBlock> = [.appStarting]
+  /// Calls the system cancelled before their request reached the engine. The
+  /// gate consumes one without suspending, so a cancel that races the request
+  /// can never leave it parked.
+  var cancelledThumbnailCalls: Set<UUID> = []
+  /// Calls past the gate, whose fetches `AccountThumbnails` owns. A cancel for
+  /// one of these goes there instead of the pending set.
+  var fetchingThumbnailCalls: Set<UUID> = []
   /// Requests parked at the gate, keyed by call so a system cancel can end just
   /// its own request.
   var thumbnailWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
