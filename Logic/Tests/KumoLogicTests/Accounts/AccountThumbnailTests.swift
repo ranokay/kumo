@@ -55,13 +55,13 @@ struct AccountThumbnailTests {
     let call = Task {
       await router.handle(
         .fetchThumbnails(id: callID, domain: domain, items: [video.identifier.hex]),
-        send: { _ in }
+        send: ignoreProgress
       )
     }
     #expect(await harness.server.images.waitUntilStalled(handle, kind: .preview))
     #expect(
       await router.handle(
-        .cancelThumbnails(id: callID, domain: domain), send: { _ in })
+        .cancelThumbnails(id: callID, domain: domain), send: ignoreProgress)
         == .cancelled(id: callID))
     #expect(await call.value == .cancelled(id: callID))
     #expect(

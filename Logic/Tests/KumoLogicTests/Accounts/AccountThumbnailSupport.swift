@@ -5,6 +5,11 @@ import Testing
 
 // Thumbnail tests' setup, shared by the suites that read the app's answer.
 
+/// The router's progress sink for thumbnail tests, which check the answer only.
+let ignoreProgress: @Sendable (SocketProgress) -> Void = { _ in
+  // Thumbnail tests assert on the answer, not on progress frames.
+}
+
 func signInFirstAccount(_ harness: Harness) async throws -> AccountRecord {
   try await harness.engine.signIn(
     email: harness.fixture.account.email,
@@ -48,7 +53,7 @@ func fetchThumbnails(
       domain: record.domainIdentifier,
       items: items.map(\.identifier.hex)
     ),
-    send: { _ in }
+    send: ignoreProgress
   )
   guard case .thumbnails(let answerID, let images) = answer else {
     Issue.record("the call did not answer with thumbnails: \(answer)")

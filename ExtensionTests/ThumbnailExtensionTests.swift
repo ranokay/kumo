@@ -62,6 +62,53 @@ struct ThumbnailExtensionTests {
       "the call forwarded something other than its two files")
   }
 
+  @Test("THUMB-1: an unreadable store is a retryable error, not noSuchItem")
+  func anUnreadableStoreIsRetryable() throws {
+    let directory = try makeExtensionTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let variant = Variant(
+      appBundleID: "dev.ranokay.kumo.dev",
+      appGroup: "2W2K6387KJ.group.dev.ranokay.kumo.dev",
+      containerURL: directory
+    )
+    let domainIdentifier = UUID().uuidString
+    try FileManager.default.createDirectory(
+      at: variant.itemStoreURL, withIntermediateDirectories: true)
+    try Data("not a SQLite database".utf8)
+      .write(to: variant.storeURL(forDomain: domainIdentifier))
+    let domain = NSFileProviderDomain(
+      identifier: NSFileProviderDomainIdentifier(domainIdentifier),
+      displayName: "kumo@example.com"
+    )
+    let provider = KumoFileProviderExtension(
+      domain: domain,
+      variant: variant,
+      connection: AppConnection(
+        variant: variant,
+        launcher: RefusingAppLauncher(),
+        launchWait: 0.2
+      )
+    )
+    let recorder = ThumbnailRecorder()
+    let end = ThumbnailCallExpectation()
+    let item = NSFileProviderItemIdentifier(ItemIdentifier(rawValue: 0xFFFF_0000_0000_0009).hex)
+
+    _ = provider.fetchThumbnails(
+      for: [item],
+      requestedSize: CGSize(width: 2048, height: 2048),
+      perThumbnailCompletionHandler: { identifier, data, error in
+        recorder.record(identifier.rawValue, data: data, error: error)
+      },
+      completionHandler: { end.finish($0) }
+    )
+
+    #expect(end.wait())
+    #expect(end.error == nil)
+    #expect(
+      (recorder.result(item.rawValue)?.error as? NSFileProviderError)?.code == .serverUnreachable,
+      "an unreadable store was answered as noSuchItem")
+  }
+
   @Test("THUMB-3: cancelling ends the call with NSUserCancelledError and sends cancel")
   func cancellingEndsWithNSUserCancelledError() async throws {
     let fixture = try ExtensionFixture()

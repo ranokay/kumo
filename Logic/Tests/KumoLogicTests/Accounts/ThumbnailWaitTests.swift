@@ -28,7 +28,7 @@ struct ThumbnailWaitTests {
           domain: record.domainIdentifier,
           items: [video.identifier.hex]
         ),
-        send: { _ in }
+        send: ignoreProgress
       )
       answer.withLock { $0 = value }
     }
@@ -61,7 +61,7 @@ struct ThumbnailWaitTests {
     let call = Task {
       let value = await router.handle(
         .fetchThumbnails(id: callID, domain: domain, items: [video.identifier.hex]),
-        send: { _ in }
+        send: ignoreProgress
       )
       answer.withLock { $0 = value }
     }
@@ -72,7 +72,7 @@ struct ThumbnailWaitTests {
 
     #expect(
       await router.handle(
-        .cancelThumbnails(id: callID, domain: domain), send: { _ in })
+        .cancelThumbnails(id: callID, domain: domain), send: ignoreProgress)
         == .cancelled(id: callID))
     #expect(
       await waitUntil { answer.withLock { $0 } != nil },
@@ -100,12 +100,12 @@ struct ThumbnailWaitTests {
     // arrive in either order.
     #expect(
       await router.handle(
-        .cancelThumbnails(id: callID, domain: domain), send: { _ in })
+        .cancelThumbnails(id: callID, domain: domain), send: ignoreProgress)
         == .cancelled(id: callID))
     #expect(
       await router.handle(
         .fetchThumbnails(id: callID, domain: domain, items: [video.identifier.hex]),
-        send: { _ in }
+        send: ignoreProgress
       ) == .cancelled(id: callID))
     #expect(await waiting.thumbnailWaiters.isEmpty)
   }

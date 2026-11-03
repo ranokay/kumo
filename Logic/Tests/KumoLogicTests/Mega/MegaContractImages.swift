@@ -13,7 +13,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes { _ in
+        // The image contract does not check fetch progress.
+      }
       let directory = try imageDirectory()
       defer { try? FileManager.default.removeItem(at: directory) }
 

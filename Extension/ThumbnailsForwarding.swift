@@ -46,7 +46,9 @@ extension KumoFileProviderExtension {
     )
     logger.info("extension asked the app for thumbnails", .count(itemIdentifiers.count))
     DispatchQueue.global(qos: .userInitiated).async { call.run() }
-    progress.cancellationHandler = { call.cancel() }
+    // The call holds the Progress, so the handler captures it weakly: otherwise
+    // every call leaks its completion handlers for the life of the Progress.
+    progress.cancellationHandler = { [weak call] in call?.cancel() }
     return progress
   }
 }
@@ -121,16 +123,22 @@ private final class ThumbnailCall: @unchecked Sendable {
     }
   }
 
-  /// The store's identifier for a file, or a per-item answer for an item the
-  /// store has no file for.
+  /// The store's identifier for a file, or a per-item answer for an item it has
+  /// no file row for. A store that can't be read is retryable, as it is for
+  /// `item(for:)` and `fetchContents`, not the final `noSuchItem`.
   private func fileItem(for identifier: NSFileProviderItemIdentifier) -> String? {
-    if let item = ItemIdentifier(hex: identifier.rawValue),
-      let row = try? account.reader.item(item),
-      row.kind == .file
-    {
-      return item.hex
+    var failure = NSFileProviderError(.noSuchItem)
+    if let item = ItemIdentifier(hex: identifier.rawValue) {
+      do {
+        if let row = try account.reader.item(item), row.kind == .file {
+          return item.hex
+        }
+      } catch {
+        logger.error("extension could not read an item row", .error(error))
+        failure = NSFileProviderError(.serverUnreachable)
+      }
     }
-    completion.deliver(identifier, nil, NSFileProviderError(.noSuchItem))
+    completion.deliver(identifier, nil, failure)
     progress.completedUnitCount += 1
     return nil
   }

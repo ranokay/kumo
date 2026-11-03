@@ -16,7 +16,9 @@ extension AppConnection {
       .fetchThumbnails(id: id, domain: domain, items: items),
       timeout: 0,
       launchWait: thumbnailLaunchWait
-    ) { _ in }
+    ) { _ in
+      // A thumbnail call reports no progress; Finder follows its Progress.
+    }
     switch answer {
     case .thumbnails(let answerID, let images):
       guard answerID == id else { throw Failure.malformedAnswer }

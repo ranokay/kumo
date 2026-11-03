@@ -25,7 +25,7 @@ struct ThumbnailTransferTests {
           domain: record.domainIdentifier,
           items: [video.identifier.hex]
         ),
-        send: { _ in }
+        send: ignoreProgress
       )
     }
     #expect(await harness.server.images.waitUntilStalled(handle, kind: .preview))
@@ -57,7 +57,7 @@ struct ThumbnailTransferTests {
     let download = Task {
       await router.handle(
         .fetchContents(id: downloadID, domain: domain, item: video.identifier.hex),
-        send: { _ in }
+        send: ignoreProgress
       )
     }
     #expect(await harness.server.downloads.waitUntilStalled(video.handle))
@@ -68,7 +68,7 @@ struct ThumbnailTransferTests {
 
     _ = await router.handle(
       .cancelFetch(id: downloadID, domain: domain, item: video.identifier.hex),
-      send: { _ in }
+      send: ignoreProgress
     )
     _ = await download.value
   }
