@@ -48,9 +48,12 @@ extension AccountEngine {
     guard let token = try sessions.token(for: record.userHandle) else {
       throw Failure.sessionMissing(record.userHandle)
     }
-    // Each attempt holds thumbnail requests until it finishes, so a retry after
-    // a failed resume cannot be answered by the half-initialized engine.
+    // Each attempt holds thumbnail requests until it finishes, and every failure
+    // path releases them, so a request ends with a retryable error instead of
+    // parking for the life of the app. The release on success is redundant:
+    // `startPanelAccount` lets them through as soon as it can fetch.
     thumbnailBlocks.insert(.appStarting)
+    defer { releaseThumbnails(from: .appStarting) }
     let storeFileURL = storeURL(for: record.domainIdentifier)
     try migrateStore(at: storeFileURL)
     // A crash mid-upload can lose the node-feed changes its claims were
@@ -109,10 +112,6 @@ extension AccountEngine {
       )
       await pending.end()
     } catch {
-      // A failed resume must not leave thumbnail requests parked for the life
-      // of the app: they end now and fail as not signed in, which the extension
-      // answers as a retryable error.
-      releaseThumbnails(from: .appStarting)
       await pending.end()
       throw error
     }

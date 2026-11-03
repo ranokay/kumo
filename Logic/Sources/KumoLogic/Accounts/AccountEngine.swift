@@ -162,6 +162,11 @@ public actor AccountEngine {
     }
   ) async throws -> AccountRecord {
     await pending.begin()
+    // A failed sign-in releases any thumbnail request that reached the engine,
+    // so it fails retryably instead of parking. Success clears the hold in
+    // `startPanelAccount`.
+    thumbnailBlocks.insert(.appStarting)
+    defer { releaseThumbnails(from: .appStarting) }
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     var session: MegaSession?
