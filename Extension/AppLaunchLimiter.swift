@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import KumoLogic
 
 /// Starts Kumo at most once a minute. The stamp is a file in the app group, so
 /// the limit holds across extension processes, not only in memory (ADR-0002).
