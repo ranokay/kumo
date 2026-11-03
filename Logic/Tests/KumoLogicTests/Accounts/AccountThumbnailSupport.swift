@@ -22,11 +22,12 @@ func signInFirstAccount(_ harness: Harness) async throws -> AccountRecord {
 /// gate is still closed.
 func makeUnreadyEngine(
   _ harness: Harness,
-  domainIdentifier: String
+  domainIdentifier: String,
+  megaFactory: (any MegaFactory)? = nil
 ) -> AccountEngine {
   AccountEngine(
     domainIdentifier: domainIdentifier,
-    megaFactory: harness.factory,
+    megaFactory: megaFactory ?? harness.factory,
     storeDirectory: harness.storeDirectory,
     downloadStagingDirectory: harness.downloadsBase,
     uploadStagingDirectory: harness.uploadsBase,

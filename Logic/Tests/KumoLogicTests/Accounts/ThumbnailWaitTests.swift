@@ -46,6 +46,60 @@ struct ThumbnailWaitTests {
     #expect(images.first?.data == harness.fixture.images[imageHandle]?.preview)
   }
 
+  @Test("THUMB-2: a failed resume fails a held request instead of parking it forever")
+  func failedResumeFailsAHeldRequest() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let record = try await signInFirstAccount(harness)
+    let video = try #require(
+      try await harness.engine.readRow(at: "Videos/large-test-pattern.mp4"))
+    // A client whose node fetch fails, as an offline resume does.
+    let failing = RecordingMegaFactory(
+      server: harness.server,
+      fetchError: .mega(code: -3, message: "offline")
+    )
+    let waiting = makeUnreadyEngine(
+      harness,
+      domainIdentifier: record.domainIdentifier,
+      megaFactory: failing
+    )
+    let router = ExtensionRequestRouter(engine: waiting, appDescription: "Kumo")
+    let domain = record.domainIdentifier
+    let answer = Mutex<SocketAnswer?>(nil)
+    let call = Task {
+      let value = await router.handle(
+        .fetchThumbnails(
+          id: UUID(),
+          domain: domain,
+          items: [video.identifier.hex]
+        ),
+        send: ignoreProgress
+      )
+      answer.withLock { $0 = value }
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(
+      await waiting.thumbnailWaiters.count == 1,
+      "the request did not park at the gate")
+
+    do {
+      try await waiting.resume(record)
+      Issue.record("the failed fetch resumed the Account")
+    } catch {
+      // The resume fails; the held request must not stay parked.
+    }
+
+    #expect(
+      await waitUntil { answer.withLock { $0 } != nil },
+      "the failed resume left the request parked at the gate")
+    guard case .failure? = answer.withLock({ $0 }) else {
+      Issue.record("the held request did not fail with a retryable error")
+      return
+    }
+    #expect(await waiting.thumbnailWaiters.isEmpty)
+    _ = await call.value
+  }
+
   @Test("THUMB-3: a cancel ends a request held at the engine gate at once")
   func cancelEndsARequestWaitingAtTheGate() async throws {
     let harness = try makeHarness()
