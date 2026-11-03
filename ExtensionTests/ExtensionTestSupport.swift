@@ -12,14 +12,18 @@ struct ExtensionFixture {
   let root: MegaHandle
   let folderNode: MegaNode
   let fileNode: MegaNode
+  let photoNode: MegaNode
   let nestedNode: MegaNode
   let extraNodes: [MegaNode]
   let file: StoredItem
   let folderIdentifier: ItemIdentifier
   let fileIdentifier: ItemIdentifier
+  let photoIdentifier: ItemIdentifier
   let rootNames: [String]
   let allNames: [String]
 
+  // The fixture's tree is one list, so its initializer stays one function.
+  // swiftlint:disable:next function_body_length
   init() throws {
     directory = try makeExtensionTemporaryDirectory()
     variant = Variant(
@@ -39,6 +43,14 @@ struct ExtensionFixture {
       modified: 1_792_118_555,
       fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"
     )
+    let photoNode = makeNode(
+      0xF100,
+      parent: folder.handle,
+      name: "photo.jpg",
+      kind: .file,
+      size: 2048,
+      modified: 1_792_118_556
+    )
     let extras = (0..<4).map { index in
       makeNode(
         UInt64(0xD100 + index),
@@ -50,24 +62,28 @@ struct ExtensionFixture {
     let nested = makeNode(0xE100, parent: folder.handle, name: "Reports", kind: .folder)
 
     let writer = try ItemStoreWriter(url: variant.storeURL(forDomain: domainIdentifier))
-    try writer.writeFullDrive(root: root, items: [folder, fileNode, nested] + extras)
+    try writer.writeFullDrive(
+      root: root, items: [folder, fileNode, photoNode, nested] + extras)
     let reader = ItemStoreReader(url: variant.storeURL(forDomain: domainIdentifier))
 
     let top = try reader.page(parent: nil, after: nil, limit: 100)
     let folderRow = try #require(top.items.first { $0.name == "Documents" })
     let inside = try reader.page(parent: folderRow.identifier, after: nil, limit: 100)
     let fileRow = try #require(inside.items.first { $0.name == "budget.csv" })
+    let photoRow = try #require(inside.items.first { $0.name == "photo.jpg" })
 
     self.writer = writer
     self.reader = reader
     self.root = root
     self.folderNode = folder
     self.fileNode = fileNode
+    self.photoNode = photoNode
     self.nestedNode = nested
     self.extraNodes = extras
     file = fileRow
     folderIdentifier = folderRow.identifier
     fileIdentifier = fileRow.identifier
+    photoIdentifier = photoRow.identifier
     rootNames = top.items.map(\.name)
     allNames = try reader.allItems(after: nil, limit: 100).items.map(\.name)
     domain = NSFileProviderDomain(

@@ -1,73 +1,6 @@
 import AppKit
-import Darwin
 import Foundation
 import KumoLogic
-
-/// Starts Kumo at most once a minute. The stamp is a file in the app group, so
-/// the limit holds across extension processes, not only in memory (ADR-0002).
-struct AppLaunchLimiter: Sendable {
-  struct Stamp: Codable, Sendable {
-    let lastLaunch: TimeInterval
-  }
-
-  let stampURL: URL
-  let interval: TimeInterval
-
-  init(stampURL: URL, interval: TimeInterval = 60) {
-    self.stampURL = stampURL
-    self.interval = interval
-  }
-
-  /// Checks the limit and records the launch in one exclusive section, so two
-  /// extension processes cannot both launch inside the interval.
-  func claimLaunch(now: Date) -> Bool {
-    try? FileManager.default.createDirectory(
-      at: stampURL.deletingLastPathComponent(),
-      withIntermediateDirectories: true
-    )
-    var claimed = false
-    withExclusiveStamp {
-      if let stamp = readStamp(),
-        now.timeIntervalSince1970 - stamp.lastLaunch < interval
-      {
-        return
-      }
-      writeStamp(Stamp(lastLaunch: now.timeIntervalSince1970))
-      claimed = true
-    }
-    return claimed
-  }
-
-  private func withExclusiveStamp(_ body: () -> Void) {
-    let descriptor = open(stampURL.path, O_RDWR | O_CREAT, 0o600)
-    guard descriptor >= 0 else { return }
-    defer { close(descriptor) }
-    guard flock(descriptor, LOCK_EX) == 0 else { return }
-    defer { flock(descriptor, LOCK_UN) }
-    body()
-  }
-
-  private func readStamp() -> Stamp? {
-    guard
-      let data = try? Data(contentsOf: stampURL),
-      let stamp = try? JSONDecoder().decode(Stamp.self, from: data)
-    else {
-      return nil
-    }
-    return stamp
-  }
-
-  private func writeStamp(_ stamp: Stamp) {
-    guard let data = try? JSONEncoder().encode(stamp) else { return }
-    let descriptor = open(stampURL.path, O_WRONLY | O_TRUNC)
-    guard descriptor >= 0 else { return }
-    defer { close(descriptor) }
-    data.withUnsafeBytes { raw in
-      guard let base = raw.baseAddress else { return }
-      _ = write(descriptor, base, raw.count)
-    }
-  }
-}
 
 /// How the extension starts Kumo. Tests record launches instead.
 protocol AppLaunching: Sendable {
@@ -128,6 +61,11 @@ struct AppConnection: Sendable {
   /// transfer (ADR-0012).
   static let defaultUploadTimeout: TimeInterval = 300
 
+  /// How long a thumbnail call waits for a launched Kumo's socket. ADR-0017
+  /// rejects failing after a short wait, and the system cancels a request it no
+  /// longer needs, so this only bounds the app's launch, not the answer.
+  static let defaultThumbnailLaunchWait: TimeInterval = 60
+
   let variant: Variant
   let limiter: AppLaunchLimiter
   let launcher: any AppLaunching
@@ -135,6 +73,7 @@ struct AppConnection: Sendable {
   let launchWait: TimeInterval
   let downloadTimeout: TimeInterval
   let uploadTimeout: TimeInterval
+  let thumbnailLaunchWait: TimeInterval
   let logger: KumoLogger
 
   init(
@@ -144,6 +83,7 @@ struct AppConnection: Sendable {
     launchWait: TimeInterval = AppConnection.defaultLaunchWait,
     downloadTimeout: TimeInterval = 40,
     uploadTimeout: TimeInterval = AppConnection.defaultUploadTimeout,
+    thumbnailLaunchWait: TimeInterval = AppConnection.defaultThumbnailLaunchWait,
     logger: KumoLogger = .shared
   ) {
     self.variant = variant
@@ -152,6 +92,7 @@ struct AppConnection: Sendable {
     self.launchWait = launchWait
     self.downloadTimeout = downloadTimeout
     self.uploadTimeout = uploadTimeout
+    self.thumbnailLaunchWait = thumbnailLaunchWait
     self.logger = logger
     self.limiter = AppLaunchLimiter(stampURL: variant.appLaunchStampURL)
   }
@@ -187,7 +128,7 @@ struct AppConnection: Sendable {
       return (URL(fileURLWithPath: path), handle)
     case .cancelled:
       throw Failure.cancelled
-    case .failure, .appDescription, .creationBegun, .uploaded, .uploadFailure:
+    case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .uploadFailure:
       throw Failure.serverUnreachable
     }
   }
@@ -265,7 +206,7 @@ struct AppConnection: Sendable {
       throw Failure.cancelled
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
-    case .failure, .appDescription, .contents, .creationBegun:
+    case .failure, .appDescription, .contents, .creationBegun, .thumbnails:
       throw Failure.serverUnreachable
     }
   }
@@ -278,9 +219,10 @@ struct AppConnection: Sendable {
     _ = try? client.exchange(.cancelFetch(id: id, domain: domain, item: item))
   }
 
-  private func perform(
+  func perform(
     _ request: SocketRequest,
     timeout: TimeInterval,
+    launchWait: TimeInterval? = nil,
     progress: @escaping @Sendable (SocketProgress) -> Void
   ) throws -> SocketAnswer {
     let first = SendFlag()
@@ -290,13 +232,19 @@ struct AppConnection: Sendable {
       guard Self.isConnectionFailure(error), !first.sent else {
         throw Failure.serverUnreachable
       }
-      return try launchAndRetry(request, timeout: timeout, progress: progress)
+      return try launchAndRetry(
+        request,
+        timeout: timeout,
+        launchWait: launchWait ?? self.launchWait,
+        progress: progress
+      )
     }
   }
 
   private func launchAndRetry(
     _ request: SocketRequest,
     timeout: TimeInterval,
+    launchWait: TimeInterval,
     progress: @escaping @Sendable (SocketProgress) -> Void
   ) throws -> SocketAnswer {
     let now = clock.now
@@ -322,7 +270,7 @@ struct AppConnection: Sendable {
         return try exchange(request, timeout: timeout, progress: progress, sent: attempt)
       } catch {
         // A request that was already sent may still be handled by the app;
-        // replaying it would create a second fetch or upload for one call.
+        // replaying it would create a second fetch, upload or thumbnail call.
         guard Self.isConnectionFailure(error), !attempt.sent else {
           throw Failure.serverUnreachable
         }

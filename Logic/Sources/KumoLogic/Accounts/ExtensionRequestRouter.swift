@@ -24,6 +24,10 @@ public struct ExtensionRequestRouter: Sendable {
       return await fetchContents(id: id, item: item, send: send)
     case .cancelFetch(let id, _, let item):
       return await cancelFetch(id: id, item: item)
+    case .fetchThumbnails(let id, _, let items):
+      return await fetchThumbnails(id: id, items: items, send: send)
+    case .cancelThumbnails(let id, _):
+      return await cancelThumbnails(id: id)
     case .beginCreation(let id, _, let template, let parent, let name, let kind):
       return await beginCreation(
         id: id, template: template, parent: parent, name: name, kind: kind, send: send)
@@ -72,6 +76,40 @@ public struct ExtensionRequestRouter: Sendable {
       return .failure(id: id, reason: "not an item identifier")
     }
     await engine.cancelDownload(item: identifier, call: id)
+    return .cancelled(id: id)
+  }
+
+  private func fetchThumbnails(
+    id: UUID,
+    items: [String],
+    send: @escaping @Sendable (SocketProgress) -> Void
+  ) async -> SocketAnswer {
+    send(.started(id: id))
+    let identifiers = items.compactMap(ItemIdentifier.init(hex:))
+    guard identifiers.count == items.count else {
+      return .failure(id: id, reason: "not an item identifier")
+    }
+    do {
+      let images = try await engine.thumbnails(items: identifiers, call: id)
+      return .thumbnails(
+        id: id,
+        images: images.map { image in
+          SocketThumbnail(
+            item: image.item.hex,
+            data: image.data,
+            failure: image.failure
+          )
+        }
+      )
+    } catch ThumbnailFailure.cancelled {
+      return .cancelled(id: id)
+    } catch {
+      return .failure(id: id, reason: String(describing: error))
+    }
+  }
+
+  private func cancelThumbnails(id: UUID) async -> SocketAnswer {
+    await engine.cancelThumbnails(call: id)
     return .cancelled(id: id)
   }
 

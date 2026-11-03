@@ -5,7 +5,9 @@ import KumoLogic
 // fileproviderd instantiates this class through NSExtensionPrincipalClass.
 @objc(KumoFileProviderExtension)
 // swiftlint:disable:next unused_declaration superfluous_disable_command
-final class KumoFileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
+final class KumoFileProviderExtension:
+  NSObject, NSFileProviderReplicatedExtension, NSFileProviderThumbnailing
+{
   let domain: NSFileProviderDomain
 
   let logger: KumoLogger

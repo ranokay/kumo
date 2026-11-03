@@ -16,6 +16,20 @@ public actor AccountEngine {
   let fileProvider: any FileProviderManaging
   let downloads: AccountDownloads
   let uploads: AccountUploads
+  let thumbnails = AccountThumbnails()
+  /// The states that hold thumbnail requests. This ticket starts with the app's
+  /// start; later Account-state tickets add theirs in `AccountEngineThumbnails`.
+  var thumbnailBlocks: Set<ThumbnailBlock> = [.appStarting]
+  /// Calls the system cancelled before their request reached the engine. The
+  /// gate consumes one without suspending, so a cancel that races the request
+  /// can never leave it parked.
+  var cancelledThumbnailCalls: Set<UUID> = []
+  /// Calls past the gate, whose fetches `AccountThumbnails` owns. A cancel for
+  /// one of these goes there instead of the pending set.
+  var fetchingThumbnailCalls: Set<UUID> = []
+  /// Requests parked at the gate, keyed by call so a system cancel can end just
+  /// its own request.
+  var thumbnailWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
   let uploadClaims = UploadClaims()
   private let uploadCallbacks = AccountUploadCallbacks()
   let pending = PendingWork()
@@ -148,6 +162,11 @@ public actor AccountEngine {
     }
   ) async throws -> AccountRecord {
     await pending.begin()
+    // A failed sign-in releases any thumbnail request that reached the engine,
+    // so it fails retryably instead of parking. Success clears the hold in
+    // `startPanelAccount`.
+    thumbnailBlocks.insert(.appStarting)
+    defer { releaseThumbnails(from: .appStarting) }
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     var session: MegaSession?
@@ -273,6 +292,9 @@ extension AccountEngine {
     observeDownloads(mega)
     observeStorage(mega)
     panelAccountContinuation.yield(panelAccount)
+    // The client and the store are ready now, so a thumbnail request that
+    // arrived during app start can be answered.
+    releaseThumbnails(from: .appStarting)
   }
 
   /// Watches MEGA's pushed storage changes. Each one refreshes the Account's

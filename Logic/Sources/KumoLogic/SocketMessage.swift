@@ -14,6 +14,13 @@ public enum SocketRequest: Sendable, Equatable {
   case fetchContents(id: UUID, domain: String, item: String)
   /// The system cancelled the call `id`; the app cancels its download.
   case cancelFetch(id: UUID, domain: String, item: String)
+  /// The extension asks the app for one image per item, as Finder's
+  /// `fetchThumbnails` call named them. The app fetches them together and
+  /// answers with MEGA's bytes, or with no image for a file MEGA has none for
+  /// (ADR-0017).
+  case fetchThumbnails(id: UUID, domain: String, items: [String])
+  /// The system cancelled the thumbnail call `id`; the app drops its fetches.
+  case cancelThumbnails(id: UUID, domain: String)
   /// The extension asks the app to record a creation and return the item
   /// identifier the call must use. A replay with the same template identifier
   /// gets the identifier recorded before a crash (ADR-0003).
@@ -116,6 +123,22 @@ public struct SocketItem: Sendable, Equatable, Codable {
   }
 }
 
+/// One item's image in a `fetchThumbnails` answer. `data` is MEGA's bytes as
+/// stored, padding included, or nil when MEGA has no image for the file's
+/// content version. `failure` names why that item's fetch failed; the extension
+/// answers only that item with an error.
+public struct SocketThumbnail: Sendable, Equatable, Codable {
+  public let item: String
+  public let data: Data?
+  public let failure: String?
+
+  public init(item: String, data: Data?, failure: String?) {
+    self.item = item
+    self.data = data
+    self.failure = failure
+  }
+}
+
 /// The app's answer to a request.
 public enum SocketAnswer: Sendable, Equatable {
   case appDescription(id: UUID, text: String)
@@ -125,6 +148,8 @@ public enum SocketAnswer: Sendable, Equatable {
   case contents(id: UUID, path: String, handle: String)
   case cancelled(id: UUID)
   case failure(id: UUID, reason: String)
+  /// One image per item the call named, in the order it named them.
+  case thumbnails(id: UUID, images: [SocketThumbnail])
   /// The identifier the call must use for its creation.
   case creationBegun(id: UUID, item: String)
   /// The committed row, whose handle is MEGA's new content version.
@@ -151,6 +176,8 @@ extension SocketRequest {
     case .appDescription(let id),
       .fetchContents(let id, _, _),
       .cancelFetch(let id, _, _),
+      .fetchThumbnails(let id, _, _),
+      .cancelThumbnails(let id, _),
       .beginCreation(let id, _, _, _, _, _),
       .upload(let id, _, _, _, _, _, _, _):
       return id
@@ -163,6 +190,8 @@ extension SocketRequest {
     case .appDescription: return "appDescription"
     case .fetchContents: return "fetchContents"
     case .cancelFetch: return "cancelFetch"
+    case .fetchThumbnails: return "fetchThumbnails"
+    case .cancelThumbnails: return "cancelThumbnails"
     case .beginCreation: return "beginCreation"
     case .upload: return "upload"
     }
@@ -171,7 +200,12 @@ extension SocketRequest {
 
 /// Length-prefixed JSON frames: a 4-byte big-endian length, then the body.
 public enum SocketFrame<Message: Codable> {
-  public static var maximumLength: Int { 1 << 20 }
+  /// A `fetchThumbnails` call holds up to 10 items and answers with MEGA's
+  /// previews, which run 9 to 93 KB each and travel base64-encoded in one JSON
+  /// answer (`docs/research/mega-thumbnails.md`). That is about 1.3 MB, and a
+  /// PNG or WebP preview can be larger, so the frame limit leaves headroom for
+  /// the call instead of the 1 MiB that sufficed for paths alone.
+  public static var maximumLength: Int { 8 << 20 }
 
   public static func encode(_ message: Message) throws -> Data {
     let body = try JSONEncoder().encode(message)

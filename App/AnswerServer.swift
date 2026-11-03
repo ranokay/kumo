@@ -104,6 +104,13 @@ final class AnswerServer: @unchecked Sendable {
       )
     case .cancelled(let id):
       logger.info("app sent cancelled", .identifier(id.uuidString))
+    case .thumbnails(let id, let images):
+      logger.info(
+        "app sent thumbnails",
+        .identifier(id.uuidString),
+        .count(images.count),
+        .count(images.compactMap(\.data).reduce(0) { $0 + $1.count })
+      )
     case .failure(let id, let reason):
       logger.info(
         "app sent failure",

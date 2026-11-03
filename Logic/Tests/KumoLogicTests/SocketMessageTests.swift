@@ -49,6 +49,37 @@ struct SocketMessageTests {
     #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
   }
 
+  @Test func thumbnailRequestsRoundTrip() throws {
+    let requests: [SocketMessage] = [
+      .request(
+        .fetchThumbnails(
+          id: id,
+          domain: "domain",
+          items: ["0123456789abcdef", "fedcba9876543210"]
+        )),
+      .request(.cancelThumbnails(id: id, domain: "domain")),
+    ]
+    for request in requests {
+      let data = try JSONEncoder().encode(request)
+      #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == request)
+    }
+  }
+
+  @Test func thumbnailAnswerRoundTripsWithBytesAndNoImage() throws {
+    let images = [
+      SocketThumbnail(
+        item: "0123456789abcdef",
+        data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x7F, 0x00, 0x00]),
+        failure: nil
+      ),
+      SocketThumbnail(item: "fedcba9876543210", data: nil, failure: nil),
+      SocketThumbnail(item: "0011223344556677", data: nil, failure: "MEGA error -11"),
+    ]
+    let message = SocketMessage.answer(.thumbnails(id: id, images: images))
+    let data = try JSONEncoder().encode(message)
+    #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
+  }
+
   @Test func uploadRoundTrips() throws {
     let request = SocketMessage.request(
       .upload(

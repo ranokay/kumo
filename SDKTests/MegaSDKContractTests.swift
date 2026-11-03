@@ -131,6 +131,13 @@ struct MegaSDKContractTests {
     await MegaContract.downloadCancels(context)
   }
 
+  @Test(arguments: TestAccount.all)
+  func fetchesImages(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.fetchesImages(context)
+  }
+
   private func context(for account: TestAccount) throws -> (MegaContractContext, TemporaryDirectory)
   {
     let credentials = try account.credentials()

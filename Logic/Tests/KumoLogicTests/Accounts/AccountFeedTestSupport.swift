@@ -22,6 +22,14 @@ extension ForwardingMega {
   func reload() async throws {
     try await inner.reload()
   }
+
+  func image(_ kind: MegaImageKind, of handle: MegaHandle, to url: URL) async throws {
+    try await inner.image(kind, of: handle, to: url)
+  }
+
+  func cancelImage(_ kind: MegaImageKind, of handle: MegaHandle) async {
+    await inner.cancelImage(kind, of: handle)
+  }
 }
 
 /// Waits for a row at a slash-separated path below the Cloud Drive root.

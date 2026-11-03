@@ -1,6 +1,20 @@
 import Foundation
 import KumoLogic
 
+/// MEGA's two images for a file. The fake serves these bytes; the SDK contract
+/// only checks that MEGA's answer is an image of that shape, because the real
+/// images differ from these (`docs/research/mega-thumbnails.md`). A nil image
+/// is one MEGA does not hold for the file.
+public struct MegaFileImages: Sendable, Equatable {
+  public let preview: Data?
+  public let thumbnail: Data?
+
+  public init(preview: Data?, thumbnail: Data?) {
+    self.preview = preview
+    self.thumbnail = thumbnail
+  }
+}
+
 /// The nodes one test Account's contract scenarios read. The fake is seeded with
 /// this same fixture, and the SDK suite reads it from the account. Test data
 /// only; no app or extension links this target.
@@ -13,6 +27,11 @@ public struct MegaFixture: Sendable, Equatable {
   /// The bytes the test accounts hold for a file, where a contract scenario
   /// compares the downloaded content. A large sample can have none.
   public let fileContents: [MegaHandle: Data]
+  /// The images the fake holds, keyed by node handle. The sample tree has none
+  /// for the fixture's `fileHandle`.
+  public let images: [MegaHandle: MegaFileImages]
+  /// A file MEGA holds both images for, or nil when the Account has none.
+  public let imageFileHandle: MegaHandle?
   /// A file large enough that a download is still running when a test cancels
   /// it, or nil when the Account has none.
   public let cancelFileHandle: MegaHandle?
@@ -30,6 +49,8 @@ public struct MegaFixture: Sendable, Equatable {
     fileHandle: MegaHandle,
     nodes: [MegaNode],
     fileContents: [MegaHandle: Data] = [:],
+    images: [MegaHandle: MegaFileImages] = [:],
+    imageFileHandle: MegaHandle? = nil,
     cancelFileHandle: MegaHandle? = nil,
     accountDetails: MegaAccountDetails = MegaAccountDetails(
       storageUsed: 6_000_000_000,
@@ -38,6 +59,7 @@ public struct MegaFixture: Sendable, Equatable {
     storageState: MegaStorageState = .green
   ) {
     self.cancelFileHandle = cancelFileHandle
+    self.imageFileHandle = imageFileHandle
     self.accountDetails = accountDetails
     self.storageState = storageState
     self.account = account
@@ -46,6 +68,7 @@ public struct MegaFixture: Sendable, Equatable {
     self.fileHandle = fileHandle
     self.nodes = nodes
     self.fileContents = fileContents
+    self.images = images
   }
 
   public var rootNode: MegaNode? {
@@ -128,6 +151,13 @@ public enum MegaFixtures {
     fileContents: [
       MegaHandle(0x53b2_c176_ee42): MegaFixtureContent.budgetCSV
     ],
+    images: [
+      MegaHandle(0x4838_9832_ae43): MegaFileImages(
+        preview: MegaFixtureContent.preview,
+        thumbnail: MegaFixtureContent.thumbnail
+      )
+    ],
+    imageFileHandle: MegaHandle(0x4838_9832_ae43),
     cancelFileHandle: MegaHandle(0x4838_9832_ae43)
   )
 
@@ -168,8 +198,9 @@ public enum MegaFixtures {
   public static let all = [firstAccount, secondAccount]
 
   /// The bytes the test accounts hold, where a scenario compares a downloaded
-  /// file's content. `/Documents/budget.csv` is the same file in both accounts
-  /// (its MEGA fingerprint matches), so one value serves both fixtures.
+  /// file's content or an image's shape. `/Documents/budget.csv` is the same file
+  /// in both accounts (its MEGA fingerprint matches), so one value serves both
+  /// fixtures.
   public enum MegaFixtureContent {
     /// `/Documents/budget.csv`, read from the test account on 2026-10-30.
     public static let budgetCSV = Data(
@@ -178,6 +209,25 @@ public enum MegaFixtures {
         + "2026-02,4300,2900\n"
         + "2026-03,4100,3500\n").utf8
     )
+
+    /// The preview the fake serves for the 602 MB video, in place of MEGA's. It
+    /// starts with JPEG's marker and ends with the SDK's padding, so a caller
+    /// that keeps or trims bytes is visible (`docs/research/mega-thumbnails.md`).
+    public static let preview: Data = {
+      var data = Data([0xFF, 0xD8, 0xFF, 0xE0])
+      data.append(Data("kumo-preview".utf8))
+      data.append(Data(repeating: 0, count: 5))
+      return data
+    }()
+
+    /// The thumbnail the fake serves for the same video, distinct from its
+    /// preview so a test can tell which one Kumo returned.
+    public static let thumbnail: Data = {
+      var data = Data([0xFF, 0xD8, 0xFF, 0xE0])
+      data.append(Data("kumo-thumbnail".utf8))
+      data.append(Data(repeating: 0, count: 3))
+      return data
+    }()
   }
 
   private static func folder(

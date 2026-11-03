@@ -113,6 +113,9 @@ final class FakeExtensionApp: @unchecked Sendable {
     var cancelled = false
     var contentsAnswers = 0
     var cancels = 0
+    var thumbnailRequests: [[String]] = []
+    var cancelledThumbnailCalls: Set<UUID> = []
+    var thumbnailCancels = 0
     var creations: [RecordedCreation] = []
     var uploads: [RecordedUpload] = []
   }
@@ -123,6 +126,8 @@ final class FakeExtensionApp: @unchecked Sendable {
   private let answersFailure: Bool
   private let holdsUpload: Bool
   private let answersUploadFailure: SocketUploadFailureCode?
+  private let thumbnailAnswers: [String: SocketThumbnail]
+  private let holdsThumbnailCall: Bool
   private let gate = DispatchSemaphore(value: 0)
   private let held = DispatchSemaphore(value: 0)
   private let state = Mutex(State())
@@ -135,7 +140,9 @@ final class FakeExtensionApp: @unchecked Sendable {
     answersFailure: Bool = false,
     creationIdentifier: ItemIdentifier = ItemIdentifier(rawValue: 0xFFFF_0000_0000_0200),
     holdsUpload: Bool = false,
-    answersUploadFailure: SocketUploadFailureCode? = nil
+    answersUploadFailure: SocketUploadFailureCode? = nil,
+    thumbnailAnswers: [String: SocketThumbnail] = [:],
+    holdsThumbnailCall: Bool = false
   ) throws {
     self.stagedPath = staged
     self.handle = handle
@@ -143,6 +150,8 @@ final class FakeExtensionApp: @unchecked Sendable {
     self.answersFailure = answersFailure
     self.holdsUpload = holdsUpload
     self.answersUploadFailure = answersUploadFailure
+    self.thumbnailAnswers = thumbnailAnswers
+    self.holdsThumbnailCall = holdsThumbnailCall
     self.creationIdentifier = creationIdentifier
     server = try ExtensionSocketServer(path: socketURL) { [weak self] message, send in
       self?.handle(message, send: send) ?? []
@@ -174,6 +183,14 @@ final class FakeExtensionApp: @unchecked Sendable {
     state.withLock { $0.uploads }
   }
 
+  var thumbnailRequests: [[String]] {
+    state.withLock { $0.thumbnailRequests }
+  }
+
+  var thumbnailCancels: Int {
+    state.withLock { $0.thumbnailCancels }
+  }
+
   func stop() {
     server?.stop()
   }
@@ -190,6 +207,10 @@ final class FakeExtensionApp: @unchecked Sendable {
       return fetchContents(id: id, send: send)
     case .cancelFetch(let id, _, _):
       return cancelFetch(id: id)
+    case .fetchThumbnails(let id, _, let items):
+      return fetchThumbnails(id: id, items: items)
+    case .cancelThumbnails(let id, _):
+      return cancelThumbnails(id: id)
     case .beginCreation(let id, let domain, let template, let parent, let name, let kind):
       return beginCreation(
         id: id, domain: domain, template: template, parent: parent, name: name, kind: kind)
@@ -234,6 +255,30 @@ final class FakeExtensionApp: @unchecked Sendable {
     state.withLock {
       $0.cancelled = true
       $0.cancels += 1
+    }
+    gate.signal()
+    return [.answer(.cancelled(id: id))]
+  }
+
+  private func fetchThumbnails(id: UUID, items: [String]) -> [SocketMessage] {
+    state.withLock { $0.thumbnailRequests.append(items) }
+    if holdsThumbnailCall {
+      held.signal()
+      _ = gate.wait(timeout: .now() + 10)
+    }
+    if state.withLock({ $0.cancelledThumbnailCalls.contains(id) }) {
+      return [.answer(.cancelled(id: id))]
+    }
+    let images = items.map { item in
+      thumbnailAnswers[item] ?? SocketThumbnail(item: item, data: nil, failure: nil)
+    }
+    return [.answer(.thumbnails(id: id, images: images))]
+  }
+
+  private func cancelThumbnails(id: UUID) -> [SocketMessage] {
+    state.withLock {
+      _ = $0.cancelledThumbnailCalls.insert(id)
+      $0.thumbnailCancels += 1
     }
     gate.signal()
     return [.answer(.cancelled(id: id))]
