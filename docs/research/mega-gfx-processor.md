@@ -17,13 +17,13 @@ Checked on 2026-10-24 against MEGA SDK v10.21.0 (`d1c0cb7`), built with the CMak
 
 ## How the SDK calls a processor
 
-- The public header says the processor is called from an internal worker thread (`include/megaapi.h:155`). In the code, `GfxProc::loop` runs on one thread and takes one job at a time (`src/gfx.cpp:93`). The thread starts when `MegaApi` initializes (`src/megaapi_impl.cpp:7368`). Every upload that carries images and every download fill-in queues its jobs there, so renders for different files wait for each other. Inference: uploads with images can't render in parallel. The spike didn't run concurrent uploads.
+- The public header says the processor is called from an internal worker thread (`include/megaapi.h:155`). In the code, `GfxProc::loop` runs on one thread and takes one job at a time (`src/gfx.cpp:93`). The thread starts when `MegaApi` initializes (`src/megaapi_impl.cpp:7368`). Every upload that carries images and every download fill-in queues its jobs there, so renders for different files wait for each other. Inference: uploads with images can't render in parallel. The spike didn't run concurrent uploads. Kumo measured two Accounts rendering at once on 2026-11-04: each `MegaApi` has its own thread and their render windows overlap.
 - `createThumbnail` and `createPreview` run the processor on the caller's thread, under the SDK's mutex (`src/megaapi_impl.cpp:11475` and `11489`). `generateImages` and `generateOneImage` hold the same processor mutex (`src/gfx.cpp:329` and `338`), so those calls and the gfx thread never overlap.
 - For one file the SDK calls `readBitmap(name, path)` once. Then it calls `getBitmapDataSize` and `getBitmapData` for the thumbnail and again for the preview, then `freeBitmap` (`src/gfx.cpp:201` to `240`, `src/gfx/external.cpp:32` to `90`). The SDK computes the scaled size and the crop rectangle for each call (`src/gfx.cpp:246` to `285`). The processor returns encoded bytes, and the SDK stores them unchanged. The byte count must be known before the copy, so the processor encodes in `getBitmapDataSize` and copies in `getBitmapData`.
 - The thumbnail asks for a 200 px square. The crop is centred across the image and sits a third of the way down the spare height (`src/gfx.cpp:246` to `285`). The preview asks for a box of 1000 by 1000 and is never enlarged (`src/gfx.cpp:218` to `224`).
 - The thumbnail is never skipped for being small. The check at `src/gfx.cpp:218` tests the height against a target height of 0, so it never fires. In the spike, a 120 by 90 JPEG got a 200 by 200 thumbnail, scaled up from 266 by 200, and its preview stayed 120 by 90.
 - The thumbnail carries the hint `FORMAT_PNG`, so a processor may return PNG for it. The preview gets the `NONE` hint (`src/gfx.cpp:227` to `230`).
-- The SDK sets no timeout on the processor (`src/gfx.cpp:93` to `120`). Inference: a call that never returns blocks every later image, and the node waits for its images, so the upload never finishes. ADR-0012's 30 second rule ends the call when the bytes stop, and the processor must return inside that window.
+- The SDK sets no timeout on the processor (`src/gfx.cpp:93` to `120`). Inference: a call that never returns blocks every later image, and the node waits for its images, so the upload never finishes. ADR-0012's 30 second rule ends the call when the bytes stop, and the processor must return inside that window. Kumo's processor returns after 10 s and cancels the render (measured 2026-11-04).
 - A processor that returns false, or a size of 0, drops that one image, and the upload goes on without it (`src/gfx.cpp:136` to `200`, `src/megaclient.cpp:5040`).
 - `MegaGfxProcessor::supportedImageFormats` defaults to `"all"` (`src/megaapi.cpp:6805`). Then every upload reaches `readBitmap`. Kumo's processor returns an explicit list instead.
 - The processor object belongs to the caller, and it must outlive the `MegaApi`. The SDK keeps only a raw pointer to it (`include/mega/gfx/external.h:35`). The SDK takes the provider's implementation (`src/megaapi_impl.cpp:7306` to `7310`), and the caller frees the wrapper (`include/megaapi.h:12459`).
@@ -42,7 +42,7 @@ The options:
 | Construct `MegaApi` in Objective-C++ and call the C++ API for every call Kumo makes | None | This is what the spike does. Kumo's Swift code would call a facade in place of `MEGASdk`. |
 | Construct `MEGASdk` with a throwaway `MegaApi`, then replace its private `megaApi` | None | Writes a private property. Not tested. Inference: the bindings' listeners and `deleteMegaApi` use the same property. |
 
-I recommend the second route. It keeps ADR-0009 as written, and the facade can stay small, covering only the calls the app makes. [How does Kumo wire the graphics processor into uploads and downloads?](https://github.com/ranokay/kumo/issues/47) chose it, in ADR-0019. Not tested: the Swift bindings with a provider-backed `MegaApi`.
+I recommend the second route. It keeps ADR-0009 as written, and the facade can stay small, covering only the calls the app makes. [How does Kumo wire the graphics processor into uploads and downloads?](https://github.com/ranokay/kumo/issues/47) chose it, in ADR-0019. Kumo's Objective-C++ layer constructs it, and the app, the SDK suite and Kumo Dev run it (2026-11-04).
 
 ## Whether GfxProcCG can serve (question 2)
 
@@ -201,7 +201,55 @@ Added on 2026-10-28, on macOS 27.2 and an Apple M3 Pro, for [How does Kumo wire 
 - ImageIO's thumbnail call didn't decode the whole PNG or TIFF. The 192-megapixel PNG peaked at 38.6 MiB, not the 732 MiB its pixels take. The 860 MiB in the RAW table comes from RAW's `always` mode alone.
 - Both applied the EXIF orientation. The rotated JPEG came back 750 by 1000.
 - QuickLook's image always has an alpha channel, opaque or not, so a processor that writes PNG only for transparent thumbnails has to check pixels, as `KumoGfx.mm` does. The transparent PNG's corner pixel came back fully transparent.
-- Not measured: QuickLook on more PDF, video and RAW files than the tables above, concurrent requests, and cancelling a request at a deadline.
+- Cancelling at a deadline and concurrent requests are measured below (2026-11-04). QuickLook on more PDF, video and RAW files than the tables above is GFX-1 and GFX-6.
+
+## Kumo's processor, measured 2026-11-04
+
+Added on 2026-11-04, on macOS 27.2 (26B123) and an Apple M3 Pro, for [#73](https://github.com/ranokay/kumo/issues/73). These are Kumo's shipping renderer (`Logic/Sources/KumoGfx`) and its processor in `MegaSDK/KumoMegaSDK.mm`, built at the pin. The logic runs are `mise run test` (GFX-1 to GFX-3), the SDK runs `mise run sdk-tests` (GFX-3 to GFX-9), and the live runs `mise run live-tests -- --only GFX` (GFX-5, GFX-7).
+
+### The staged file has no extension
+
+`createItem` and `modifyItem` clone into `Uploads/<domain>/<16 hex>` (`Extension/ContentsUploading.swift:185`, `:221`), and the app uploads that clone (`Logic/Sources/KumoLogic/Accounts/AccountUploads.swift:242-248`). The SDK decides by the cloud name (`Transfer::thumbnailName`, `src/transfer.cpp:977-1000`) and passes it as `readBitmap`'s first argument (`src/gfx/external.cpp:32`). QuickLook derives a missing content type from the file's extension, so on an extensionless clone it rendered nothing for every kind: with no `contentType`, an extensionless copy of each sample failed with `QLThumbnailErrorDomain` Code 102. Setting `QLThumbnailGenerationRequest.contentType` from the cloud name's extension (`QLThumbnailGenerationRequest.h:45-49`) rendered all thirteen samples at 1000 px: JPEG, PNG, HEIC, HEIF, TIFF, GIF, WebP, AVIF, BMP, a Nikon NEF, a PDF, an MP4 and a transparent PNG.
+
+The SDK's matcher lowercases the extension with `character | ' '` (`src/utils.cpp:4066-4091`) and requires a `.` right after the first `strstr` hit (`src/gfx.cpp:433-462`), so the list string ends in a dot, and `.avi` must come before `.avif` and `.tif` before `.tiff`, or the first hit fails the boundary check.
+
+### Cancelling a QuickLook request at the deadline
+
+Method: a 16000 by 12000 uncompressed gray TIFF with noise, made at run time (183 MB, not committed), renders in 246 to 438 ms. Three cold copies ran through `GfxRenderer` with a 100 ms deadline and a real `QuickLookGfxRendering`. The test is GFX-3's "a real QuickLook request is cancelled at its deadline"; the numbers it printed on 2026-11-04:
+
+| Run | In flight at cancel | Cancel returned | Completion arrived | Error |
+|---|---|---|---|---|
+| 1 | yes | 107 ms | 226 ms | QLThumbnailErrorDomain 5, "Thumbnail request cancelled" |
+| 2 | yes | 108 ms | 291 ms | the same |
+| 3 | yes | 110 ms | 319 ms | the same |
+
+After each cancel the next render of a normal photo succeeded. So `cancelRequest:` stops the request, and a completion still arrives 120 to 210 ms after the call returned. Kumo's renderer gives each request its own semaphore and result box, marks the box abandoned at the deadline, and drops that late image; the defect in `GfxProcCG.mm` (a late completion writing `data` and signalling the next call's semaphore) has no counterpart. The shipped deadline is 10 s; no real file reached it, and the cancellation path is the same code with a shorter deadline.
+
+### Concurrent renders across Accounts
+
+Method: two test Accounts, each with its own `MegaApi` and processor, uploading at the same time.
+
+- With a barrier: a `GfxRendering` wrapper holds each Account's render until the other Account's render has started (5 s timeout). Both uploads got both images and the barrier never timed out, so the two processors render at once; a serialised pair would have waited out the timeout. Each Account's preview matched its own file: 1000 by 665 for the NEF and 1000 by 1000 for a 12000 by 12000 TIFF. This is GFX-8.
+- Without a barrier: five pairs of uploads of two large TIFFs (16000 by 12000 and 16000 by 10000, about 120 to 235 ms a render). The wrapper recorded each render's start and completion. All five pairs overlapped:
+
+| Pair | First Account | Second Account | Overlap |
+|---|---|---|---|
+| 0 | 0 to 148 ms | 51 to 238 ms | yes |
+| 1 | 25 to 235 ms | 0 to 127 ms | yes |
+| 2 | 30 to 230 ms | 0 to 124 ms | yes |
+| 3 | 12 to 227 ms | 0 to 121 ms | yes |
+| 4 | 11 to 228 ms | 0 to 120 ms | yes |
+
+The measurement runs only while `$TMPDIR/kumo-gfx-measure` exists, so the suites skip it.
+
+### What the real runs showed
+
+- GFX-6: `photo.jpg`, `raw.nef`, `clip.mp4` and `page.pdf` uploaded from extensionless clones with both images, read back at 200 by 200 and a preview inside 1000 px. `notes.txt` got neither, and so did a `.jpg` whose bytes QuickLook can't read. `IMG_0001.JPG` and `_MG_1.NEF` got both, so the SDK's lowercase match and the content type lookup agree.
+- GFX-4: a new file and a new Version each got both images.
+- GFX-5: a file uploaded outside the staging folder got neither image, and downloading it (with a `.jpg` local name, so the SDK's fill-in really asked) added none 5 s and 10 s later.
+- GFX-7: Kumo Dev, signed and sandboxed, uploaded a photo placed in its Drive; the test CLI read a 200 by 200 thumbnail and a 1000 by 665 preview back from MEGA.
+- Kumo's downloads land at `Downloads/<identifier>`, with no extension, so the SDK's fill-in check `isgfx(localname)` never passes in the app (`src/transfer.cpp:1269-1290`). The path refusal is the second guard, and the live GFX-5 run confirms no images arrive.
+- GFX-9: releasing a `KumoMegaClient` while a 16000 by 12000 TIFF render ran finished that render before the renderer died, with no crash.
 
 ## Findings that contradict ADR-0017 and another note
 
@@ -217,9 +265,9 @@ ADR-0019 settles findings 1, 2 and 4. ADR-0005 and ADR-0006 record finding 5, an
 
 - The Swift bindings with a provider-backed `MegaApi`. Only the C++ route was built and run.
 - `MEGABackgroundMediaUpload` end to end, with `putThumbnail` and `backgroundMediaUploadComplete`. The code was read, not run.
-- A processor that hangs or returns late. The timeout behaviour is from code only.
-- Concurrent uploads. The single gfx thread is from code, and the spike ran one upload at a time.
-- File types beyond the samples: DNG, GIF, WebP, TIFF, transparent HEIC, and multi-page PDFs beyond their first page. The only camera RAW was one Canon CR3.
+- A processor that hangs or returns late. Measured on 2026-11-04: the deadline cancels the request and the upload finishes without images (GFX-3).
+- Concurrent uploads. Measured on 2026-11-04: two Accounts' render windows overlapped in 5 of 5 runs (GFX-8).
+- File types beyond the samples: DNG, transparent HEIC, and PDFs beyond their first page. Kumo's committed samples cover GIF, WebP, TIFF, AVIF, BMP, HEIF and one Nikon NEF (GFX-1, GFX-6).
 - Real video. The 4K sample is a 10 s test pattern, so QuickLook's frame choice on real footage is unobserved.
 - Real photographs. The JPEG and HEIC samples are noise, which decodes at about the same speed as a photo of the same size, but that's inference.
 - Dedupe across folders and names. Observed within one folder and one name. The fingerprint search reaches further, but that's from code.

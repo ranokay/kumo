@@ -2,12 +2,76 @@
 
 #include "megaapi.h"
 
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
+
+/// Adapts Kumo's renderer to the SDK's `MegaGfxProcessor`. The SDK keeps a raw
+/// pointer to it and calls it from one graphics thread, between `readBitmap`
+/// and `freeBitmap`. The client owns it and destroys it after its `MegaApi` has
+/// joined that thread.
+class KumoGfxProcessor : public mega::MegaGfxProcessor {
+ public:
+  explicit KumoGfxProcessor(id<KumoMegaGfxRenderer> renderer)
+      : renderer_(renderer),
+        imageFormats_([renderer imageFormats].UTF8String),
+        videoFormats_([renderer videoFormats].UTF8String) {}
+
+  ~KumoGfxProcessor() override { freeBitmap(); }
+
+  bool readBitmap(const char *name, const char *path) override {
+    @autoreleasepool {
+      return [renderer_ readFileNamed:@(name) atPath:@(path)];
+    }
+  }
+
+  int getWidth() override { return static_cast<int>([renderer_ imageWidth]); }
+
+  int getHeight() override { return static_cast<int>([renderer_ imageHeight]); }
+
+  int getBitmapDataSize(int width, int height, int px, int py, int rw, int rh, int hint)
+      override {
+    @autoreleasepool {
+      data_ = [renderer_ imageDataForWidth:width
+                                    height:height
+                                        px:px
+                                        py:py
+                                        rw:rw
+                                        rh:rh
+                                  allowsPNG:(hint & mega::MegaGfxProcessor::GFX_HINT_FORMAT_PNG) != 0];
+      return data_ ? static_cast<int>(data_.length) : 0;
+    }
+  }
+
+  bool getBitmapData(char *bitmapData, size_t size) override {
+    if (!data_ || size != data_.length) {
+      return false;
+    }
+    std::memcpy(bitmapData, data_.bytes, size);
+    return true;
+  }
+
+  void freeBitmap() override {
+    @autoreleasepool {
+      [renderer_ freeImage];
+      data_ = nil;
+    }
+  }
+
+  const char *supportedImageFormats() override { return imageFormats_.c_str(); }
+
+  const char *supportedVideoFormats() override { return videoFormats_.c_str(); }
+
+ private:
+  id<KumoMegaGfxRenderer> renderer_;
+  std::string imageFormats_;
+  std::string videoFormats_;
+  NSData *__strong data_;
+};
 
 struct KumoMegaClientState {
   std::string accountLabel;
@@ -40,6 +104,9 @@ struct KumoMegaClientState {
   /// Every transfer this client starts carries this in its app data, so the
   /// global listener can tell its own downloads from a resumed one.
   NSString *__strong runID;
+  /// The SDK's graphics processor. It must outlive `api`, which owns the
+  /// graphics thread that calls it, so it is declared before it.
+  std::unique_ptr<KumoGfxProcessor> gfx;
   std::unique_ptr<mega::MegaApi> api;
 };
 
@@ -643,19 +710,36 @@ NSString *KumoUserAgent() {
 }
 
 - (instancetype)initWithBasePath:(NSString *)basePath {
-  return [self initWithBasePath:basePath accountLabel:nil];
+  return [self initWithBasePath:basePath accountLabel:nil gfx:nil];
 }
 
 - (instancetype)initWithBasePath:(NSString *)basePath
                     accountLabel:(NSString *)accountLabel {
+  return [self initWithBasePath:basePath accountLabel:accountLabel gfx:nil];
+}
+
+- (instancetype)initWithBasePath:(NSString *)basePath
+                    accountLabel:(NSString *)accountLabel
+                             gfx:(id<KumoMegaGfxRenderer>)gfx {
   self = [super init];
   if (self) {
     KumoConfigureSDKLogging();
     _state = std::make_unique<KumoMegaClientState>();
     _state->accountLabel = accountLabel ? accountLabel.UTF8String : "";
     _state->runID = [[NSUUID UUID] UUIDString];
-    _state->api = std::make_unique<mega::MegaApi>("", basePath.UTF8String,
-                                                  [KumoMegaClient userAgent].UTF8String);
+    const char *userAgent = [KumoMegaClient userAgent].UTF8String;
+    if (gfx) {
+      _state->gfx = std::make_unique<KumoGfxProcessor>(gfx);
+      mega::MegaGfxProvider *provider =
+          mega::MegaGfxProvider::createExternalInstance(_state->gfx.get());
+      _state->api = std::make_unique<mega::MegaApi>("", provider, basePath.UTF8String,
+                                                    userAgent);
+      // The SDK took the provider's implementation. The wrapper is the caller's
+      // to free once the constructor returns (`include/megaapi.h:12450-12464`).
+      delete provider;
+    } else {
+      _state->api = std::make_unique<mega::MegaApi>("", basePath.UTF8String, userAgent);
+    }
     // The SDK's cURL logging carries the raw session ID; keep it off for good.
     _state->api->setLogExtraForModules(false, false);
     if (!_state->accountLabel.empty()) {

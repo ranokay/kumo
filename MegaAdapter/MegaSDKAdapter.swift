@@ -1,4 +1,5 @@
 import Foundation
+import KumoGfx
 import KumoLogic
 import KumoMega
 import Synchronization
@@ -68,8 +69,27 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 
   let downloadState = Mutex(DownloadState())
 
-  public init(cacheDirectory: URL, accountLabel: String? = nil) {
-    let client = KumoMegaClient(basePath: cacheDirectory.path, accountLabel: accountLabel)
+  public init(
+    cacheDirectory: URL,
+    accountLabel: String? = nil,
+    uploadStagingDirectory: URL? = nil,
+    renderer: GfxRenderer? = nil
+  ) {
+    let gfx: MegaGfxBridge?
+    if let renderer {
+      gfx = MegaGfxBridge(renderer: renderer)
+    } else if let uploadStagingDirectory {
+      gfx = MegaGfxBridge(uploadStagingDirectory: uploadStagingDirectory)
+    } else {
+      // No staging folder means no processor: this client makes no images, so
+      // its downloads add none to MEGA either.
+      gfx = nil
+    }
+    let client = KumoMegaClient(
+      basePath: cacheDirectory.path,
+      accountLabel: accountLabel,
+      gfx: gfx
+    )
     self.client = client
     let (stream, continuation) = AsyncStream.makeStream(
       of: MegaDownloadCompletion.self,
