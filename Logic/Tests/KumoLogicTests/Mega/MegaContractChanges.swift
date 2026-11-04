@@ -63,7 +63,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not progress.
+      }
       let root = try await mega.rootNode()
       let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
       let local = try writeChangeFile(named: "renamed.txt")
@@ -101,7 +103,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not progress.
+      }
       let bin = try await mega.rubbishNode()
       #expect(bin == context.fixture.rubbishNode, "the Rubbish Bin differs from the fixture")
       #expect(bin.kind == .folder)

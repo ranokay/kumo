@@ -66,6 +66,11 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   /// longer needs, so this only bounds the app's launch, not the answer.
   static let defaultThumbnailLaunchWait: TimeInterval = 60
 
+  /// A write that has no progress frames to report.
+  private static let noProgress: @Sendable (SocketProgress) -> Void = { _ in
+    // Creations, modifies and deletes only answer at the end.
+  }
+
   let variant: Variant
   let limiter: AppLaunchLimiter
   let launcher: any AppLaunching
@@ -154,8 +159,9 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
         name: name,
         kind: kind == .folder ? "folder" : "file"
       ),
-      timeout: downloadTimeout
-    ) { _ in }
+      timeout: downloadTimeout,
+      progress: Self.noProgress
+    )
     switch answer {
     case .creationBegun(let answerID, let item):
       guard answerID == id else { throw Failure.malformedAnswer }
@@ -224,8 +230,9 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   ) throws -> SocketItem {
     let answer = try perform(
       .modify(id: id, domain: domain, item: item, parent: parent, name: name),
-      timeout: uploadTimeout
-    ) { _ in }
+      timeout: uploadTimeout,
+      progress: Self.noProgress
+    )
     switch answer {
     case .modified(let answerID, let item):
       guard answerID == id else { throw Failure.malformedAnswer }
@@ -243,8 +250,9 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   func delete(id: UUID, domain: String, item: String, recursive: Bool) throws {
     let answer = try perform(
       .delete(id: id, domain: domain, item: item, recursive: recursive),
-      timeout: uploadTimeout
-    ) { _ in }
+      timeout: uploadTimeout,
+      progress: Self.noProgress
+    )
     switch answer {
     case .deleted(let answerID):
       guard answerID == id else { throw Failure.malformedAnswer }

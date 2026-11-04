@@ -3,28 +3,6 @@ import Foundation
 import KumoLogic
 import Synchronization
 
-final class ManualKumoClock: KumoClock, @unchecked Sendable {
-  private let lock = NSLock()
-  private var current = Date(timeIntervalSince1970: 1_800_000_000)
-
-  var now: Date {
-    lock.lock()
-    defer { lock.unlock() }
-    return current
-  }
-
-  // The clock protocol is async; the limiter only reads `now`.
-  // swiftlint:disable:next async_without_await
-  func sleep(for _: TimeInterval) async throws {
-  }
-
-  func advance(by interval: TimeInterval) {
-    lock.lock()
-    current = current.addingTimeInterval(interval)
-    lock.unlock()
-  }
-}
-
 final class AppServerBox: @unchecked Sendable {
   private let lock = NSLock()
   private var stored: FakeExtensionApp?

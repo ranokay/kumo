@@ -161,7 +161,12 @@ private final class OpenedApp {
   }
 
   func openWithTextEdit(_ url: URL) throws {
-    let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+    guard
+      let textEdit = NSWorkspace.shared.urlForApplication(
+        withBundleIdentifier: "com.apple.TextEdit")
+    else {
+      throw LiveFailure.unexpected("TextEdit is not installed")
+    }
     let semaphore = DispatchSemaphore(value: 0)
     let result = OpenResult()
     let configuration = NSWorkspace.OpenConfiguration()

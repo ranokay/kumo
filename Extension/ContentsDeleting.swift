@@ -53,9 +53,9 @@ extension KumoFileProviderExtension {
   /// the item is deleted for good (ADR-0005).
   func deleteItem(
     identifier: NSFileProviderItemIdentifier,
-    baseVersion version: NSFileProviderItemVersion,
+    baseVersion _: NSFileProviderItemVersion,
     options: NSFileProviderDeleteItemOptions = [],
-    request: NSFileProviderRequest,
+    request _: NSFileProviderRequest,
     completionHandler: @escaping (Error?) -> Void
   ) -> Progress {
     let progress = Progress(totalUnitCount: -1)

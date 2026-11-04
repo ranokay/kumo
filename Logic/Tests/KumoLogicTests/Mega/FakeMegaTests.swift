@@ -82,12 +82,16 @@ struct FakeMegaTests {
       email: firstFixture.account.email,
       password: MegaFixtures.fakePassword
     )
-    try await first.fetchNodes { _ in }
+    try await first.fetchNodes { _ in
+      // The fake answers at once; this test only needs the tree in each client.
+    }
     _ = try await second.signIn(
       email: secondFixture.account.email,
       password: MegaFixtures.fakePassword
     )
-    try await second.fetchNodes { _ in }
+    try await second.fetchNodes { _ in
+      // The fake answers at once; this test only needs the tree in each client.
+    }
 
     #expect(try await first.storageState() == .green)
     #expect(try await second.storageState() == .green)

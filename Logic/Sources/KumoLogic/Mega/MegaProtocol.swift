@@ -293,7 +293,9 @@ extension MegaProtocol {
   public func uploadFile(at url: URL, named name: String, in parent: MegaHandle) async throws
     -> MegaNode
   {
-    try await uploadFile(at: url, named: name, in: parent) { _ in }
+    try await uploadFile(at: url, named: name, in: parent) { _ in
+      // This overload's caller does not need the byte counts.
+    }
   }
 
   public func uploadFile(

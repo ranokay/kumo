@@ -2,6 +2,10 @@ import Foundation
 import ImageIO
 import KumoLogic
 
+private let noFetchProgress: @Sendable (MegaFetchProgress) -> Void = { _ in
+  // The CLI prints the rows it needs after the fetch.
+}
+
 enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
   case usage
   case missing(component: String, path: String)
@@ -123,7 +127,7 @@ enum KumoMegaCLI {
   static func list(service: String, path: String, recursive: Bool) async throws {
     try await withSignedInAdapter(service: service) { mega, account in
       print("ACCOUNT handle=\(hex(account.userHandle)) email=\(account.email)")
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       print(describe(node))
       if node.kind == .folder {
@@ -134,7 +138,7 @@ enum KumoMegaCLI {
 
   static func download(service: String, path: String, to destination: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       let url = URL(fileURLWithPath: destination)
       try await mega.download(node.handle, as: MegaDownloadToken(), to: url) { progress in
@@ -149,7 +153,7 @@ enum KumoMegaCLI {
 
   static func sessions(service: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       print("CLIENT userAgent=\(mega.clientUserAgent())")
       let sessions = try await mega.sessions()
       for session in sessions.sorted(by: { $0.creationDate < $1.creationDate }) {
@@ -163,7 +167,7 @@ enum KumoMegaCLI {
   static func makeFolder(service: String, parent: String, name: String) async throws {
     try requireTestPath(parent)
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let folder = try await resolveFolder(parent, in: mega)
       let created = try await mega.createFolder(named: name, in: folder.handle)
       print(describe(created))
@@ -173,7 +177,7 @@ enum KumoMegaCLI {
   static func add(service: String, parent: String, file: String) async throws {
     try requireTestPath(parent)
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let folder = try await resolveFolder(parent, in: mega)
       let url = URL(fileURLWithPath: file)
       let node = try await mega.uploadFile(
@@ -187,7 +191,7 @@ enum KumoMegaCLI {
   static func version(service: String, path: String, file: String) async throws {
     try requireTestPath(path)
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       guard node.kind == .file, let parent = node.parent else {
         throw KumoMegaCLIError.notAFile(path: path)
@@ -201,7 +205,7 @@ enum KumoMegaCLI {
   static func rename(service: String, path: String, name: String) async throws {
     try requireTestPath(path)
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       let renamed = try await mega.rename(node.handle, to: name)
       print(describe(renamed))
@@ -212,7 +216,7 @@ enum KumoMegaCLI {
     try requireTestPath(path)
     try requireTestPath(destination)
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       let folder = try await resolveFolder(destination, in: mega)
       let moved = try await mega.move(node.handle, to: folder.handle)
@@ -223,7 +227,7 @@ enum KumoMegaCLI {
   static func remove(service: String, path: String) async throws {
     try requireTestPath(path)
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       try await mega.remove(node.handle)
       print("REMOVED \(hex(node.handle)) \(path)")
@@ -369,7 +373,7 @@ extension KumoMegaCLI {
   /// the next newer node (`docs/research/mega-node-handles.md`).
   static func versions(service: String, path: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       guard node.kind == .file else { throw KumoMegaCLIError.notAFile(path: path) }
       for version in try await mega.versions(of: node.handle) {
@@ -382,7 +386,7 @@ extension KumoMegaCLI {
   /// there what Kumo trashed or deleted for good.
   static func rubbish(service: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let bin = try await mega.rubbishNode()
       print("RUBBISH \(describe(bin))")
       try await printChildren(of: bin, in: mega, recursive: false)

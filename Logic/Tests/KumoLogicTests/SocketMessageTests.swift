@@ -81,6 +81,8 @@ struct SocketMessageTests {
   }
 
   @Test func uploadRoundTrips() throws {
+    let uploadPath = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Uploads/domain/0123456789abcdef").path
     let request = SocketMessage.request(
       .upload(
         id: id,
@@ -90,7 +92,7 @@ struct SocketMessageTests {
         parent: nil,
         name: "notes.txt",
         kind: "file",
-        path: "/Users/me/Library/Group Containers/group/Uploads/domain/0123456789abcdef"
+        path: uploadPath
       )
     )
     let data = try JSONEncoder().encode(request)
