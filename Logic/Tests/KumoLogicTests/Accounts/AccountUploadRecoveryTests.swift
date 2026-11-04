@@ -56,8 +56,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
       logger: nil,
       holding: false,
       claims: claims,
-      onWrite: {},
-      onReload: {}
+      onWrite: {
+        // This test only reads the store after the applier runs.
+      },
+      onReload: {
+        // This test only reads the store after the applier runs.
+      }
     )
     applier.receive(
       .changes(
@@ -213,8 +217,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
       logger: nil,
       holding: false,
       claims: claims,
-      onWrite: {},
-      onReload: {}
+      onWrite: {
+        // This test only reads the store after the applier runs.
+      },
+      onReload: {
+        // This test only reads the store after the applier runs.
+      }
     )
     applier.receive(
       .changes(
@@ -283,8 +291,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
       logger: nil,
       holding: false,
       claims: claims,
-      onWrite: {},
-      onReload: {}
+      onWrite: {
+        // This test only reads the store after the applier runs.
+      },
+      onReload: {
+        // This test only reads the store after the applier runs.
+      }
     )
     applier.receive(
       .changes(

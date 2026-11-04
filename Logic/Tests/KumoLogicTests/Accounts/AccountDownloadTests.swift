@@ -219,7 +219,9 @@ struct AccountDownloadTests {
       await router.handle(
         .fetchContents(
           id: fetchID, domain: harness.engine.domainIdentifier, item: signedIn.row.identifier.hex),
-        send: { _ in }
+        send: { _ in
+          // The fetch is not observed through progress in this test.
+        }
       )
     }
     #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
@@ -227,7 +229,9 @@ struct AccountDownloadTests {
     let cancel = await router.handle(
       .cancelFetch(
         id: fetchID, domain: harness.engine.domainIdentifier, item: signedIn.row.identifier.hex),
-      send: { _ in }
+      send: { _ in
+        // The fetch is not observed through progress in this test.
+      }
     )
     #expect(cancel == .cancelled(id: fetchID))
     #expect(await call.value == .cancelled(id: fetchID))
