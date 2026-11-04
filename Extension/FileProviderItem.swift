@@ -50,10 +50,13 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
       return [.allowsReading, .allowsContentEnumerating, .allowsAddingSubItems, .allowsWriting]
     }
     if value.inTrash {
-      // An item in the Trash can be put back (a move out) or deleted for good.
+      // Finder gates File > Put Back on `allowsTrashing` even for an item that
+      // is already in the Trash; without it the menu item is greyed out
+      // (`docs/research/put-back.md`). The item can also be deleted for good or
+      // moved out, which is what put-back asks the provider to do.
       var values: NSFileProviderItemCapabilities = [
         .allowsReading, .allowsWriting, .allowsEvicting, .allowsReparenting,
-        .allowsRenaming, .allowsDeleting,
+        .allowsRenaming, .allowsDeleting, .allowsTrashing,
       ]
       if value.kind == .folder {
         values.insert(.allowsContentEnumerating)

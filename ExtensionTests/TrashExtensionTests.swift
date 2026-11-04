@@ -32,7 +32,9 @@ struct TrashExtensionTests {
     #expect(item.parentItemIdentifier == .trashContainer)
     #expect(item.filename == "trashed.txt")
     let capabilities = try #require(item as? FileProviderItem).capabilities
-    #expect(!capabilities.contains(.allowsTrashing), "a trashed item can be trashed again")
+    #expect(
+      capabilities.contains(.allowsTrashing),
+      "Finder gates File > Put Back on allowsTrashing")
     #expect(capabilities.contains(.allowsDeleting))
   }
 
