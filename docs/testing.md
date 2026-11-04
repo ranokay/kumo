@@ -278,10 +278,17 @@ From ADR-0019.
 
 | ID | Scenario | Layers |
 |---|---|---|
-| GFX-1 | The processor renders a sample of each kind it lists | Logic |
-| GFX-2 | The processor refuses a path outside the upload staging folder | Logic |
-| GFX-3 | A render that passes the 10-second deadline is cancelled, and the file uploads without images | Logic |
+| GFX-1 | Every listed kind, staged as the extensionless clone the extension makes, renders once through QuickLook: a 200 px square thumbnail with the SDK's crop and a preview inside 1000 px, JPEG at 0.85 except a transparent thumbnail, with no metadata. The list strings end in a dot and the SDK's own matcher accepts every entry, uppercase names included. | Logic |
+| GFX-2 | The processor refuses a path outside the upload staging folder: a sibling sharing the prefix, a `..` path and a symlink pointing out | Logic |
+| GFX-3 | A render past the deadline is cancelled, returns false and isn't retried; a completion that arrives late can't reach the next file. An upload whose render passes the deadline finishes with neither image, and the same client's next upload gets both. | Logic, SDK |
 | GFX-4 | A new file and a new Version upload with both images | SDK |
+| GFX-5 | A file uploaded from outside the staging folder gets no images, and downloading it adds none well past the fill-in's 1.3 s | SDK, Live |
+| GFX-6 | Photo, camera RAW, video and PDF get both images through the real format lists; a text file and an unreadable photo get none; uppercase cloud names get both | SDK |
+| GFX-7 | A photo placed in Kumo Dev's Drive uploads with both images, which the test CLI reads back | Live |
+| GFX-8 | Two Accounts render at once, each on its own processor: a barrier holds each render until the other has started, and each Account's preview is its own file's | SDK |
+| GFX-9 | A client released during a render keeps its renderer alive until the render finishes | SDK |
+
+The samples are in `TestSamples/`, and `TestSamples/README.md` records where each comes from and its licence. GFX-8's barrier-free measurement runs only while `$TMPDIR/kumo-gfx-measure` exists, so a normal suite run skips its extra uploads; the numbers it printed are in `docs/research/mega-gfx-processor.md`.
 
 ### DIAG: diagnostics
 

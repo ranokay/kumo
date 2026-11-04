@@ -30,7 +30,11 @@ final class AccountService {
     registry = AccountRegistry(url: variant.accountRegistryURL)
     sessions = KeychainSessionStore(service: variant.keychainService)
     fileProvider = KumoFileProviderManager(logger: logger)
-    megaFactory = MegaSDKFactory(directory: variant.megaSDKDirectoryURL)
+    megaFactory = MegaSDKFactory(
+      directory: variant.megaSDKDirectoryURL,
+      uploadStagingDirectory: variant.uploadStagingURL,
+      logger: logger
+    )
     macEvents = SystemMacEvents(logger: logger)
   }
 

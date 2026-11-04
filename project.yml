@@ -29,6 +29,8 @@ targets:
       - target: KumoMega
         embed: true
       - package: KumoLogic
+      - package: KumoLogic
+        product: KumoGfx
     configFiles:
       Debug: Config/Kumo.xcconfig
       Release: Config/Kumo.xcconfig
@@ -60,6 +62,8 @@ targets:
       - target: KumoMega
         embed: true
       - package: KumoLogic
+      - package: KumoLogic
+        product: KumoGfx
     configFiles:
       Debug: Config/Kumo Dev.xcconfig
       Release: Config/Kumo Dev.xcconfig
@@ -186,6 +190,8 @@ targets:
       - target: KumoMega
         embed: false
       - package: KumoLogic
+      - package: KumoLogic
+        product: KumoGfx
     configFiles:
       Debug: Config/MegaSDK.xcconfig
       Release: Config/MegaSDK.xcconfig
@@ -202,12 +208,14 @@ targets:
     platform: macOS
     sources:
       - MegaAdapter
-      - Tools/Support
+      - Tools/Support/TestAccountKeychain.swift
       - Tools/kumo-mega
     dependencies:
       - target: KumoMega
         embed: false
       - package: KumoLogic
+      - package: KumoLogic
+        product: KumoGfx
     configFiles:
       Debug: Config/MegaSDK.xcconfig
       Release: Config/MegaSDK.xcconfig
@@ -237,6 +245,8 @@ targets:
       - target: KumoMega
         embed: false
       - package: KumoLogic
+      - package: KumoLogic
+        product: KumoGfx
       - package: KumoLogic
         product: KumoMegaFake
     configFiles:

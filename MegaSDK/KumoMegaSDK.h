@@ -143,8 +143,41 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 
 @end
 
+/// What Kumo's graphics processor asks a renderer for. It mirrors
+/// `mega::MegaGfxProcessor` (`include/megaapi.h:172-320`) so the Objective-C++
+/// processor can forward each call without deciding anything itself.
+///
+/// The SDK calls one file at a time on its own graphics thread, between
+/// `readFileNamed:atPath:` and `freeImage`.
+@protocol KumoMegaGfxRenderer <NSObject>
+
+/// Reads one file and renders it. `name` is the cloud name, which carries the
+/// file's extension; `path` is the upload's staged clone, which doesn't.
+- (BOOL)readFileNamed:(NSString *)name atPath:(NSString *)path;
+/// The rendered image's width, or 0 when no image is loaded.
+- (NSInteger)imageWidth;
+/// The rendered image's height, or 0 when no image is loaded.
+- (NSInteger)imageHeight;
+/// Scales the image to `width` by `height`, cuts (`px`, `py`, `rw`, `rh`) and
+/// encodes it. `allowsPNG` is the SDK's `GFX_HINT_FORMAT_PNG`.
+- (nullable NSData *)imageDataForWidth:(NSInteger)width
+                                height:(NSInteger)height
+                                    px:(NSInteger)px
+                                    py:(NSInteger)py
+                                    rw:(NSInteger)rw
+                                    rh:(NSInteger)rh
+                              allowsPNG:(BOOL)allowsPNG;
+/// Releases the current image.
+- (void)freeImage;
+/// The extension list the SDK's `supportedImageFormats` reads: `.jpg.png.`.
+- (NSString *)imageFormats;
+/// The extension list the SDK's `supportedVideoFormats` reads.
+- (NSString *)videoFormats;
+
+@end
+
 /// One Account's MegaApi. Kumo constructs it here instead of through MEGA's
-/// Objective-C bindings, so a later ticket can hand it a graphics processor
+/// Objective-C bindings, so it can hand it Kumo's graphics processor
 /// (ADR-0019). The user agent is `Kumo/<version> (macOS <version>)`.
 @interface KumoMegaClient : NSObject
 
@@ -161,7 +194,15 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// becomes the SDK's logging name and labels lines logged on this client's
 /// worker thread.
 - (instancetype)initWithBasePath:(NSString *)basePath
+                    accountLabel:(nullable NSString *)accountLabel;
+
+/// `gfx` becomes this client's `MegaGfxProcessor`; nil builds a MegaApi with no
+/// processor, so the SDK makes no images for its uploads or downloads. The
+/// client keeps `gfx` alive until after its `MegaApi` has joined the graphics
+/// thread, so a render in progress at teardown finishes before `gfx` dies.
+- (instancetype)initWithBasePath:(NSString *)basePath
                     accountLabel:(nullable NSString *)accountLabel
+                             gfx:(nullable id<KumoMegaGfxRenderer>)gfx
     NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import KumoLogic
 
 enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
@@ -15,6 +16,7 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
         usage: kumo-mega list <keychain-service> <path> [--recursive]
                kumo-mega versions <keychain-service> <path>
                kumo-mega sessions <keychain-service>
+               kumo-mega images <keychain-service> <path> <destination-directory>
                kumo-mega download <keychain-service> <path> <destination>
                kumo-mega mkdir <keychain-service> <parent-path> <name>
                kumo-mega add <keychain-service> <parent-path> <local-file>
@@ -47,7 +49,7 @@ enum KumoMegaCLI {
       throw KumoMegaCLIError.usage
     }
     switch command {
-    case "list", "versions", "sessions", "download":
+    case "list", "versions", "sessions", "images", "download":
       try await readCommand(command, arguments)
     case "mkdir", "add":
       try await createCommand(command, arguments)
@@ -72,6 +74,9 @@ enum KumoMegaCLI {
       try await versions(service: arguments[1], path: arguments[2])
     case "sessions":
       try await sessions(service: arguments[1])
+    case "images":
+      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+      try await images(service: arguments[1], path: arguments[2], to: arguments[3])
     case "download":
       guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
       try await download(service: arguments[1], path: arguments[2], to: arguments[3])
@@ -265,19 +270,6 @@ enum KumoMegaCLI {
     }
   }
 
-  static func describe(_ node: MegaNode) -> String {
-    let parent = node.parent.map(hex) ?? "-"
-    let kind = node.kind == .folder ? "folder" : "file"
-    let fingerprint = node.fingerprint ?? "-"
-    let size = node.size.map { String($0) } ?? "-"
-    let modified = node.modificationDate.map { String(epoch($0)) } ?? "-"
-    return """
-      NODE handle=\(hex(node.handle)) parent=\(parent) kind=\(kind) size=\(size) \
-      created=\(epoch(node.creationDate)) modified=\(modified) \
-      fingerprint=\(fingerprint) name=\(node.name)
-      """
-  }
-
   /// Signs in as the keychain service's Account and always logs out, whether
   /// the body passed or threw, so the CLI leaves no Session behind.
   private static func withSignedInAdapter<T>(
@@ -317,6 +309,59 @@ enum KumoMegaCLI {
 }
 
 extension KumoMegaCLI {
+  static func describe(_ node: MegaNode) -> String {
+    let parent = node.parent.map(hex) ?? "-"
+    let kind = node.kind == .folder ? "folder" : "file"
+    let fingerprint = node.fingerprint ?? "-"
+    let size = node.size.map { String($0) } ?? "-"
+    let modified = node.modificationDate.map { String(epoch($0)) } ?? "-"
+    return """
+      NODE handle=\(hex(node.handle)) parent=\(parent) kind=\(kind) size=\(size) \
+      created=\(epoch(node.creationDate)) modified=\(modified) \
+      fingerprint=\(fingerprint) name=\(node.name)
+      """
+  }
+
+  /// Writes MEGA's thumbnail and preview for the file at `path` into
+  /// `directory` and describes each: its format, pixel size and byte count. A
+  /// file MEGA holds no image of that kind for prints `none`.
+  static func images(service: String, path: String, to directory: String) async throws {
+    try await withSignedInAdapter(service: service) { mega, _ in
+      try await mega.fetchNodes { _ in }
+      let node = try await resolve(path, in: mega)
+      guard node.kind == .file else { throw KumoMegaCLIError.notAFile(path: path) }
+      let folder = URL(fileURLWithPath: directory, isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      for kind in MegaImageKind.allCases {
+        let url = folder.appendingPathComponent("\(node.name)-\(kind.rawValue)")
+        do {
+          try await mega.image(kind, of: node.handle, to: url)
+          print("IMAGE kind=\(kind.rawValue) \(describeImage(url))")
+        } catch MegaError.noImage {
+          print("IMAGE kind=\(kind.rawValue) none")
+        }
+      }
+    }
+  }
+
+  /// The format, pixel size and byte count of an image MEGA stores, read by
+  /// ImageIO. MEGA pads its images, which ImageIO ignores.
+  static func describeImage(_ url: URL) -> String {
+    guard
+      let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let type = CGImageSourceGetType(source) as String?,
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = properties[kCGImagePropertyPixelWidth] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight] as? Int
+    else {
+      return "unreadable"
+    }
+    let size =
+      (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
+      .int64Value ?? 0
+    return "format=\(type) width=\(width) height=\(height) bytes=\(size)"
+  }
+
   /// The file's Version chain, current first: each older Version is a child of
   /// the next newer node (`docs/research/mega-node-handles.md`).
   static func versions(service: String, path: String) async throws {
