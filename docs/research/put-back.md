@@ -33,11 +33,13 @@ run on one Mac. What Kumo does is decided in
 - A first invocation at 02:00 moved the file locally, but fileproviderd's
   `update-item` for `diffs:parentID` answered `Cocoa 3328` (“feature is not
   supported”) within milliseconds, and MEGA kept the item in the Rubbish Bin.
-  On this branch a content-less `modifyItem` cannot return `featureUnsupported`;
-  `main`'s `forwardMetadataModify` does return it for a rename or move, so the
-  likely cause is an older Kumo Dev extension build that was still serving the
-  call. Which build it was is not confirmed. A later invocation after the
-  current extension was installed applied the move.
+  On this branch a content-less `modifyItem` cannot return `featureUnsupported`
+  (`Extension/ContentsUploading.swift:69-77` forwards a rename or move);
+  `main`'s `forwardMetadataModify` does return it for a rename or move
+  (`6d67e81:Extension/ContentsUploading.swift:68-76`), so the likely cause is an
+  older Kumo Dev extension build that was still serving the call. Which build it
+  was is not confirmed. A later invocation after the current extension was
+  installed applied the move.
 - Cases 2 and 3 were not run: the stop rule was the first case that enables Put
   Back, and case 1 did.
 

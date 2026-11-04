@@ -79,6 +79,8 @@ struct ExtensionFixture {
     )
   }
 
+  // The sample tree lists one node per case the extension tests read.
+  // swiftlint:disable:next function_body_length
   private static func build(
     variant: Variant,
     domainIdentifier: String,

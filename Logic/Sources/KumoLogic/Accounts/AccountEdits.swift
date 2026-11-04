@@ -1,3 +1,7 @@
+// The edit queue and its per-item serialization stay together so their ordering
+// rules are visible in one place.
+// swiftlint:disable file_length
+
 import Foundation
 
 /// Where a change without content puts an item: one of the Account's folders,
@@ -38,6 +42,11 @@ actor AccountEdits {
   private struct DeleteRun: Sendable {
     let id: UUID
     let task: Task<Void, any Error>
+  }
+
+  private struct ChangeOptions: Sendable {
+    let allowArmedEdit: Bool
+    let awaitDelete: Bool
   }
 
   #if KUMO_DEBUG
@@ -90,34 +99,15 @@ actor AccountEdits {
     allowArmedEdit: Bool = true,
     awaitDelete: Bool = true
   ) async throws -> StoredItem {
-    await uploads.awaitRunning(item)
-    let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(item) else { throw UploadFailure.itemMissing }
-    var name = name
-    var destination = destination
-    #if KUMO_DEBUG
-      if allowArmedEdit, let armed = takeArmed(item) {
-        if let armedName = armed.name, !armedName.isEmpty {
-          name = armedName
-        }
-        if let parent = armed.parent {
-          destination = .parent(parent)
-        }
-      }
-    #endif
-    if running[item] == nil, !(awaitDelete && deleting[item] != nil),
-      row.name == name, destination == Self.currentDestination(row)
-    {
-      return row
-    }
-    // One ten-second limit covers the whole change: any older change for the
-    // item it must queue behind, and its own MEGA request. The work itself
-    // carries on when the call fails (ADR-0012).
+    // One ten-second limit covers the whole change: the wait for a running
+    // upload, any older change for the item, and its own MEGA request. The work
+    // itself carries on when the call fails (ADR-0012).
     let task = Task { [weak self] in
       guard let self else { throw UploadFailure.superseded }
-      return try await self.serializedChange(
+      return try await self.performChange(
         item: item, name: name, destination: destination, mega: mega,
-        awaitDelete: awaitDelete)
+        options: ChangeOptions(
+          allowArmedEdit: allowArmedEdit, awaitDelete: awaitDelete))
     }
     do {
       try await CompletionRace.wait(
@@ -131,6 +121,41 @@ actor AccountEdits {
       throw UploadFailure.serverUnreachable
     }
     return try await task.value
+  }
+
+  /// The work behind one change call, after the caller's ten-second race has
+  /// started. The upload wait is inside it so a slow upload cannot push the
+  /// deadline out (ADR-0012).
+  private func performChange(
+    item: ItemIdentifier,
+    name: String,
+    destination: ItemDestination,
+    mega: any MegaProtocol,
+    options: ChangeOptions
+  ) async throws -> StoredItem {
+    await uploads.awaitRunning(item)
+    let reader = ItemStoreReader(url: storeURL)
+    guard let row = try reader.item(item) else { throw UploadFailure.itemMissing }
+    var name = name
+    var destination = destination
+    #if KUMO_DEBUG
+      if options.allowArmedEdit, let armed = takeArmed(item) {
+        if let armedName = armed.name, !armedName.isEmpty {
+          name = armedName
+        }
+        if let parent = armed.parent {
+          destination = .parent(parent)
+        }
+      }
+    #endif
+    if running[item] == nil, !(options.awaitDelete && deleting[item] != nil),
+      row.name == name, destination == Self.currentDestination(row)
+    {
+      return row
+    }
+    return try await serializedChange(
+      item: item, name: name, destination: destination, mega: mega,
+      awaitDelete: options.awaitDelete)
   }
 
   #if KUMO_DEBUG
@@ -276,7 +301,9 @@ extension AccountEdits {
   ) async throws -> StoredItem {
     while true {
       if awaitDelete, let delete = deleting[item] {
-        try await delete.task.value
+        // Only the delete's completion matters here; the next pass reads the
+        // store and either finds the item or reports it missing.
+        _ = try? await delete.task.value
         continue
       }
       if let run = running[item] {
@@ -317,7 +344,6 @@ extension AccountEdits {
     version: SocketItemVersion? = nil,
     mega: any MegaProtocol
   ) async throws {
-    await uploads.awaitRunning(item)
     let run: DeleteRun
     if let existing = deleting[item] {
       // A retry after a timeout joins the delete that is still in flight. It
@@ -327,6 +353,7 @@ extension AccountEdits {
       let id = UUID()
       let task = Task { [weak self] in
         guard let self else { throw UploadFailure.superseded }
+        await self.uploads.awaitRunning(item)
         try await self.serializedDelete(
           id: id, item: item, recursive: recursive, version: version, mega: mega)
       }
@@ -398,3 +425,4 @@ extension AccountEdits {
     try await performDelete(item: item, row: row, mega: mega)
   }
 }
+// swiftlint:enable file_length
