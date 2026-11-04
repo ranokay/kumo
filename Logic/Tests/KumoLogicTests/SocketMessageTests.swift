@@ -3,7 +3,7 @@ import Testing
 
 @testable import KumoLogic
 
-struct SocketMessageTests {
+struct SocketMessageTests {  // swiftlint:disable:this type_body_length
   private let id: UUID
 
   init() throws {
@@ -124,6 +124,15 @@ struct SocketMessageTests {
       let data = try JSONEncoder().encode(message)
       #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
     }
+  }
+
+  @Test func anOlderItemWithoutTrashStateDecodes() throws {
+    let json = Data(
+      #"{"identifier":"0123456789abcdef","parent":null,"name":"notes.txt","kind":"file","size":76,"creationDate":1800000000,"handle":"00000000000000aa"}"#
+        .utf8
+    )
+    let item = try JSONDecoder().decode(SocketItem.self, from: json)
+    #expect(item.inTrash == false)
   }
 
   @Test func uploadDecodesFromPinnedJSON() throws {

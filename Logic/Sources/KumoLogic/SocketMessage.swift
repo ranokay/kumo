@@ -125,6 +125,33 @@ public struct SocketItem: Sendable, Equatable, Codable {
     self.inTrash = inTrash
   }
 
+  private enum CodingKeys: String, CodingKey {
+    case identifier
+    case parent
+    case name
+    case kind
+    case size
+    case creationDate
+    case modificationDate
+    case handle
+    case inTrash
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      identifier: try container.decode(String.self, forKey: .identifier),
+      parent: try container.decodeIfPresent(String.self, forKey: .parent),
+      name: try container.decode(String.self, forKey: .name),
+      kind: try container.decode(String.self, forKey: .kind),
+      size: try container.decodeIfPresent(Int64.self, forKey: .size),
+      creationDate: try container.decode(Double.self, forKey: .creationDate),
+      modificationDate: try container.decodeIfPresent(Double.self, forKey: .modificationDate),
+      handle: try container.decode(String.self, forKey: .handle),
+      inTrash: try container.decodeIfPresent(Bool.self, forKey: .inTrash) ?? false
+    )
+  }
+
   public init(_ item: StoredItem) {
     self.identifier = item.identifier.hex
     self.parent = item.parent?.hex
