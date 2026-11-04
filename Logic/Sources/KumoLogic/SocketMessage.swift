@@ -88,6 +88,29 @@ public enum SocketUploadFailureCode: String, Sendable, Equatable, Codable {
   case directoryNotEmpty
 }
 
+/// The fields of a socket item that are not its identity.
+public struct SocketItemMetadata: Sendable, Equatable {
+  public let parent: String?
+  public let size: Int64?
+  public let creationDate: Double
+  public let modificationDate: Double?
+  public let inTrash: Bool
+
+  public init(
+    parent: String?,
+    size: Int64?,
+    creationDate: Double,
+    modificationDate: Double?,
+    inTrash: Bool = false
+  ) {
+    self.parent = parent
+    self.size = size
+    self.creationDate = creationDate
+    self.modificationDate = modificationDate
+    self.inTrash = inTrash
+  }
+}
+
 /// One item as the socket carries it after a write committed. It is the store
 /// row without its journal sequence, which Finder never reads.
 public struct SocketItem: Sendable, Equatable, Codable {
@@ -103,26 +126,22 @@ public struct SocketItem: Sendable, Equatable, Codable {
   /// reports the Trash container as its parent.
   public let inTrash: Bool
 
-  public init(  // NOSONAR: a socket item mirrors the store row.
+  public init(
     identifier: String,
-    parent: String?,
     name: String,
     kind: String,
-    size: Int64?,
-    creationDate: Double,
-    modificationDate: Double?,
     handle: String,
-    inTrash: Bool = false
+    metadata: SocketItemMetadata
   ) {
     self.identifier = identifier
-    self.parent = parent
+    self.parent = metadata.parent
     self.name = name
     self.kind = kind
-    self.size = size
-    self.creationDate = creationDate
-    self.modificationDate = modificationDate
+    self.size = metadata.size
+    self.creationDate = metadata.creationDate
+    self.modificationDate = metadata.modificationDate
     self.handle = handle
-    self.inTrash = inTrash
+    self.inTrash = metadata.inTrash
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -141,27 +160,33 @@ public struct SocketItem: Sendable, Equatable, Codable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.init(
       identifier: try container.decode(String.self, forKey: .identifier),
-      parent: try container.decodeIfPresent(String.self, forKey: .parent),
       name: try container.decode(String.self, forKey: .name),
       kind: try container.decode(String.self, forKey: .kind),
-      size: try container.decodeIfPresent(Int64.self, forKey: .size),
-      creationDate: try container.decode(Double.self, forKey: .creationDate),
-      modificationDate: try container.decodeIfPresent(Double.self, forKey: .modificationDate),
       handle: try container.decode(String.self, forKey: .handle),
-      inTrash: try container.decodeIfPresent(Bool.self, forKey: .inTrash) ?? false
+      metadata: SocketItemMetadata(
+        parent: try container.decodeIfPresent(String.self, forKey: .parent),
+        size: try container.decodeIfPresent(Int64.self, forKey: .size),
+        creationDate: try container.decode(Double.self, forKey: .creationDate),
+        modificationDate: try container.decodeIfPresent(Double.self, forKey: .modificationDate),
+        inTrash: try container.decodeIfPresent(Bool.self, forKey: .inTrash) ?? false
+      )
     )
   }
 
   public init(_ item: StoredItem) {
-    self.identifier = item.identifier.hex
-    self.parent = item.parent?.hex
-    self.name = item.name
-    self.kind = item.kind == .folder ? "folder" : "file"
-    self.size = item.size
-    self.creationDate = item.creationDate.timeIntervalSince1970
-    self.modificationDate = item.modificationDate?.timeIntervalSince1970
-    self.handle = item.handle.hex
-    self.inTrash = item.inTrash
+    self.init(
+      identifier: item.identifier.hex,
+      name: item.name,
+      kind: item.kind == .folder ? "folder" : "file",
+      handle: item.handle.hex,
+      metadata: SocketItemMetadata(
+        parent: item.parent?.hex,
+        size: item.size,
+        creationDate: item.creationDate.timeIntervalSince1970,
+        modificationDate: item.modificationDate?.timeIntervalSince1970,
+        inTrash: item.inTrash
+      )
+    )
   }
 
   public var stored: StoredItem {

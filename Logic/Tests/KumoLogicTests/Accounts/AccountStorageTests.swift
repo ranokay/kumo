@@ -105,12 +105,13 @@ struct AccountStorageTests {
     let factory = StorageFailingFactory(server: harness.server)
     let resumed = AccountEngine(
       domainIdentifier: record.domainIdentifier,
-      megaFactory: factory,
-      storeDirectory: harness.storeDirectory,
-      downloadStagingDirectory: harness.downloadsBase,
-      registry: harness.registry,
-      sessions: harness.sessions,
-      fileProvider: harness.manager,
+      paths: .init(store: harness.storeDirectory, downloads: harness.downloadsBase),
+      ports: .init(
+        megaFactory: factory,
+        registry: harness.registry,
+        sessions: harness.sessions,
+        fileProvider: harness.manager
+      ),
       clock: harness.clock
     )
     try await resumed.resume(record)
@@ -206,12 +207,13 @@ private func makeStorageHarness() throws -> StorageHarness {
   let downloads = directory.appendingPathComponent("Downloads", isDirectory: true)
   let factory = StorageFailingFactory(server: server)
   let engine = AccountEngine(
-    megaFactory: factory,
-    storeDirectory: storeDirectory,
-    downloadStagingDirectory: downloads,
-    registry: AccountRegistry(url: directory.appendingPathComponent("Accounts.json")),
-    sessions: RecordingSessionStore(),
-    fileProvider: RecordingFileProviderManager(storeDirectory: storeDirectory),
+    paths: .init(store: storeDirectory, downloads: downloads),
+    ports: .init(
+      megaFactory: factory,
+      registry: AccountRegistry(url: directory.appendingPathComponent("Accounts.json")),
+      sessions: RecordingSessionStore(),
+      fileProvider: RecordingFileProviderManager(storeDirectory: storeDirectory)
+    ),
     clock: ManualKumoClock()
   )
   return StorageHarness(

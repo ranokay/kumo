@@ -1,6 +1,20 @@
 import Foundation
 import KumoLogic
 
+struct FakeExtensionOptions: Sendable {
+  var holds = false
+  var answersFailure = false
+  var creationIdentifier = ItemIdentifier(rawValue: 0xFFFF_0000_0000_0200)
+  var holdsUpload = false
+  var answersUploadFailure: SocketUploadFailureCode?
+  var answersDeleteFailure: SocketUploadFailureCode?
+}
+
+struct FakeThumbnailOptions: Sendable {
+  var answers: [String: SocketThumbnail] = [:]
+  var holdsCall = false
+}
+
 struct RecordedCreation: Sendable, Equatable {
   let id: UUID
   let domain: String

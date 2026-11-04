@@ -93,33 +93,36 @@ final class FakeExtensionApp: @unchecked Sendable {
   private let held = DispatchSemaphore(value: 0)
   private let state = Mutex(State())
 
-  init(  // NOSONAR: the fake's knobs are explicit.
+  init(
     socketURL: URL,
     staged: URL,
     handle: MegaHandle,
-    holds: Bool,
-    answersFailure: Bool = false,
-    creationIdentifier: ItemIdentifier = ItemIdentifier(rawValue: 0xFFFF_0000_0000_0200),
-    holdsUpload: Bool = false,
-    answersUploadFailure: SocketUploadFailureCode? = nil,
-    thumbnailAnswers: [String: SocketThumbnail] = [:],
-    holdsThumbnailCall: Bool = false,
-    answersDeleteFailure: SocketUploadFailureCode? = nil
+    options: FakeExtensionOptions,
+    thumbnails: FakeThumbnailOptions = FakeThumbnailOptions()
   ) throws {
     self.stagedPath = staged
     self.handle = handle
-    self.holds = holds
-    self.answersFailure = answersFailure
-    self.holdsUpload = holdsUpload
-    self.answersUploadFailure = answersUploadFailure
-    self.thumbnailAnswers = thumbnailAnswers
-    self.holdsThumbnailCall = holdsThumbnailCall
-    self.answersDeleteFailure = answersDeleteFailure
-    self.creationIdentifier = creationIdentifier
+    self.holds = options.holds
+    self.answersFailure = options.answersFailure
+    self.holdsUpload = options.holdsUpload
+    self.answersUploadFailure = options.answersUploadFailure
+    self.thumbnailAnswers = thumbnails.answers
+    self.holdsThumbnailCall = thumbnails.holdsCall
+    self.answersDeleteFailure = options.answersDeleteFailure
+    self.creationIdentifier = options.creationIdentifier
     server = try ExtensionSocketServer(path: socketURL) { [weak self] message, send in
       self?.handle(message, send: send) ?? []
     }
     server?.start()
+  }
+
+  convenience init(socketURL: URL, staged: URL, handle: MegaHandle, holds: Bool) throws {
+    try self.init(
+      socketURL: socketURL,
+      staged: staged,
+      handle: handle,
+      options: FakeExtensionOptions(holds: holds)
+    )
   }
 
   func release() {
@@ -185,19 +188,8 @@ final class FakeExtensionApp: @unchecked Sendable {
     case .beginCreation(let id, let domain, let template, let parent, let name, let kind):
       return beginCreation(
         id: id, domain: domain, template: template, parent: parent, name: name, kind: kind)
-    case .upload(
-      let id, let domain, let item, let template, let parent, let name, let kind, let path):
-      return upload(
-        id: id,
-        domain: domain,
-        item: item,
-        template: template,
-        parent: parent,
-        name: name,
-        kind: kind,
-        path: path,
-        send: send
-      )
+    case .upload:
+      return upload(request, send: send)
     case .modify(let id, let domain, let item, let parent, let name):
       return modify(id: id, domain: domain, item: item, parent: parent, name: name)
     case .delete(let id, let domain, let item, let recursive, _):
@@ -285,18 +277,17 @@ final class FakeExtensionApp: @unchecked Sendable {
   }
 
   // The socket request's fields arrive one by one.
-  // swiftlint:disable:next function_parameter_count
-  private func upload(  // NOSONAR: one upload's complete inputs.
-    id: UUID,
-    domain: String,
-    item: String,
-    template: String?,
-    parent: String?,
-    name: String,
-    kind: String,
-    path: String?,
+  private func upload(
+    _ request: SocketRequest,
     send: @escaping @Sendable (SocketMessage) -> Void
   ) -> [SocketMessage] {
+    guard
+      case .upload(
+        let id, let domain, let item, let template, let parent, let name, let kind, let path) =
+        request
+    else {
+      return []
+    }
     state.withLock {
       $0.uploads.append(
         RecordedUpload(
@@ -326,13 +317,15 @@ final class FakeExtensionApp: @unchecked Sendable {
           id: id,
           item: SocketItem(
             identifier: item,
-            parent: parent,
             name: name,
             kind: kind,
-            size: 76,
-            creationDate: 1_800_000_000,
-            modificationDate: 1_800_000_001,
-            handle: handle.hex
+            handle: handle.hex,
+            metadata: SocketItemMetadata(
+              parent: parent,
+              size: 76,
+              creationDate: 1_800_000_000,
+              modificationDate: 1_800_000_001
+            )
           )
         )
       )
@@ -358,14 +351,16 @@ extension FakeExtensionApp {
           id: id,
           item: SocketItem(
             identifier: item,
-            parent: parent.flatMap { $0 == FinderContainer.trashIdentifier ? nil : $0 },
             name: name,
             kind: "file",
-            size: 76,
-            creationDate: 1_800_000_000,
-            modificationDate: 1_800_000_001,
             handle: handle.hex,
-            inTrash: parent == FinderContainer.trashIdentifier
+            metadata: SocketItemMetadata(
+              parent: parent.flatMap { $0 == FinderContainer.trashIdentifier ? nil : $0 },
+              size: 76,
+              creationDate: 1_800_000_000,
+              modificationDate: 1_800_000_001,
+              inTrash: parent == FinderContainer.trashIdentifier
+            )
           )
         )
       )

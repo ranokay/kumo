@@ -31,17 +31,8 @@ public struct ExtensionRequestRouter: Sendable {
     case .beginCreation(let id, _, let template, let parent, let name, let kind):
       return await beginCreation(
         id: id, template: template, parent: parent, name: name, kind: kind, send: send)
-    case .upload(let id, _, let item, let template, let parent, let name, let kind, let path):
-      return await upload(
-        id: id,
-        item: item,
-        template: template,
-        parent: parent,
-        name: name,
-        kind: kind,
-        path: path,
-        send: send
-      )
+    case .upload:
+      return await upload(request, send: send)
     case .modify(let id, _, let item, let parent, let name):
       return await modify(id: id, item: item, parent: parent, name: name)
     case .delete(let id, _, let item, let recursive, let version):
@@ -141,18 +132,16 @@ public struct ExtensionRequestRouter: Sendable {
     }
   }
 
-  // The socket request carries the call's fields one by one.
-  // swiftlint:disable:next function_parameter_count
-  private func upload(  // NOSONAR: one socket upload's complete inputs.
-    id: UUID,
-    item: String,
-    template: String?,
-    parent: String?,
-    name: String,
-    kind: String,
-    path: String?,
+  private func upload(
+    _ request: SocketRequest,
     send: @escaping @Sendable (SocketProgress) -> Void
   ) async -> SocketAnswer {
+    guard
+      case .upload(let id, _, let item, let template, let parent, let name, let kind, let path) =
+        request
+    else {
+      return .failure(id: request.requestID, reason: "not an upload")
+    }
     send(.started(id: id))
     do {
       guard let identifier = ItemIdentifier(hex: item) else {

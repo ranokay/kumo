@@ -34,13 +34,15 @@ extension AccountEngine {
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     return try await uploads.upload(
-      item: item,
-      template: template,
-      parent: parent,
-      name: name,
-      kind: kind,
-      stagedPath: stagedPath,
-      call: call,
+      AccountUploads.UploadRequest(
+        item: item,
+        template: template,
+        parent: parent,
+        name: name,
+        kind: kind,
+        stagedPath: stagedPath,
+        call: call
+      ),
       mega: mega,
       progress: progress
     )

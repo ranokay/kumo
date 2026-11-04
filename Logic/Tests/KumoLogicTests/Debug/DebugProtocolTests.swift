@@ -54,16 +54,20 @@ struct DebugProtocolTests {
       .row(
         id: id,
         row: DebugRow(
-          identifier: "0123456789abcdef",
-          handle: "fedcba9876543210",
-          parent: nil,
-          name: "budget.csv",
-          kind: "file",
-          size: 76,
-          creationDate: Date(timeIntervalSince1970: 1_792_118_608),
-          modificationDate: Date(timeIntervalSince1970: 1_792_118_555),
-          fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq",
-          sequence: 7
+          identity: .init(
+            identifier: "0123456789abcdef",
+            handle: "fedcba9876543210",
+            parent: nil,
+            name: "budget.csv"
+          ),
+          details: .init(
+            kind: "file",
+            size: 76,
+            creationDate: Date(timeIntervalSince1970: 1_792_118_608),
+            modificationDate: Date(timeIntervalSince1970: 1_792_118_555),
+            fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq",
+            sequence: 7
+          )
         )
       ),
       .signalHeld(id: id),

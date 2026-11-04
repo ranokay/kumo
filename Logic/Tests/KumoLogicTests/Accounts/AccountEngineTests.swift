@@ -273,13 +273,14 @@ func makeHarness(
   let clock = clock ?? ManualKumoClock()
   let engine = AccountEngine(
     domainIdentifier: domainIdentifier,
-    megaFactory: factory,
-    storeDirectory: storeDirectory,
-    downloadStagingDirectory: downloadsBase,
-    uploadStagingDirectory: uploadsBase,
-    registry: registry,
-    sessions: sessions,
-    fileProvider: manager,
+    paths: .init(
+      store: storeDirectory, downloads: downloadsBase, uploads: uploadsBase),
+    ports: .init(
+      megaFactory: factory,
+      registry: registry,
+      sessions: sessions,
+      fileProvider: manager
+    ),
     clock: clock,
     macEvents: macEvents
   )

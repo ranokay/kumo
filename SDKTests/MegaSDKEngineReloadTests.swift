@@ -66,13 +66,14 @@ struct MegaSDKEngineReloadTests {
     let downloads = directory.url.appendingPathComponent("Downloads", isDirectory: true)
     let factory = SDKTestMegaFactory(directory: directory)
     let engine = AccountEngine(
-      megaFactory: factory,
-      storeDirectory: storeDirectory,
-      downloadStagingDirectory: downloads,
-      registry: AccountRegistry(
-        url: directory.url.appendingPathComponent("Accounts.json")),
-      sessions: SDKTestSessionStore(),
-      fileProvider: SDKTestFileProvider(),
+      paths: .init(store: storeDirectory, downloads: downloads),
+      ports: .init(
+        megaFactory: factory,
+        registry: AccountRegistry(
+          url: directory.url.appendingPathComponent("Accounts.json")),
+        sessions: SDKTestSessionStore(),
+        fileProvider: SDKTestFileProvider()
+      ),
       clock: SystemKumoClock()
     )
     return (engine, factory)

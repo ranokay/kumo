@@ -152,8 +152,7 @@ struct MetadataModifyTests {
       socketURL: fixture.variant.socketURL,
       staged: try fixture.stagedFile(),
       handle: fixture.file.handle,
-      holds: false,
-      answersDeleteFailure: .directoryNotEmpty
+      options: .init(answersDeleteFailure: .directoryNotEmpty)
     )
     defer { app.stop() }
 

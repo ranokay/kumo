@@ -45,35 +45,79 @@ public struct MegaFixture: Sendable, Equatable {
   /// The storage state the fake reports until a test changes it.
   public let storageState: MegaStorageState
 
-  public init(  // NOSONAR: the fixture's sample tree is explicit.
-    account: MegaAccount,
-    rootHandle: MegaHandle,
-    rubbishNode: MegaNode,
-    folderHandle: MegaHandle,
-    fileHandle: MegaHandle,
-    nodes: [MegaNode],
-    fileContents: [MegaHandle: Data] = [:],
-    images: [MegaHandle: MegaFileImages] = [:],
-    imageFileHandle: MegaHandle? = nil,
-    cancelFileHandle: MegaHandle? = nil,
-    accountDetails: MegaAccountDetails = MegaAccountDetails(
-      storageUsed: 6_000_000_000,
-      storageTotal: 20_000_000_000
-    ),
-    storageState: MegaStorageState = .green
-  ) {
-    self.cancelFileHandle = cancelFileHandle
-    self.imageFileHandle = imageFileHandle
-    self.accountDetails = accountDetails
-    self.storageState = storageState
-    self.account = account
-    self.rootHandle = rootHandle
-    self.rubbishNode = rubbishNode
-    self.folderHandle = folderHandle
-    self.fileHandle = fileHandle
-    self.nodes = nodes
-    self.fileContents = fileContents
-    self.images = images
+  public struct Identity: Sendable {
+    public let account: MegaAccount
+    public let rootHandle: MegaHandle
+    public let rubbishNode: MegaNode
+    public let folderHandle: MegaHandle
+    public let fileHandle: MegaHandle
+
+    public init(
+      account: MegaAccount,
+      rootHandle: MegaHandle,
+      rubbishNode: MegaNode,
+      folderHandle: MegaHandle,
+      fileHandle: MegaHandle
+    ) {
+      self.account = account
+      self.rootHandle = rootHandle
+      self.rubbishNode = rubbishNode
+      self.folderHandle = folderHandle
+      self.fileHandle = fileHandle
+    }
+  }
+
+  public struct Contents: Sendable {
+    public let nodes: [MegaNode]
+    public let fileContents: [MegaHandle: Data]
+    public let images: [MegaHandle: MegaFileImages]
+    public let imageFileHandle: MegaHandle?
+    public let cancelFileHandle: MegaHandle?
+
+    public init(
+      nodes: [MegaNode],
+      fileContents: [MegaHandle: Data] = [:],
+      images: [MegaHandle: MegaFileImages] = [:],
+      imageFileHandle: MegaHandle? = nil,
+      cancelFileHandle: MegaHandle? = nil
+    ) {
+      self.nodes = nodes
+      self.fileContents = fileContents
+      self.images = images
+      self.imageFileHandle = imageFileHandle
+      self.cancelFileHandle = cancelFileHandle
+    }
+  }
+
+  public struct Status: Sendable {
+    public let accountDetails: MegaAccountDetails
+    public let storageState: MegaStorageState
+
+    public init(
+      accountDetails: MegaAccountDetails = MegaAccountDetails(
+        storageUsed: 6_000_000_000,
+        storageTotal: 20_000_000_000
+      ),
+      storageState: MegaStorageState = .green
+    ) {
+      self.accountDetails = accountDetails
+      self.storageState = storageState
+    }
+  }
+
+  public init(identity: Identity, contents: Contents, status: Status = Status()) {
+    self.cancelFileHandle = contents.cancelFileHandle
+    self.imageFileHandle = contents.imageFileHandle
+    self.accountDetails = status.accountDetails
+    self.storageState = status.storageState
+    self.account = identity.account
+    self.rootHandle = identity.rootHandle
+    self.rubbishNode = identity.rubbishNode
+    self.folderHandle = identity.folderHandle
+    self.fileHandle = identity.fileHandle
+    self.nodes = contents.nodes
+    self.fileContents = contents.fileContents
+    self.images = contents.images
   }
 
   public var rootNode: MegaNode? {
@@ -109,101 +153,109 @@ public enum MegaFixtures {
   /// The sample tree's Cloud Drive root and `/Documents`, read from
   /// `kumo-test-mega`.
   public static let firstAccount = MegaFixture(
-    account: MegaAccount(
-      userHandle: MegaHandle(0x7cb8_5f91_3ebc_029f), email: "kudos-tutu-shady@duck.com"),
-    rootHandle: MegaHandle(0x9114_9535_2093),
-    rubbishNode: folder(
-      handle: 0x1bb2_8425_a6a2, parent: nil, name: "Rubbish Bin",
-      created: 1_792_074_050),
-    folderHandle: MegaHandle(0x99b4_8940_3c57),
-    fileHandle: MegaHandle(0x53b2_c176_ee42),
-    nodes: [
-      folder(
-        handle: 0x9114_9535_2093, parent: nil, name: "Cloud Drive",
+    identity: .init(
+      account: MegaAccount(
+        userHandle: MegaHandle(0x7cb8_5f91_3ebc_029f), email: "kudos-tutu-shady@duck.com"),
+      rootHandle: MegaHandle(0x9114_9535_2093),
+      rubbishNode: folder(
+        handle: 0x1bb2_8425_a6a2, parent: nil, name: "Rubbish Bin",
         created: 1_792_074_050),
-      folder(
-        handle: 0x99b4_8940_3c57, parent: 0x9114_9535_2093, name: "Documents",
-        created: 1_792_118_607),
-      folder(
-        handle: 0xd130_c030_3eb2, parent: 0x9114_9535_2093, name: "Empty Folder",
-        created: 1_792_118_607),
-      folder(
-        handle: 0x9898_d164_a802, parent: 0x9114_9535_2093, name: "Names With Spaces & Ünicode",
-        created: 1_792_118_607),
-      folder(
-        handle: 0x4036_0970_acb3, parent: 0x9114_9535_2093, name: "Photos",
-        created: 1_792_118_607),
-      folder(
-        handle: 0x999a_0c10_ae16, parent: 0x9114_9535_2093, name: "Videos",
-        created: 1_792_118_607),
-      folder(
-        handle: 0x8b3c_d962_3aa7, parent: 0x99b4_8940_3c57, name: "Projects",
-        created: 1_792_118_607),
-      folder(
-        handle: 0x9b3a_0806_3a33, parent: 0x99b4_8940_3c57, name: "Reports",
-        created: 1_792_118_607),
-      file(
-        handle: 0x53b2_c176_ee42, parent: 0x99b4_8940_3c57, name: "budget.csv", size: 76,
-        created: 1_792_118_608, modified: 1_792_118_555,
-        fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"),
-      file(
-        handle: 0x1a3a_8c60_aaf3, parent: 0x99b4_8940_3c57, name: "versioned.txt", size: 57,
-        created: 1_792_118_654, modified: 1_792_118_654,
-        fingerprint: "DATk1eouThUyRCn-saI53UpymAR-j9Fq"),
-      file(
-        handle: 0x4838_9832_ae43, parent: 0x999a_0c10_ae16,
-        name: "large-test-pattern.mp4", size: 602_422_957,
-        created: 1_792_118_647, modified: 1_792_118_566,
-        fingerprint: "HBK0-6CMb_NoIc8T1URi4eqp_3urWQQmj9Fq"),
-    ],
-    fileContents: [
-      MegaHandle(0x53b2_c176_ee42): MegaFixtureContent.budgetCSV
-    ],
-    images: [
-      MegaHandle(0x4838_9832_ae43): MegaFileImages(
-        preview: MegaFixtureContent.preview,
-        thumbnail: MegaFixtureContent.thumbnail
-      )
-    ],
-    imageFileHandle: MegaHandle(0x4838_9832_ae43),
-    cancelFileHandle: MegaHandle(0x4838_9832_ae43)
+      folderHandle: MegaHandle(0x99b4_8940_3c57),
+      fileHandle: MegaHandle(0x53b2_c176_ee42)
+    ),
+    contents: .init(
+      nodes: [
+        folder(
+          handle: 0x9114_9535_2093, parent: nil, name: "Cloud Drive",
+          created: 1_792_074_050),
+        folder(
+          handle: 0x99b4_8940_3c57, parent: 0x9114_9535_2093, name: "Documents",
+          created: 1_792_118_607),
+        folder(
+          handle: 0xd130_c030_3eb2, parent: 0x9114_9535_2093, name: "Empty Folder",
+          created: 1_792_118_607),
+        folder(
+          handle: 0x9898_d164_a802, parent: 0x9114_9535_2093, name: "Names With Spaces & Ünicode",
+          created: 1_792_118_607),
+        folder(
+          handle: 0x4036_0970_acb3, parent: 0x9114_9535_2093, name: "Photos",
+          created: 1_792_118_607),
+        folder(
+          handle: 0x999a_0c10_ae16, parent: 0x9114_9535_2093, name: "Videos",
+          created: 1_792_118_607),
+        folder(
+          handle: 0x8b3c_d962_3aa7, parent: 0x99b4_8940_3c57, name: "Projects",
+          created: 1_792_118_607),
+        folder(
+          handle: 0x9b3a_0806_3a33, parent: 0x99b4_8940_3c57, name: "Reports",
+          created: 1_792_118_607),
+        file(
+          handle: 0x53b2_c176_ee42, parent: 0x99b4_8940_3c57, name: "budget.csv", size: 76,
+          created: 1_792_118_608, modified: 1_792_118_555,
+          fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"),
+        file(
+          handle: 0x1a3a_8c60_aaf3, parent: 0x99b4_8940_3c57, name: "versioned.txt", size: 57,
+          created: 1_792_118_654, modified: 1_792_118_654,
+          fingerprint: "DATk1eouThUyRCn-saI53UpymAR-j9Fq"),
+        file(
+          handle: 0x4838_9832_ae43, parent: 0x999a_0c10_ae16,
+          name: "large-test-pattern.mp4", size: 602_422_957,
+          created: 1_792_118_647, modified: 1_792_118_566,
+          fingerprint: "HBK0-6CMb_NoIc8T1URi4eqp_3urWQQmj9Fq"),
+      ],
+      fileContents: [
+        MegaHandle(0x53b2_c176_ee42): MegaFixtureContent.budgetCSV
+      ],
+      images: [
+        MegaHandle(0x4838_9832_ae43): MegaFileImages(
+          preview: MegaFixtureContent.preview,
+          thumbnail: MegaFixtureContent.thumbnail
+        )
+      ],
+      imageFileHandle: MegaHandle(0x4838_9832_ae43),
+      cancelFileHandle: MegaHandle(0x4838_9832_ae43)
+    )
   )
 
   /// The second account's Cloud Drive root and its `Shared Read-only` folder,
   /// read from `kumo-test-mega-2`.
   public static let secondAccount = MegaFixture(
-    account: MegaAccount(
-      userHandle: MegaHandle(0x3d04_3788_539b_dad7), email: "swore-dweeb-thrash@duck.com"),
-    rootHandle: MegaHandle(0x990e_0965_3a1c),
-    rubbishNode: folder(
-      handle: 0x8a82_8c01_fc29, parent: nil, name: "Rubbish Bin",
-      created: 1_792_118_019),
-    folderHandle: MegaHandle(0x4092_cc15_ec89),
-    fileHandle: MegaHandle(0x49ba_4167_2e0c),
-    nodes: [
-      folder(
-        handle: 0x990e_0965_3a1c, parent: nil, name: "Cloud Drive",
+    identity: .init(
+      account: MegaAccount(
+        userHandle: MegaHandle(0x3d04_3788_539b_dad7), email: "swore-dweeb-thrash@duck.com"),
+      rootHandle: MegaHandle(0x990e_0965_3a1c),
+      rubbishNode: folder(
+        handle: 0x8a82_8c01_fc29, parent: nil, name: "Rubbish Bin",
         created: 1_792_118_019),
-      folder(
-        handle: 0x93bc_0117_fe58, parent: 0x990e_0965_3a1c, name: "Shared Full access",
-        created: 1_792_118_701),
-      folder(
-        handle: 0x4092_cc15_ec89, parent: 0x990e_0965_3a1c, name: "Shared Read-only",
-        created: 1_792_118_695),
-      folder(
-        handle: 0x931a_5067_a8a9, parent: 0x990e_0965_3a1c, name: "Shared Read-write",
-        created: 1_792_118_697),
-      folder(
-        handle: 0xc810_0565_e8c9, parent: 0x4092_cc15_ec89, name: "Nested",
-        created: 1_792_118_696),
-      file(
-        handle: 0x49ba_4167_2e0c, parent: 0x4092_cc15_ec89, name: "budget.csv", size: 76,
-        created: 1_792_118_696, modified: 1_792_118_555,
-        fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"),
-    ],
-    fileContents: [
-      MegaHandle(0x49ba_4167_2e0c): MegaFixtureContent.budgetCSV
-    ]
+      folderHandle: MegaHandle(0x4092_cc15_ec89),
+      fileHandle: MegaHandle(0x49ba_4167_2e0c)
+    ),
+    contents: .init(
+      nodes: [
+        folder(
+          handle: 0x990e_0965_3a1c, parent: nil, name: "Cloud Drive",
+          created: 1_792_118_019),
+        folder(
+          handle: 0x93bc_0117_fe58, parent: 0x990e_0965_3a1c, name: "Shared Full access",
+          created: 1_792_118_701),
+        folder(
+          handle: 0x4092_cc15_ec89, parent: 0x990e_0965_3a1c, name: "Shared Read-only",
+          created: 1_792_118_695),
+        folder(
+          handle: 0x931a_5067_a8a9, parent: 0x990e_0965_3a1c, name: "Shared Read-write",
+          created: 1_792_118_697),
+        folder(
+          handle: 0xc810_0565_e8c9, parent: 0x4092_cc15_ec89, name: "Nested",
+          created: 1_792_118_696),
+        file(
+          handle: 0x49ba_4167_2e0c, parent: 0x4092_cc15_ec89, name: "budget.csv", size: 76,
+          created: 1_792_118_696, modified: 1_792_118_555,
+          fingerprint: "DAUw3oQ-fDOaGB1LBGHD3fPK1QQbj9Fq"),
+      ],
+      fileContents: [
+        MegaHandle(0x49ba_4167_2e0c): MegaFixtureContent.budgetCSV
+      ]
+    )
   )
 
   public static let all = [firstAccount, secondAccount]

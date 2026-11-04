@@ -20,11 +20,11 @@ struct ThumbnailExtensionTests {
       socketURL: fixture.variant.socketURL,
       staged: try fixture.stagedFile(),
       handle: fixture.file.handle,
-      holds: false,
-      thumbnailAnswers: [
+      options: .init(),
+      thumbnails: .init(answers: [
         file: SocketThumbnail(item: file, data: preview, failure: nil),
         photo: SocketThumbnail(item: photo, data: nil, failure: "MEGA error -11: Access denied"),
-      ]
+      ])
     )
     defer { app.stop() }
     let provider = fixture.extensionInstance(
@@ -72,10 +72,10 @@ struct ThumbnailExtensionTests {
       socketURL: fixture.variant.socketURL,
       staged: try fixture.stagedFile(),
       handle: fixture.file.handle,
-      holds: false,
-      thumbnailAnswers: [
+      options: .init(),
+      thumbnails: .init(answers: [
         item: SocketThumbnail(item: item, data: nil, failure: nil)
-      ]
+      ])
     )
     defer { app.stop() }
     let provider = fixture.extensionInstance(
@@ -205,8 +205,8 @@ struct ThumbnailExtensionTests {
       socketURL: fixture.variant.socketURL,
       staged: try fixture.stagedFile(),
       handle: fixture.file.handle,
-      holds: false,
-      holdsThumbnailCall: true
+      options: .init(),
+      thumbnails: .init(holdsCall: true)
     )
     defer { app.stop() }
     let provider = fixture.extensionInstance(

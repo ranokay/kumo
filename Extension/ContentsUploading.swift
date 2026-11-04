@@ -247,14 +247,16 @@ private func performCreate(_ request: CreateRequest) {
       request.progress.progress.totalUnitCount = fileSize(of: destination)
     }
     let item = try request.connection.upload(
-      id: UUID(),
-      domain: request.domainIdentifier,
-      item: identifier.hex,
-      template: request.template,
-      parent: request.parent?.hex,
-      name: request.name,
-      kind: request.kind,
-      path: staged
+      .upload(
+        id: UUID(),
+        domain: request.domainIdentifier,
+        item: identifier.hex,
+        template: request.template,
+        parent: request.parent?.hex,
+        name: request.name,
+        kind: request.kind == .folder ? "folder" : "file",
+        path: staged?.path
+      )
     ) { transferred, total in
       request.progress.progress.completedUnitCount = transferred
       if total > 0 {
@@ -280,14 +282,16 @@ private func performModify(_ request: ModifyRequest) {
     try FileCloner.replaceClone(from: request.contents, to: destination)
     request.progress.progress.totalUnitCount = fileSize(of: destination)
     let uploaded = try request.connection.upload(
-      id: UUID(),
-      domain: request.domainIdentifier,
-      item: request.identifier.hex,
-      template: nil,
-      parent: request.row.parent?.hex,
-      name: request.row.name,
-      kind: .file,
-      path: destination
+      .upload(
+        id: UUID(),
+        domain: request.domainIdentifier,
+        item: request.identifier.hex,
+        template: nil,
+        parent: request.row.parent?.hex,
+        name: request.row.name,
+        kind: "file",
+        path: destination.path
+      )
     ) { transferred, total in
       request.progress.progress.completedUnitCount = transferred
       if total > 0 {

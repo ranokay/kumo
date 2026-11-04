@@ -120,12 +120,16 @@ struct AccountStabilityTests {
     let mega = GatedMega(inner: FakeMega(server: harness.server), gate: gate)
     let engine = AccountEngine(
       domainIdentifier: "stability-race",
-      megaFactory: SingleMegaFactory(mega: mega),
-      storeDirectory: harness.directory.appendingPathComponent("ItemStore", isDirectory: true),
-      downloadStagingDirectory: harness.downloadsDirectory,
-      registry: harness.registry,
-      sessions: harness.sessions,
-      fileProvider: harness.manager
+      paths: .init(
+        store: harness.directory.appendingPathComponent("ItemStore", isDirectory: true),
+        downloads: harness.downloadsDirectory
+      ),
+      ports: .init(
+        megaFactory: SingleMegaFactory(mega: mega),
+        registry: harness.registry,
+        sessions: harness.sessions,
+        fileProvider: harness.manager
+      )
     )
     harness.manager.setStates([
       FileProviderDomainState(

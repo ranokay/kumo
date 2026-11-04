@@ -66,6 +66,24 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   /// longer needs, so this only bounds the app's launch, not the answer.
   static let defaultThumbnailLaunchWait: TimeInterval = 60
 
+  struct Timeouts: Sendable {
+    let download: TimeInterval
+    let upload: TimeInterval
+    let thumbnailLaunch: TimeInterval
+
+    init(
+      download: TimeInterval = 40,
+      upload: TimeInterval = AppConnection.defaultUploadTimeout,
+      thumbnailLaunch: TimeInterval = AppConnection.defaultThumbnailLaunchWait
+    ) {
+      self.download = download
+      self.upload = upload
+      self.thumbnailLaunch = thumbnailLaunch
+    }
+  }
+
+  static let defaultTimeouts = Timeouts()
+
   /// A write that has no progress frames to report.
   private static let noProgress: @Sendable (SocketProgress) -> Void = { _ in
     // Creations, modifies and deletes only answer at the end.
@@ -75,28 +93,26 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   let launcher: any AppLaunching
   let clock: any KumoClock
   let launchWait: TimeInterval
-  let downloadTimeout: TimeInterval
-  let uploadTimeout: TimeInterval
-  let thumbnailLaunchWait: TimeInterval
+  let timeouts: Timeouts
   let logger: KumoLogger
 
-  init(  // NOSONAR: the connection's ports are explicit.
+  var downloadTimeout: TimeInterval { timeouts.download }
+  var uploadTimeout: TimeInterval { timeouts.upload }
+  var thumbnailLaunchWait: TimeInterval { timeouts.thumbnailLaunch }
+
+  init(
     variant: Variant,
     launcher: any AppLaunching,
     clock: any KumoClock = SystemKumoClock(),
     launchWait: TimeInterval = AppConnection.defaultLaunchWait,
-    downloadTimeout: TimeInterval = 40,
-    uploadTimeout: TimeInterval = AppConnection.defaultUploadTimeout,
-    thumbnailLaunchWait: TimeInterval = AppConnection.defaultThumbnailLaunchWait,
+    timeouts: Timeouts = AppConnection.defaultTimeouts,
     logger: KumoLogger = .shared
   ) {
     self.variant = variant
     self.launcher = launcher
     self.clock = clock
     self.launchWait = launchWait
-    self.downloadTimeout = downloadTimeout
-    self.uploadTimeout = uploadTimeout
-    self.thumbnailLaunchWait = thumbnailLaunchWait
+    self.timeouts = timeouts
     self.logger = logger
     self.limiter = AppLaunchLimiter(stampURL: variant.appLaunchStampURL)
   }
@@ -175,29 +191,14 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   }
 
   // Uploads the staged clone and returns the row MEGA's answer committed.
-  // swiftlint:disable:next function_parameter_count
-  func upload(  // NOSONAR: one upload's complete inputs.
-    id: UUID,
-    domain: String,
-    item: String,
-    template: String?,
-    parent: String?,
-    name: String,
-    kind: MegaNodeKind,
-    path: URL?,
+  func upload(
+    _ request: SocketRequest,
     progress: @escaping @Sendable (Int64, Int64) -> Void
   ) throws -> SocketItem {
+    guard case .upload = request else { throw Failure.malformedAnswer }
+    let id = request.requestID
     let answer = try perform(
-      .upload(
-        id: id,
-        domain: domain,
-        item: item,
-        template: template,
-        parent: parent,
-        name: name,
-        kind: kind == .folder ? "folder" : "file",
-        path: path?.path
-      ),
+      request,
       timeout: uploadTimeout
     ) { value in
       if case .upload(_, let transferred, let total) = value {

@@ -58,22 +58,55 @@ public actor AccountEngine {
   public nonisolated let panelAccountChanges: AsyncStream<PanelAccount>
   private nonisolated let panelAccountContinuation: AsyncStream<PanelAccount>.Continuation
 
+  public struct Paths: Sendable {
+    public let store: URL
+    public let downloads: URL
+    public let uploads: URL?
+
+    public init(store: URL, downloads: URL, uploads: URL? = nil) {
+      self.store = store
+      self.downloads = downloads
+      self.uploads = uploads
+    }
+  }
+
+  public struct Ports: Sendable {
+    public let megaFactory: any MegaFactory
+    public let registry: AccountRegistry
+    public let sessions: any SessionStore
+    public let fileProvider: any FileProviderManaging
+
+    public init(
+      megaFactory: any MegaFactory,
+      registry: AccountRegistry,
+      sessions: any SessionStore,
+      fileProvider: any FileProviderManaging
+    ) {
+      self.megaFactory = megaFactory
+      self.registry = registry
+      self.sessions = sessions
+      self.fileProvider = fileProvider
+    }
+  }
+
   // swiftlint:disable function_body_length
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
-  public init(  // NOSONAR: the engine's ports are explicit.
+  public init(
     domainIdentifier: String? = nil,
-    megaFactory: any MegaFactory,
-    storeDirectory: URL,
-    downloadStagingDirectory: URL,
-    uploadStagingDirectory: URL? = nil,
-    registry: AccountRegistry,
-    sessions: any SessionStore,
-    fileProvider: any FileProviderManaging,
+    paths: Paths,
+    ports: Ports,
     clock: any KumoClock = SystemKumoClock(),
     macEvents: any MacEvents = NoMacEvents(),
     logger: KumoLogger? = nil
   ) {
+    let storeDirectory = paths.store
+    let downloadStagingDirectory = paths.downloads
+    let uploadStagingDirectory = paths.uploads
+    let megaFactory = ports.megaFactory
+    let registry = ports.registry
+    let sessions = ports.sessions
+    let fileProvider = ports.fileProvider
     self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
     self.megaFactory = megaFactory
     self.storeDirectory = storeDirectory

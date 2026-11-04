@@ -107,13 +107,15 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
   @Test func uploadAnswersRoundTrip() throws {
     let item = SocketItem(
       identifier: "0123456789abcdef",
-      parent: "fedcba9876543210",
       name: "notes.txt",
       kind: "file",
-      size: 76,
-      creationDate: 1_800_000_000,
-      modificationDate: 1_800_000_001,
-      handle: "00000000000000aa"
+      handle: "00000000000000aa",
+      metadata: SocketItemMetadata(
+        parent: "fedcba9876543210",
+        size: 76,
+        creationDate: 1_800_000_000,
+        modificationDate: 1_800_000_001
+      )
     )
     let answers: [SocketMessage] = [
       .answer(.creationBegun(id: id, item: "0123456789abcdef")),
@@ -157,7 +159,9 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
     )
   }
 
-  @Test func modifyAndDeleteRoundTrip() throws {
+  @Test
+  // swiftlint:disable:next function_body_length
+  func modifyAndDeleteRoundTrip() throws {
     let requests: [SocketMessage] = [
       .request(
         .modify(
@@ -190,14 +194,16 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
 
     let item = SocketItem(
       identifier: "0123456789abcdef",
-      parent: nil,
       name: "renamed.txt",
       kind: "file",
-      size: 76,
-      creationDate: 1_800_000_000,
-      modificationDate: 1_800_000_001,
       handle: "00000000000000aa",
-      inTrash: true
+      metadata: SocketItemMetadata(
+        parent: nil,
+        size: 76,
+        creationDate: 1_800_000_000,
+        modificationDate: 1_800_000_001,
+        inTrash: true
+      )
     )
     let answers: [SocketMessage] = [
       .answer(.modified(id: id, item: item)),

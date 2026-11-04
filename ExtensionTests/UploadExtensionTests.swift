@@ -179,8 +179,7 @@ struct UploadExtensionTests {
       socketURL: fixture.variant.socketURL,
       staged: try fixture.stagedFile(),
       handle: fixture.file.handle,
-      holds: false,
-      answersUploadFailure: .notAuthenticated
+      options: .init(answersUploadFailure: .notAuthenticated)
     )
     defer { app.stop() }
     let source = try sourceFile(fixture, name: "notes.txt")
@@ -215,8 +214,7 @@ struct UploadExtensionTests {
       socketURL: fixture.variant.socketURL,
       staged: try fixture.stagedFile(),
       handle: fixture.file.handle,
-      holds: false,
-      holdsUpload: true
+      options: .init(holdsUpload: true)
     )
     defer { app.stop() }
     let source = try sourceFile(fixture, name: "notes.txt")

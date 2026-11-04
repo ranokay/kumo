@@ -27,13 +27,17 @@ func makeUnreadyEngine(
 ) -> AccountEngine {
   AccountEngine(
     domainIdentifier: domainIdentifier,
-    megaFactory: megaFactory ?? harness.factory,
-    storeDirectory: harness.storeDirectory,
-    downloadStagingDirectory: harness.downloadsBase,
-    uploadStagingDirectory: harness.uploadsBase,
-    registry: harness.registry,
-    sessions: harness.sessions,
-    fileProvider: harness.manager,
+    paths: .init(
+      store: harness.storeDirectory,
+      downloads: harness.downloadsBase,
+      uploads: harness.uploadsBase
+    ),
+    ports: .init(
+      megaFactory: megaFactory ?? harness.factory,
+      registry: harness.registry,
+      sessions: harness.sessions,
+      fileProvider: harness.manager
+    ),
     clock: harness.clock
   )
 }
