@@ -66,6 +66,40 @@ struct AccountUploadResumedTests {
     #expect(setup.restarted.sleepPreventionActive == 0)
   }
 
+  @Test("UPLOAD-18: a superseded resumed run waits for the SDK finish before uploading")
+  func aSupersededResumedRunWaitsForTheFinish() async throws {
+    let setup = try await makeResumedSetup(name: "held-cancel.txt")
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    #expect(await waitForResumedRun(setup.restarted, item: setup.pending.identifier))
+
+    // The newer save supersedes the transfer. Its finish is the SDK's, and it
+    // must arrive before the new upload starts.
+    let newer = Data("the newer save waits for the cancelled transfer".utf8)
+    try newer.write(to: setup.staged)
+    setup.harness.server.holdNextResumedCancelFinish()
+    let call = Task {
+      try await setup.restarted.engine.upload(
+        item: setup.pending.identifier,
+        template: nil,
+        parent: setup.documents.identifier,
+        name: "held-cancel.txt",
+        kind: .file,
+        stagedPath: setup.staged
+      )
+    }
+    #expect(await setup.harness.server.waitUntilResumedCancelFinishHeld())
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(
+      setup.harness.server.uploads.uploadRequests(named: "held-cancel.txt") == 0,
+      "the new upload started before the old transfer's finish")
+
+    setup.harness.server.releaseResumedCancelFinish()
+    let row = try await call.value
+    #expect(row.size == Int64(newer.count))
+    #expect(setup.harness.server.uploads.uploadRequests(named: "held-cancel.txt") == 1)
+    #expect(setup.restarted.sleepPreventionActive == 0)
+  }
+
   @Test("UPLOAD-16: a delete waits for the resumed run and trashes its last save")
   func aDeleteWaitsForTheResumedRun() async throws {
     let setup = try await makeResumedSetup(name: "deleted-later.txt")

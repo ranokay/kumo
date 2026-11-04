@@ -161,6 +161,7 @@ extension AccountUploads {
       stagedPath: kind == .file ? upload.path : nil,
       stamp: stamp,
       oldHandle: oldHandle,
+      rowHandle: oldHandle,
       mega: mega
     )
     await pending.begin()
@@ -176,6 +177,7 @@ extension AccountUploads {
       id: id,
       name: name,
       stamp: stamp,
+      isResumed: true,
       task: task,
       token: nil,
       path: upload.path,

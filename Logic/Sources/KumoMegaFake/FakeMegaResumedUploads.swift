@@ -74,6 +74,35 @@ extension FakeMegaServer {
       .finished(path: path, node: node, cancelled: false, failure: nil))
   }
 
+  /// Holds the next cancelled transfer's `.finished` event until
+  /// `releaseResumedCancelFinish`, after the transfer stopped being active as
+  /// the SDK's asynchronous cancel does.
+  public func holdNextResumedCancelFinish() {
+    state.withLock { $0.resumeCancelHeld = true }
+  }
+
+  public func waitUntilResumedCancelFinishHeld(timeout: TimeInterval = 10) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if state.withLock({ $0.resumeCancelReached }) { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return false
+  }
+
+  public func releaseResumedCancelFinish() {
+    let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+      state.resumeCancelHeld = false
+      state.resumeCancelReached = false
+      let waiters = state.resumeCancelWaiters
+      state.resumeCancelWaiters.removeAll()
+      return waiters
+    }
+    for waiter in waiters {
+      waiter.resume()
+    }
+  }
+
   /// The SDK's cancel is asynchronous: the transfer stays active until its
   /// finish callback arrives, which the fake reports a moment later.
   public func cancelResumedUpload(path: URL) {
@@ -83,8 +112,23 @@ extension FakeMegaServer {
         state.resumedUploads.removeValue(forKey: path.path) != nil
       }
       guard active else { return }
+      await waitForResumedCancelFinish()
       emitUploadResumption(
         .finished(path: path, node: nil, cancelled: true, failure: .cancelled))
+    }
+  }
+
+  private func waitForResumedCancelFinish() async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      let waiting = state.withLock { state -> Bool in
+        guard state.resumeCancelHeld else { return false }
+        state.resumeCancelReached = true
+        state.resumeCancelWaiters.append(continuation)
+        return true
+      }
+      if !waiting {
+        continuation.resume()
+      }
     }
   }
 

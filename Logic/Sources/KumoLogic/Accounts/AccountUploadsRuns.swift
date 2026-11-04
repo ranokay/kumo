@@ -35,6 +35,7 @@ extension AccountUploads {
       id: id,
       name: call.targetName,
       stamp: call.stamp,
+      isResumed: false,
       task: task,
       token: token,
       path: call.stagedPath,
@@ -164,7 +165,7 @@ extension AccountUploads {
           templateIdentifier: call.template,
           parent: call.targetDestination.parentIdentifier,
           node: node,
-          oldHandle: call.oldHandle,
+          oldHandle: call.rowHandle,
           stamp: call.kind == .file ? call.stamp : nil,
           inTrash: call.targetDestination == .trash,
           now: clock.now
@@ -180,7 +181,7 @@ extension AccountUploads {
       // The upload's own node is already in the row, or in the marker a sweep
       // will claim. Replaying its feed change after a sweep would move the row
       // back out of the Trash.
-      let owned = Set([node.handle, call.oldHandle].compactMap { $0 })
+      let owned = Set([node.handle, call.oldHandle, call.rowHandle].compactMap { $0 })
       callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
       if hasWaiters, let row {
         resume(waiters, result: .success(row))

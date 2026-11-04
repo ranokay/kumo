@@ -91,6 +91,79 @@ struct AccountUploadClaimTests {  // swiftlint:disable:this type_body_length
     try? await client.logout()
   }
 
+  @Test("UPLOAD-15: later unclaimed Versions keep the row's original handle hidden")
+  // swiftlint:disable:next function_body_length
+  func laterMarkersKeepTheRowsHandleHidden() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let original = try #require(try reader.item(at: ["Documents", "budget.csv"]))
+    let anchor = try reader.anchor()
+    let staged = try stageUpload(
+      Data("the first unclaimed Version".utf8), for: original.identifier, in: harness)
+    let first = try await finishWithNoCall(
+      harness, item: original.identifier, template: nil, parent: original.parent,
+      name: original.name, staged: staged)
+
+    let secondContents = Data("the second unclaimed Version is longer".utf8)
+    try secondContents.write(to: staged)
+    _ = try await finishWithNoCall(
+      harness, item: original.identifier, template: nil, parent: original.parent,
+      name: original.name, staged: staged)
+    // The helper can still see the first marker while the second run finishes;
+    // wait for the marker the latest content produced.
+    let deadline = Date().addingTimeInterval(3)
+    var second = try #require(try reader.unclaimedUpload(identifier: original.identifier))
+    while second.node.handle == first.node.handle, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+      second = try #require(try reader.unclaimedUpload(identifier: original.identifier))
+    }
+    #expect(second.node.handle != first.node.handle)
+    #expect(second.node.size == Int64(secondContents.count))
+    // Every marker keeps the row's H0, not the previous marker's node.
+    #expect(second.oldHandle == original.handle)
+
+    try await harness.engine.forceReload()
+    #expect(try reader.anchor().sequence == anchor.sequence)
+    #expect(try reader.item(original.identifier)?.handle == original.handle)
+    #expect(try reader.item(original.identifier)?.size == original.size)
+
+    // A feed change for H0, which MEGA no longer lists as current, must not
+    // remove the row either.
+    let removedOld = MegaNode(
+      handle: original.handle,
+      parent: context.documents.handle,
+      name: original.name,
+      kind: .file,
+      size: original.size,
+      creationDate: original.creationDate,
+      modificationDate: original.modificationDate,
+      fingerprint: original.fingerprint
+    )
+    harness.server.deliverChange(
+      MegaNodeChangeBatch(changes: [MegaNodeChange(node: removedOld, isRemoved: true)]),
+      for: harness.fixture.account.email
+    )
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(try reader.anchor().sequence == anchor.sequence)
+    #expect(try reader.item(original.identifier)?.handle == original.handle)
+
+    // The latest marker's content claims it and writes one journal entry.
+    let row = try await harness.engine.upload(
+      item: original.identifier,
+      template: nil,
+      parent: original.parent,
+      name: original.name,
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(row.handle == second.node.handle)
+    #expect(row.size == Int64(secondContents.count))
+    #expect(try reader.anchor().sequence == anchor.sequence + 1)
+    #expect(try reader.unclaimedUpload(identifier: original.identifier) == nil)
+  }
+
   @Test("UPLOAD-15: a stale marker stays hidden until the new content commits")
   func aStaleMarkerStaysHidden() async throws {
     let harness = try makeHarness()

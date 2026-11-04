@@ -59,6 +59,11 @@ public final class FakeMegaServer: Sendable {  // swiftlint:disable:this type_bo
     var uploadResumptionStreams: [UUID: AsyncStream<MegaUploadResumption>.Continuation] = [:]
     /// Uploads the fake reports as SDK-resumed, by their staged path.
     var resumedUploads: [String: FakeResumedUpload] = [:]
+    /// A test holds a cancelled transfer's `.finished` event after the
+    /// transfer stopped being active, as the SDK reports it later.
+    var resumeCancelHeld = false
+    var resumeCancelReached = false
+    var resumeCancelWaiters: [CheckedContinuation<Void, Never>] = []
     /// The cap Kumo Dev's debug command would set in the SDK.
     var uploadSpeedLimit: Int64 = 0
     var changeListeners: [UUID: ChangeListener] = [:]

@@ -90,7 +90,13 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     let kind: MegaNodeKind
     let stagedPath: URL?
     let stamp: UploadStamp
+    /// The node MEGA holds for the item when this upload replaces it. A stale
+    /// marker's node, when one waits, is what the new Version removes.
     let oldHandle: MegaHandle?
+    /// The handle the item's row holds, unchanged across unclaimed Versions.
+    /// A marker must keep this one hidden through every later finish, or a
+    /// reload would remove the row its user is still editing.
+    let rowHandle: MegaHandle?
     let mega: any MegaProtocol
   }
 
@@ -161,6 +167,9 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     let id: UUID
     let name: String
     let stamp: UploadStamp
+    /// This run is an SDK-resumed transfer. Its task ends from the SDK's
+    /// `.finished` event, never from cancellation.
+    let isResumed: Bool
     let task: Task<Result<StoredItem?, any Error>, Never>
     let token: MegaUploadToken?
     let path: URL?
@@ -400,7 +409,12 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     // finished, so its bytes cannot mix with the old ones.
     let release = older.map { old in
       Task {
-        old.task.cancel()
+        // A resumed run's task ends only when the SDK reports the transfer's
+        // finish. Cancelling it would end an AsyncStream loop at once and let
+        // the new upload start while the old transfer still reads the clone.
+        if !old.isResumed {
+          old.task.cancel()
+        }
         if let token = old.token {
           await old.mega.cancelUpload(as: token)
         } else if let path = old.path {
@@ -620,6 +634,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       stagedPath: request.stagedPath,
       stamp: stamp,
       oldHandle: marker?.node.handle ?? existing?.handle,
+      rowHandle: existing?.handle,
       mega: mega
     )
   }
