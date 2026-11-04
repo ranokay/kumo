@@ -200,7 +200,7 @@ final class FakeExtensionApp: @unchecked Sendable {
       )
     case .modify(let id, let domain, let item, let parent, let name):
       return modify(id: id, domain: domain, item: item, parent: parent, name: name)
-    case .delete(let id, let domain, let item, let recursive):
+    case .delete(let id, let domain, let item, let recursive, _):
       return delete(id: id, domain: domain, item: item, recursive: recursive)
     }
   }

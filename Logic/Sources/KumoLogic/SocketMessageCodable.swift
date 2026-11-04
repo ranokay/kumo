@@ -14,6 +14,7 @@ extension SocketRequest: Codable {
     case itemKind
     case path
     case recursive
+    case version
   }
 
   private enum Kind: String, Codable {
@@ -92,11 +93,13 @@ extension SocketRequest: Codable {
         id: id,
         domain: try container.decode(String.self, forKey: .domain),
         item: try container.decode(String.self, forKey: .item),
-        recursive: try container.decode(Bool.self, forKey: .recursive)
+        recursive: try container.decode(Bool.self, forKey: .recursive),
+        version: try container.decodeIfPresent(SocketItemVersion.self, forKey: .version)
       )
     }
   }
 
+  // swiftlint:disable:next function_body_length
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
@@ -148,12 +151,13 @@ extension SocketRequest: Codable {
       try container.encode(item, forKey: .item)
       try container.encodeIfPresent(parent, forKey: .parent)
       try container.encode(name, forKey: .name)
-    case .delete(let id, let domain, let item, let recursive):
+    case .delete(let id, let domain, let item, let recursive, let version):
       try container.encode(Kind.delete, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
       try container.encode(item, forKey: .item)
       try container.encode(recursive, forKey: .recursive)
+      try container.encodeIfPresent(version, forKey: .version)
     }
   }
 }

@@ -26,7 +26,7 @@ extension AppRuntime {
     case .beginCreation(_, let value, _, _, _, _),
       .upload(_, let value, _, _, _, _, _, _),
       .modify(_, let value, _, _, _),
-      .delete(_, let value, _, _):
+      .delete(_, let value, _, _, _):
       domain = value
     }
 

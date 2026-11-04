@@ -33,6 +33,13 @@ actor AccountEdits {
     let mega: any MegaProtocol
   }
 
+  /// A delete that owns the item until its MEGA request and store update finish.
+  /// A retry joins the task instead of sending a second remove.
+  private struct DeleteRun: Sendable {
+    let id: UUID
+    let task: Task<Void, any Error>
+  }
+
   #if KUMO_DEBUG
     /// A Kumo Dev-only rewrite of the next change's answer, for UPLOAD-1 and
     /// UPLOAD-2: the app applies another name or parent on MEGA and returns
@@ -50,6 +57,8 @@ actor AccountEdits {
   let callbacks: AccountWriteCallbacks
   let uploads: AccountUploads
   private var running: [ItemIdentifier: Run] = [:]
+  private var deleting: [ItemIdentifier: DeleteRun] = [:]
+  private var queuedChanges: [ItemIdentifier: Int] = [:]
   #if KUMO_DEBUG
     var armed: [ItemIdentifier: ArmedEdit] = [:]
   #endif
@@ -78,7 +87,8 @@ actor AccountEdits {
     name: String,
     destination: ItemDestination,
     mega: any MegaProtocol,
-    allowArmedEdit: Bool = true
+    allowArmedEdit: Bool = true,
+    awaitDelete: Bool = true
   ) async throws -> StoredItem {
     await uploads.awaitRunning(item)
     let reader = ItemStoreReader(url: storeURL)
@@ -95,7 +105,9 @@ actor AccountEdits {
         }
       }
     #endif
-    if running[item] == nil, row.name == name, destination == Self.currentDestination(row) {
+    if running[item] == nil, !(awaitDelete && deleting[item] != nil),
+      row.name == name, destination == Self.currentDestination(row)
+    {
       return row
     }
     // One ten-second limit covers the whole change: any older change for the
@@ -104,7 +116,8 @@ actor AccountEdits {
     let task = Task { [weak self] in
       guard let self else { throw UploadFailure.superseded }
       return try await self.serializedChange(
-        item: item, name: name, destination: destination, mega: mega)
+        item: item, name: name, destination: destination, mega: mega,
+        awaitDelete: awaitDelete)
     }
     do {
       try await CompletionRace.wait(
@@ -220,27 +233,32 @@ actor AccountEdits {
     }
   }
 
-  private func startDelete(
+  /// Removes the item for good and forgets its rows. The caller owns the
+  /// per-item delete registration, so this never runs twice for one item.
+  private func performDelete(
     item: ItemIdentifier,
     row: StoredItem,
     mega: any MegaProtocol
-  ) -> Task<Void, any Error> {
-    Task { [weak self] in
-      guard let self else { throw UploadFailure.superseded }
-      await self.pending.begin()
-      do {
-        try await mega.remove(row.handle)
-        _ = try ItemStoreWriter(url: self.storeURL).deleteItemRows(
-          identifier: item, now: self.clock.now)
-        await self.callbacks.storeDidChange()
-        await self.pending.end()
-        self.logger?.info("app deleted an item for good", .identifier(item.hex))
-      } catch {
-        await self.pending.end()
-        self.logger?.error("app delete failed", .identifier(item.hex), .error(error))
-        throw error
-      }
+  ) async throws {
+    await pending.begin()
+    do {
+      try await mega.remove(row.handle)
+      _ = try ItemStoreWriter(url: storeURL).deleteItemRows(
+        identifier: item, now: clock.now)
+      await callbacks.storeDidChange()
+      await pending.end()
+      logger?.info("app deleted an item for good", .identifier(item.hex))
+    } catch {
+      await pending.end()
+      logger?.error("app delete failed", .identifier(item.hex), .error(error))
+      throw error
     }
+  }
+
+  /// The number of changes waiting behind an older change for one item. Tests
+  /// use it to wait for a queued call instead of sleeping.
+  func queuedChangeCount(for item: ItemIdentifier) -> Int {
+    queuedChanges[item] ?? 0
   }
 }
 
@@ -253,14 +271,26 @@ extension AccountEdits {
     item: ItemIdentifier,
     name: String,
     destination: ItemDestination,
-    mega: any MegaProtocol
+    mega: any MegaProtocol,
+    awaitDelete: Bool
   ) async throws -> StoredItem {
     while true {
+      if awaitDelete, let delete = deleting[item] {
+        try await delete.task.value
+        continue
+      }
       if let run = running[item] {
         if run.name == name, run.destination == destination {
           return try await Self.stored(from: await run.task.value)
         }
+        queuedChanges[item, default: 0] += 1
+        logger?.debug(
+          "app change queued",
+          .identifier(item.hex),
+          .count(queuedChangeCount(for: item))
+        )
         _ = await run.task.value
+        queuedChanges[item, default: 0] -= 1
         continue
       }
       let reader = ItemStoreReader(url: storeURL)
@@ -284,34 +314,54 @@ extension AccountEdits {
   func delete(
     item: ItemIdentifier,
     recursive: Bool,
+    version: SocketItemVersion? = nil,
     mega: any MegaProtocol
   ) async throws {
     await uploads.awaitRunning(item)
-    let task = Task { [weak self] in
-      guard let self else { throw UploadFailure.superseded }
-      try await self.serializedDelete(item: item, recursive: recursive, mega: mega)
+    let run: DeleteRun
+    if let existing = deleting[item] {
+      // A retry after a timeout joins the delete that is still in flight. It
+      // must not turn a move to the Trash into a permanent removal.
+      run = existing
+    } else {
+      let id = UUID()
+      let task = Task { [weak self] in
+        guard let self else { throw UploadFailure.superseded }
+        try await self.serializedDelete(
+          id: id, item: item, recursive: recursive, version: version, mega: mega)
+      }
+      run = DeleteRun(id: id, task: task)
+      deleting[item] = run
     }
     do {
       try await CompletionRace.wait(
         timeout: AccountUploads.contentlessTimeout,
         clock: clock
       ) {
-        try await task.value
+        try await run.task.value
       }
     } catch CompletionRace.Failure.timedOut {
       logger?.warning("app delete call timed out", .identifier(item.hex))
       throw UploadFailure.serverUnreachable
     }
-    try await task.value
+    try await run.task.value
   }
 
-  /// Deletes the item once no change for it is in flight, and re-reads
-  /// `running[item]` after each wait so the two never overlap.
+  /// Deletes the item once no change for it is in flight. The task stays in
+  /// `deleting` until this finishes, timeout or not, so a retry joins it and a
+  /// change waits for it.
   private func serializedDelete(
+    id: UUID,
     item: ItemIdentifier,
     recursive: Bool,
+    version: SocketItemVersion?,
     mega: any MegaProtocol
   ) async throws {
+    defer {
+      if deleting[item]?.id == id {
+        deleting[item] = nil
+      }
+    }
     while let run = running[item] {
       _ = await run.task.value
     }
@@ -327,16 +377,24 @@ extension AccountEdits {
     {
       throw UploadFailure.directoryNotEmpty
     }
-    guard try Self.isInTrash(row, reader: reader) else {
+    let inTrash = try Self.isInTrash(row, reader: reader)
+    // A retry of a delete that already moved the item to the Trash carries the
+    // version Finder deleted. The item's parent and metadata version changed,
+    // so the move already happened; do not escalate it to a permanent delete.
+    if inTrash, let version, !Self.matches(version, row: row) {
+      return
+    }
+    if !inTrash {
       _ = try await change(
         item: item,
         name: row.name,
         destination: .trash,
         mega: mega,
-        allowArmedEdit: false
+        allowArmedEdit: false,
+        awaitDelete: false
       )
       return
     }
-    try await startDelete(item: item, row: row, mega: mega).value
+    try await performDelete(item: item, row: row, mega: mega)
   }
 }

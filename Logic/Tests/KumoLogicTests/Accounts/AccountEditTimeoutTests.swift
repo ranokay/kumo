@@ -7,7 +7,7 @@ import Testing
 /// ADR-0012's ten-second rule for a change without content: MEGA hasn't
 /// answered, the call fails, and the request carries on (MOVE-4).
 @Suite("Account edit timeouts")
-struct AccountEditTimeoutTests {
+struct AccountEditTimeoutTests {  // swiftlint:disable:this type_body_length
   @Test("MOVE-4: a rename MEGA hasn't answered in ten seconds fails its call and carries on")
   func aRenameTimesOut() async throws {
     try await expectTimeout(kind: .rename) { harness, budget in
@@ -82,6 +82,98 @@ struct AccountEditTimeoutTests {
     #expect(await waitForDeletion(context.reader, budget.identifier) == true)
   }
 
+  @Test("MOVE-4: a retried outside-Trash delete does not become a permanent delete")
+  func aRetriedTrashDeleteDoesNotEscalate() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    let version = SocketItemVersion(
+      content: ItemPresentation.present(budget).contentVersion,
+      metadata: ItemPresentation.present(budget).metadataVersion)
+    harness.server.edits.holdMove(named: budget.name)
+
+    let first = Task {
+      try await harness.engine.deleteItem(
+        item: budget.identifier, recursive: false, version: version)
+    }
+    #expect(await harness.server.edits.waitUntilHeld(.move, named: budget.name))
+    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    var error: (any Error)?
+    do { try await first.value } catch let failure { error = failure }
+    #expect(error as? UploadFailure == .serverUnreachable)
+
+    harness.server.edits.releaseAll()
+    #expect(
+      try await waitForRow(context.reader, budget.identifier) { $0.inTrash } != nil,
+      "the timed-out delete did not reach the Trash")
+    // The system retries the same delete with the version Finder deleted. The
+    // item is now in the Trash, so that version is stale; the retry must not
+    // turn the completed move into a permanent removal.
+    try await harness.engine.deleteItem(
+      item: budget.identifier, recursive: false, version: version)
+    #expect(try context.reader.item(budget.identifier)?.inTrash == true)
+    #expect(harness.server.edits.requestCount(.remove, named: budget.name) == 0)
+  }
+
+  @Test("MOVE-4: a retried bin delete joins the remove already in flight")
+  func aRetriedBinDeleteJoins() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    harness.server.edits.holdRemove(named: budget.name)
+
+    let first = Task {
+      try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    }
+    #expect(await harness.server.edits.waitUntilHeld(.remove, named: budget.name))
+    let second = Task {
+      try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(harness.server.edits.requestCount(.remove, named: budget.name) == 1)
+
+    harness.server.edits.releaseAll()
+    try await first.value
+    try await second.value
+    #expect(await waitForDeletion(context.reader, budget.identifier) == true)
+    #expect(harness.server.edits.requestCount(.remove, named: budget.name) == 1)
+  }
+
+  @Test("MOVE-4: a rename waits for a permanent delete in flight")
+  func aRenameWaitsForDelete() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    harness.server.edits.holdRemove(named: budget.name)
+
+    let delete = Task {
+      try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
+    }
+    #expect(await harness.server.edits.waitUntilHeld(.remove, named: budget.name))
+    let rename = Task {
+      try await harness.engine.changeItem(
+        item: budget.identifier,
+        name: "renamed.csv",
+        destination: .parent(budget.parent)
+      )
+    }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(harness.server.edits.requestCount(.rename, named: budget.name) == 0)
+
+    harness.server.edits.releaseAll()
+    try await delete.value
+    var error: (any Error)?
+    do { _ = try await rename.value } catch let failure { error = failure }
+    #expect(error as? UploadFailure == .itemMissing)
+    #expect(try context.reader.item(budget.identifier) == nil)
+    #expect(harness.server.edits.requestCount(.rename, named: budget.name) == 0)
+  }
+
   @Test(
     "MOVE-4: a rename queued behind a held rename fails at ten seconds and the two stay in order")
   func aQueuedRenameTimesOut() async throws {
@@ -109,7 +201,9 @@ struct AccountEditTimeoutTests {
         destination: .parent(budget.parent)
       )
     }
-    try await Task.sleep(for: .milliseconds(50))
+    #expect(
+      await waitForQueuedChange(harness.engine, budget.identifier),
+      "the second rename never queued behind the held one")
     #expect(harness.server.edits.requestCount(.rename, named: budget.name) == 1)
     harness.clock.advance(by: AccountUploads.contentlessTimeout)
 
@@ -159,6 +253,23 @@ struct AccountEditTimeoutTests {
 
     harness.server.edits.releaseAll()
     try await verify(harness, context, budget)
+  }
+
+  /// Waits until a change is parked behind the held one, so the timeout test
+  /// advances the clock only after the second call's timer exists.
+  private func waitForQueuedChange(
+    _ engine: AccountEngine,
+    _ identifier: ItemIdentifier,
+    timeout: TimeInterval = 2
+  ) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if await engine.edits.queuedChangeCount(for: identifier) > 0 {
+        return true
+      }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    return false
   }
 
   private func waitForRow(

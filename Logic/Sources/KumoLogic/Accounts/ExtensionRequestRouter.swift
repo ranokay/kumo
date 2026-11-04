@@ -44,8 +44,8 @@ public struct ExtensionRequestRouter: Sendable {
       )
     case .modify(let id, _, let item, let parent, let name):
       return await modify(id: id, item: item, parent: parent, name: name)
-    case .delete(let id, _, let item, let recursive):
-      return await delete(id: id, item: item, recursive: recursive)
+    case .delete(let id, _, let item, let recursive, let version):
+      return await delete(id: id, item: item, recursive: recursive, version: version)
     }
   }
 
@@ -234,13 +234,19 @@ public struct ExtensionRequestRouter: Sendable {
     }
   }
 
-  private func delete(id: UUID, item: String, recursive: Bool) async -> SocketAnswer {
+  private func delete(
+    id: UUID,
+    item: String,
+    recursive: Bool,
+    version: SocketItemVersion?
+  ) async -> SocketAnswer {
     guard let identifier = ItemIdentifier(hex: item) else {
       return .uploadFailure(
         id: id, reason: "not an item identifier", code: .cannotSynchronize)
     }
     do {
-      try await engine.deleteItem(item: identifier, recursive: recursive)
+      try await engine.deleteItem(
+        item: identifier, recursive: recursive, version: version)
       return .deleted(id: id)
     } catch {
       return Self.uploadFailure(id: id, error: error)

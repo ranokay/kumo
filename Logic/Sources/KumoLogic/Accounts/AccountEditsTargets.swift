@@ -73,6 +73,13 @@ extension AccountEdits {
     return false
   }
 
+  /// True when `row` is still the version Finder deleted.
+  static func matches(_ version: SocketItemVersion, row: StoredItem) -> Bool {
+    let presented = ItemPresentation.present(row)
+    return presented.contentVersion == version.content
+      && presented.metadataVersion == version.metadata
+  }
+
   static func stored(
     from result: Result<StoredItem, any Error>
   ) throws -> StoredItem {

@@ -169,7 +169,9 @@ struct SocketMessageTests {
         )
       ),
       .request(
-        .delete(id: id, domain: "domain", item: "0123456789abcdef", recursive: true)
+        .delete(
+          id: id, domain: "domain", item: "0123456789abcdef", recursive: true,
+          version: SocketItemVersion(content: Data([1]), metadata: Data([2])))
       ),
     ]
     for message in requests {

@@ -15,10 +15,12 @@ extension AccountEngine {
   /// delete inside it (ADR-0005).
   public func deleteItem(
     item: ItemIdentifier,
-    recursive: Bool
+    recursive: Bool,
+    version: SocketItemVersion? = nil
   ) async throws {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    try await edits.delete(item: item, recursive: recursive, mega: mega)
+    try await edits.delete(
+      item: item, recursive: recursive, version: version, mega: mega)
   }
 
   #if KUMO_DEBUG

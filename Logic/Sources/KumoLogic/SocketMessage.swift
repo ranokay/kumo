@@ -50,8 +50,22 @@ public enum SocketRequest: Sendable, Equatable {
   /// Rubbish Bin, and any other value is the destination folder (ADR-0005).
   case modify(id: UUID, domain: String, item: String, parent: String?, name: String)
   /// The extension asks the app to delete an item. Outside the Rubbish Bin that
-  /// moves it there; inside it, the item is deleted for good (ADR-0005).
-  case delete(id: UUID, domain: String, item: String, recursive: Bool)
+  /// moves it there; inside it, the item is deleted for good (ADR-0005). The
+  /// version is the one Finder deleted; it lets a retry tell an already-applied
+  /// move to the Trash from a fresh permanent delete.
+  case delete(
+    id: UUID, domain: String, item: String, recursive: Bool, version: SocketItemVersion?)
+}
+
+/// The File Provider item version a delete call started from.
+public struct SocketItemVersion: Sendable, Equatable, Codable {
+  public let content: Data
+  public let metadata: Data
+
+  public init(content: Data, metadata: Data) {
+    self.content = content
+    self.metadata = metadata
+  }
 }
 
 /// Work the app reports before it answers.
@@ -202,7 +216,7 @@ extension SocketRequest {
       .beginCreation(let id, _, _, _, _, _),
       .upload(let id, _, _, _, _, _, _, _),
       .modify(let id, _, _, _, _),
-      .delete(let id, _, _, _):
+      .delete(let id, _, _, _, _):
       return id
     }
   }

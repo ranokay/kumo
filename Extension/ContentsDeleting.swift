@@ -8,6 +8,7 @@ import KumoLogic
 struct DeleteRequest: Sendable {
   let identifier: ItemIdentifier
   let recursive: Bool
+  let version: SocketItemVersion?
   let connection: AppConnection
   let domainIdentifier: String
   let completion: DeleteCompletionBox
@@ -20,7 +21,8 @@ func performDelete(_ request: DeleteRequest) {
       id: UUID(),
       domain: request.domainIdentifier,
       item: request.identifier.hex,
-      recursive: request.recursive
+      recursive: request.recursive,
+      version: request.version
     )
     request.completion.call(nil)
   } catch {
@@ -30,6 +32,23 @@ func performDelete(_ request: DeleteRequest) {
       .error(error)
     )
     request.completion.call(uploadError(error))
+  }
+}
+
+extension SocketItemVersion {
+  /// The version Finder deleted, or nil when the system has no synced version
+  /// for the item yet.
+  init?(baseVersion: NSFileProviderItemVersion) {
+    let beforeFirstSync = NSFileProviderItemVersion.beforeFirstSyncComponent
+    guard
+      baseVersion.contentVersion != beforeFirstSync,
+      baseVersion.metadataVersion != beforeFirstSync
+    else {
+      return nil
+    }
+    self.init(
+      content: baseVersion.contentVersion,
+      metadata: baseVersion.metadataVersion)
   }
 }
 
@@ -53,7 +72,7 @@ extension KumoFileProviderExtension {
   /// the item is deleted for good (ADR-0005).
   func deleteItem(
     identifier: NSFileProviderItemIdentifier,
-    baseVersion _: NSFileProviderItemVersion,
+    baseVersion: NSFileProviderItemVersion,
     options: NSFileProviderDeleteItemOptions = [],
     request _: NSFileProviderRequest,
     completionHandler: @escaping (Error?) -> Void
@@ -70,6 +89,7 @@ extension KumoFileProviderExtension {
     let delete = DeleteRequest(
       identifier: item,
       recursive: options.contains(.recursive),
+      version: SocketItemVersion(baseVersion: baseVersion),
       connection: connection,
       domainIdentifier: domain.identifier.rawValue,
       completion: DeleteCompletionBox(completionHandler),

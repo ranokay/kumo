@@ -70,7 +70,6 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   private static let noProgress: @Sendable (SocketProgress) -> Void = { _ in
     // Creations, modifies and deletes only answer at the end.
   }
-
   let variant: Variant
   let limiter: AppLaunchLimiter
   let launcher: any AppLaunching
@@ -247,9 +246,11 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   }
 
   /// Deletes the item: outside the Trash that moves it to the Rubbish Bin.
-  func delete(id: UUID, domain: String, item: String, recursive: Bool) throws {
+  func delete(
+    id: UUID, domain: String, item: String, recursive: Bool, version: SocketItemVersion?
+  ) throws {
     let answer = try perform(
-      .delete(id: id, domain: domain, item: item, recursive: recursive),
+      .delete(id: id, domain: domain, item: item, recursive: recursive, version: version),
       timeout: uploadTimeout,
       progress: Self.noProgress
     )
