@@ -30,10 +30,14 @@ run on one Mac. What Kumo does is decided in
   `kumo-mega list /Kumo tests` showed the file back under `Kumo tests`;
   `kumo-mega rubbish` no longer listed it. The file's `fileproviderctl
   evaluate` then reported `isTrashed = 0` and the original parent.
-- A first invocation at 02:00 raced Kumo's launch: the file moved locally but
-  fileproviderd reported `Cocoa 3328` and MEGA kept it in the Rubbish Bin. A
-  later invocation with Kumo running applied the move. The capability is what
-  enables the menu; the app must be reachable for the write.
+- A first invocation at 02:00 moved the file locally, but fileproviderd's
+  `update-item` for `diffs:parentID` answered `Cocoa 3328` (“feature is not
+  supported”) within milliseconds, and MEGA kept the item in the Rubbish Bin.
+  On this branch a content-less `modifyItem` cannot return `featureUnsupported`;
+  `main`'s `forwardMetadataModify` does return it for a rename or move, so the
+  likely cause is an older Kumo Dev extension build that was still serving the
+  call. Which build it was is not confirmed. A later invocation after the
+  current extension was installed applied the move.
 - Cases 2 and 3 were not run: the stop rule was the first case that enables Put
   Back, and case 1 did.
 
