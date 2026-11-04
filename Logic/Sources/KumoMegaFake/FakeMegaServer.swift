@@ -22,6 +22,10 @@ public final class FakeMegaServer: Sendable {
   struct Account {
     let password: String
     let userHandle: MegaHandle
+    /// The Cloud Drive root and the Rubbish Bin root; neither is a row's parent
+    /// handle in the change feed.
+    let rootHandle: MegaHandle
+    let rubbishHandle: MegaHandle
     var nodes: [MegaHandle: MegaNode]
     var contents: [MegaHandle: Data]
     var images: [MegaHandle: MegaFileImages]
@@ -79,6 +83,9 @@ public final class FakeMegaServer: Sendable {
   /// Uploads and folder requests a test can hold.
   public let uploads = FakeUploadControl()
 
+  /// Renames and moves a test can hold, so the ten-second rule takes no time.
+  public let edits = FakeEditControl()
+
   public init(accounts: [FakeMegaAccount]) {
     var accountsByEmail: [String: Account] = [:]
     for account in accounts {
@@ -87,13 +94,16 @@ public final class FakeMegaServer: Sendable {
       for node in fixture.nodes {
         nodes[node.handle] = node
       }
+      nodes[fixture.rubbishNode.handle] = fixture.rubbishNode
       let highestHandle = max(
-        fixture.nodes.map(\.handle.rawValue).max() ?? 0,
+        (fixture.nodes + [fixture.rubbishNode]).map(\.handle.rawValue).max() ?? 0,
         fixture.account.userHandle.rawValue
       )
       accountsByEmail[fixture.account.email] = Account(
         password: account.password,
         userHandle: fixture.account.userHandle,
+        rootHandle: fixture.rootHandle,
+        rubbishHandle: fixture.rubbishNode.handle,
         nodes: nodes,
         contents: fixture.fileContents,
         images: fixture.images,
@@ -274,10 +284,22 @@ public final class FakeMegaServer: Sendable {
       guard let account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }
-      guard let root = account.nodes.values.first(where: { $0.parent == nil }) else {
+      guard let root = account.nodes[account.rootHandle] else {
         throw MegaError.nodesNotFetched
       }
       return root
+    }
+  }
+
+  func rubbishNode(email: String) throws -> MegaNode {
+    try state.withLock { state in
+      guard let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard let bin = account.nodes[account.rubbishHandle] else {
+        throw MegaError.nodesNotFetched
+      }
+      return bin
     }
   }
 

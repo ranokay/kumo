@@ -119,6 +119,12 @@ final class LiveApp {
           .send(.driveStates(id: UUID()))
         if case .driveStates(_, let drives) = answer {
           self.drives = drives
+          // The extension starts Kumo at most once a minute. OPEN-2 quits this
+          // app on purpose and expects the extension to start it again, so the
+          // launch stamp the extension wrote before this app was up must not
+          // count against that deliberate cold start.
+          try? FileManager.default.removeItem(
+            at: containerURL.appendingPathComponent("AppLaunch.json"))
           return
         }
         last = "unexpected answer \(answer)"
@@ -294,20 +300,6 @@ final class LiveApp {
   func stopAllCopies() {
     terminateRunningCopies()
   }
-
-  private func terminateRunningCopies() {
-    for app in NSRunningApplication.runningApplications(
-      withBundleIdentifier: LiveApp.bundleIdentifier
-    ) {
-      app.terminate()
-    }
-    let deadline = Date().addingTimeInterval(10)
-    while !NSRunningApplication.runningApplications(withBundleIdentifier: LiveApp.bundleIdentifier)
-      .isEmpty, Date() < deadline
-    {
-      Thread.sleep(forTimeInterval: 0.1)
-    }
-  }
 }
 
 extension LiveApp {
@@ -336,6 +328,34 @@ extension LiveApp {
     print("live forced a reload")
   }
 
+  private func terminateRunningCopies() {
+    for app in NSRunningApplication.runningApplications(
+      withBundleIdentifier: LiveApp.bundleIdentifier
+    ) {
+      app.terminate()
+    }
+    waitForQuit(timeout: 10)
+    // A copy busy in a resume or a transfer can ignore a graceful quit longer
+    // than a scenario can wait, and OPEN-2 needs every copy gone before it
+    // opens a file. Force only the ones that outlive the graceful window.
+    let stubborn = NSRunningApplication.runningApplications(
+      withBundleIdentifier: LiveApp.bundleIdentifier)
+    for app in stubborn {
+      app.forceTerminate()
+    }
+    if !stubborn.isEmpty {
+      waitForQuit(timeout: 5)
+    }
+  }
+
+  private func waitForQuit(timeout: TimeInterval) {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !NSRunningApplication.runningApplications(withBundleIdentifier: LiveApp.bundleIdentifier)
+      .isEmpty, Date() < deadline
+    {
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+  }
 }
 
 extension LiveApp {

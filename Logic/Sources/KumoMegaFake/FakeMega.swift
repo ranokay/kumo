@@ -107,6 +107,10 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     return try server.rootNode(email: email)
   }
 
+  public func rubbishNode() async throws -> MegaNode {
+    try server.rubbishNode(email: try fetchedEmail())
+  }
+
   public func children(of folder: MegaHandle) async throws -> [MegaNode] {
     let email = try fetchedEmail()
     await server.waitForNodeReads(email: email)
@@ -139,19 +143,18 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
 
   public func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode {
     _ = try fetchedEmail()
-    return try server.rename(handle, to: name, token: try signedInToken())
+    return try await server.rename(handle, to: name, token: try signedInToken())
   }
 
   public func move(_ handle: MegaHandle, to parent: MegaHandle) async throws -> MegaNode {
     _ = try fetchedEmail()
-    return try server.move(handle, to: parent, token: try signedInToken())
+    return try await server.move(handle, to: parent, token: try signedInToken())
   }
 
   public func remove(_ handle: MegaHandle) async throws {
     _ = try fetchedEmail()
-    try server.remove(handle, token: try signedInToken())
+    try await server.remove(handle, token: try signedInToken())
   }
-
   public func observeNodeEvents(
     _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
   ) {

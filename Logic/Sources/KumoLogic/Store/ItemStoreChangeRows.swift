@@ -5,10 +5,10 @@ import SQLite3
 extension ItemStoreChangeApplication {
   func perform(_ operation: Operation, sequence: UInt64) throws {
     switch operation {
-    case .insert(let node, let parent, let identifier):
-      try insert(node, parent: parent, identifier: identifier, sequence: sequence)
-    case .update(let node, let parent, let identifier):
-      try update(node, parent: parent, identifier: identifier, sequence: sequence)
+    case .insert(let node, let parent, let inTrash, let identifier):
+      try insert(node, parent: parent, inTrash: inTrash, identifier: identifier, sequence: sequence)
+    case .update(let node, let parent, let inTrash, let identifier):
+      try update(node, parent: parent, inTrash: inTrash, identifier: identifier, sequence: sequence)
     case .updateStored(let identifier, let source):
       try updateStored(source, identifier: identifier, sequence: sequence)
     case .delete(let identifier, let recordsHalf):
@@ -19,6 +19,7 @@ extension ItemStoreChangeApplication {
   private func insert(
     _ node: MegaNode,
     parent: ItemIdentifier?,
+    inTrash: Bool,
     identifier: ItemIdentifier,
     sequence: UInt64
   ) throws {
@@ -35,19 +36,21 @@ extension ItemStoreChangeApplication {
       """
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
-        creation_date, modification_date, fingerprint, sequence
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        creation_date, modification_date, fingerprint, sequence, in_trash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """
     )
     defer { sqlite3_finalize(insert) }
     bind(node, parent: parent, identifier: identifier, to: insert)
     ItemStoreDatabase.bind(insert, 10, Int64(sequence))
+    ItemStoreDatabase.bind(insert, 11, Int64(inTrash ? 1 : 0))
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
   private func update(
     _ node: MegaNode,
     parent: ItemIdentifier?,
+    inTrash: Bool,
     identifier: ItemIdentifier,
     sequence: UInt64
   ) throws {
@@ -56,7 +59,8 @@ extension ItemStoreChangeApplication {
       """
       UPDATE items SET
         handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
-        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?
+        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?,
+        in_trash = ?
       WHERE identifier = ?
       """
     )
@@ -71,7 +75,8 @@ extension ItemStoreChangeApplication {
       update, 7, node.modificationDate.map(ItemStoreWriter.seconds))
     ItemStoreDatabase.bindOptional(update, 8, node.fingerprint)
     ItemStoreDatabase.bind(update, 9, Int64(sequence))
-    ItemStoreDatabase.bind(update, 10, identifier.hex)
+    ItemStoreDatabase.bind(update, 10, Int64(inTrash ? 1 : 0))
+    ItemStoreDatabase.bind(update, 11, identifier.hex)
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 
@@ -85,7 +90,8 @@ extension ItemStoreChangeApplication {
       """
       UPDATE items SET
         handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
-        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?
+        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?,
+        in_trash = ?
       WHERE identifier = ?
       """
     )
@@ -100,7 +106,8 @@ extension ItemStoreChangeApplication {
       update, 7, source.modificationDate.map(ItemStoreWriter.seconds))
     ItemStoreDatabase.bindOptional(update, 8, source.fingerprint)
     ItemStoreDatabase.bind(update, 9, Int64(sequence))
-    ItemStoreDatabase.bind(update, 10, identifier.hex)
+    ItemStoreDatabase.bind(update, 10, Int64(source.inTrash ? 1 : 0))
+    ItemStoreDatabase.bind(update, 11, identifier.hex)
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 
@@ -214,10 +221,12 @@ extension ItemStoreChangeApplication {
   static func matches(
     _ node: MegaNode,
     parent: ItemIdentifier?,
+    inTrash: Bool = false,
     existing: StoredItem
   ) -> Bool {
     existing.handle == node.handle
       && existing.parent == parent
+      && existing.inTrash == inTrash
       && existing.name == node.name
       && existing.kind == node.kind
       && existing.size == node.size

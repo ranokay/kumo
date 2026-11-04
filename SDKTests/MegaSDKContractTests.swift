@@ -90,6 +90,20 @@ struct MegaSDKContractTests {
   }
 
   @Test(arguments: TestAccount.all)
+  func renamesAndMovesKeepTheHandle(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.renamesAndMovesKeepTheHandle(context)
+  }
+
+  @Test(arguments: TestAccount.all)
+  func theRubbishBinIsTheTrash(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.theRubbishBinIsTheTrash(context)
+  }
+
+  @Test(arguments: TestAccount.all)
   func newVersionFromElsewhere(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)
     defer { directory.remove() }

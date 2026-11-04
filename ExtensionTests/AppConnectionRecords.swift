@@ -1,0 +1,74 @@
+import Foundation
+import KumoLogic
+
+struct FakeExtensionOptions: Sendable {
+  var holds = false
+  var answersFailure = false
+  var creationIdentifier = ItemIdentifier(rawValue: 0xFFFF_0000_0000_0200)
+  var holdsUpload = false
+  var answersUploadFailure: SocketUploadFailureCode?
+  var answersDeleteFailure: SocketUploadFailureCode?
+}
+
+struct FakeThumbnailOptions: Sendable {
+  var answers: [String: SocketThumbnail] = [:]
+  var holdsCall = false
+}
+
+struct RecordedCreation: Sendable, Equatable {
+  let id: UUID
+  let domain: String
+  let template: String
+  let parent: String?
+  let name: String
+  let kind: String
+}
+
+struct RecordedUpload: Sendable, Equatable {
+  let id: UUID
+  let domain: String
+  let item: String
+  let template: String?
+  let parent: String?
+  let name: String
+  let kind: String
+  let path: String?
+}
+
+struct RecordedModify: Sendable, Equatable {
+  let id: UUID
+  let domain: String
+  let item: String
+  let parent: String?
+  let name: String
+}
+
+struct RecordedDelete: Sendable, Equatable {
+  let id: UUID
+  let domain: String
+  let item: String
+  let recursive: Bool
+}
+
+final class ManualKumoClock: KumoClock, @unchecked Sendable {
+  private let lock = NSLock()
+  private var current = Date(timeIntervalSince1970: 1_800_000_000)
+
+  var now: Date {
+    lock.lock()
+    defer { lock.unlock() }
+    return current
+  }
+
+  // The clock protocol is async; the limiter only reads `now`.
+  // swiftlint:disable:next async_without_await
+  func sleep(for _: TimeInterval) async throws {
+    // The test clock advances only when a test calls `advance`.
+  }
+
+  func advance(by interval: TimeInterval) {
+    lock.lock()
+    current = current.addingTimeInterval(interval)
+    lock.unlock()
+  }
+}

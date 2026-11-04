@@ -62,19 +62,19 @@ extension KumoFileProviderExtension {
     return progress
   }
 
-  /// A change without content. Until the rename and move ticket, only
-  /// metadata-only changes are acknowledged: Kumo returns its row unchanged
-  /// and the system stops retrying. A rename or move is still refused.
+  /// A change without content. A rename or a move goes to the app, which
+  /// applies it on MEGA and answers the resulting row (ADR-0005); anything else
+  /// is the system propagating a local mtime change after an upload, which Kumo
+  /// acknowledges with its own row so fileproviderd stops retrying it.
   func forwardMetadataModify(
     _ item: NSFileProviderItem,
     changedFields: NSFileProviderItemFields,
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
-    let unsupported: NSFileProviderItemFields = [.filename, .parentItemIdentifier, .contents]
-    guard changedFields.isDisjoint(with: unsupported) else {
-      completionHandler(nil, [], false, CocoaError(.featureUnsupported))
-      return Progress()
+    let renamedOrMoved: NSFileProviderItemFields = [.filename, .parentItemIdentifier]
+    guard changedFields.isDisjoint(with: renamedOrMoved) else {
+      return forwardChange(item, completionHandler: completionHandler)
     }
     guard isAccountDomain, let account,
       let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue),
@@ -85,6 +85,51 @@ extension KumoFileProviderExtension {
     }
     completionHandler(FileProviderItem(ItemPresentation.present(row)), [], false, nil)
     return Progress()
+  }
+
+  /// Forwards a rename or a move, including a move to or out of the Trash.
+  /// The app answers MEGA's new row, which Finder applies to the file on disk
+  /// (ADR-0012).
+  func forwardChange(
+    _ item: NSFileProviderItem,
+    completionHandler:
+      @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
+  ) -> Progress {
+    let progress = Progress(totalUnitCount: -1)
+    guard isAccountDomain, let connection else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    guard let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue),
+      !item.filename.isEmpty
+    else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    let parent: String?
+    if item.parentItemIdentifier == .rootContainer {
+      parent = nil
+    } else if item.parentItemIdentifier == .trashContainer {
+      parent = FinderContainer.trashIdentifier
+    } else if ItemIdentifier(hex: item.parentItemIdentifier.rawValue) != nil {
+      parent = item.parentItemIdentifier.rawValue
+    } else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    let request = ChangeRequest(
+      identifier: identifier,
+      parent: parent,
+      name: item.filename,
+      connection: connection,
+      domainIdentifier: domain.identifier.rawValue,
+      completion: UploadCompletionBox(completionHandler),
+      logger: logger
+    )
+    DispatchQueue.global(qos: .userInitiated).async {
+      performChange(request)
+    }
+    return progress
   }
 
   func forwardModify(
@@ -166,6 +211,18 @@ private struct ModifyRequest: Sendable {
   let logger: KumoLogger
 }
 
+/// One `modifyItem` call that carries no content.
+private struct ChangeRequest: Sendable {
+  let identifier: ItemIdentifier
+  /// nil is the Drive root and the Trash container's raw value is the Trash.
+  let parent: String?
+  let name: String
+  let connection: AppConnection
+  let domainIdentifier: String
+  let completion: UploadCompletionBox
+  let logger: KumoLogger
+}
+
 private func performCreate(_ request: CreateRequest) {
   do {
     let identifierHex = try request.connection.beginCreation(
@@ -190,14 +247,16 @@ private func performCreate(_ request: CreateRequest) {
       request.progress.progress.totalUnitCount = fileSize(of: destination)
     }
     let item = try request.connection.upload(
-      id: UUID(),
-      domain: request.domainIdentifier,
-      item: identifier.hex,
-      template: request.template,
-      parent: request.parent?.hex,
-      name: request.name,
-      kind: request.kind,
-      path: staged
+      .upload(
+        id: UUID(),
+        domain: request.domainIdentifier,
+        item: identifier.hex,
+        template: request.template,
+        parent: request.parent?.hex,
+        name: request.name,
+        kind: request.kind == .folder ? "folder" : "file",
+        path: staged?.path
+      )
     ) { transferred, total in
       request.progress.progress.completedUnitCount = transferred
       if total > 0 {
@@ -223,14 +282,16 @@ private func performModify(_ request: ModifyRequest) {
     try FileCloner.replaceClone(from: request.contents, to: destination)
     request.progress.progress.totalUnitCount = fileSize(of: destination)
     let uploaded = try request.connection.upload(
-      id: UUID(),
-      domain: request.domainIdentifier,
-      item: request.identifier.hex,
-      template: nil,
-      parent: request.row.parent?.hex,
-      name: request.row.name,
-      kind: .file,
-      path: destination
+      .upload(
+        id: UUID(),
+        domain: request.domainIdentifier,
+        item: request.identifier.hex,
+        template: nil,
+        parent: request.row.parent?.hex,
+        name: request.row.name,
+        kind: "file",
+        path: destination.path
+      )
     ) { transferred, total in
       request.progress.progress.completedUnitCount = transferred
       if total > 0 {
@@ -249,13 +310,34 @@ private func performModify(_ request: ModifyRequest) {
   }
 }
 
+private func performChange(_ request: ChangeRequest) {
+  do {
+    let row = try request.connection.modify(
+      id: UUID(),
+      domain: request.domainIdentifier,
+      item: request.identifier.hex,
+      parent: request.parent,
+      name: request.name
+    )
+    request.completion.call(
+      FileProviderItem(ItemPresentation.present(row.stored)), [], false, nil)
+  } catch {
+    request.logger.error(
+      "modifyItem failed",
+      .identifier(request.identifier.hex),
+      .error(error)
+    )
+    request.completion.call(nil, [], false, uploadError(error))
+  }
+}
+
 private func fileSize(of url: URL) -> Int64 {
   let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
   return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
 }
 
 /// The File Provider error an app failure maps to (ADR-0012).
-private func uploadError(_ error: any Error) -> any Error {
+func uploadError(_ error: any Error) -> any Error {
   switch error {
   case AppConnection.Failure.uploadFailed(let code):
     switch code {
@@ -267,6 +349,8 @@ private func uploadError(_ error: any Error) -> any Error {
       return NSFileProviderError(.insufficientQuota)
     case .cannotSynchronize:
       return NSFileProviderError(.cannotSynchronize)
+    case .directoryNotEmpty:
+      return NSFileProviderError(.directoryNotEmpty)
     }
   case AppConnection.Failure.cancelled:
     return NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)

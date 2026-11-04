@@ -13,6 +13,10 @@
       case identifier
       case source
       case itemKind
+      case operation
+      case destination
+      case name
+      case parentPath
     }
 
     private enum Kind: String, Codable {
@@ -27,6 +31,8 @@
       case forceCatchUp
       case forceReload
       case placeItem
+      case changeItem
+      case armEdit
     }
 
     // The wire format's one case per message kind.
@@ -95,6 +101,22 @@
           source: try container.decodeIfPresent(String.self, forKey: .source),
           kind: try container.decode(String.self, forKey: .itemKind)
         )
+      case .changeItem:
+        self = .changeItem(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          operation: try container.decode(String.self, forKey: .operation),
+          path: try container.decode(String.self, forKey: .path),
+          destination: try container.decodeIfPresent(String.self, forKey: .destination)
+        )
+      case .armEdit:
+        self = .armEdit(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          path: try container.decode(String.self, forKey: .path),
+          name: try container.decodeIfPresent(String.self, forKey: .name),
+          parentPath: try container.decodeIfPresent(String.self, forKey: .parentPath)
+        )
       }
     }
 
@@ -154,6 +176,20 @@
         try container.encode(path, forKey: .path)
         try container.encodeIfPresent(source, forKey: .source)
         try container.encode(kind, forKey: .itemKind)
+      case .changeItem(let id, let account, let operation, let path, let destination):
+        try container.encode(Kind.changeItem, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(operation, forKey: .operation)
+        try container.encode(path, forKey: .path)
+        try container.encodeIfPresent(destination, forKey: .destination)
+      case .armEdit(let id, let account, let path, let name, let parentPath):
+        try container.encode(Kind.armEdit, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(path, forKey: .path)
+        try container.encodeIfPresent(name, forKey: .name)
+        try container.encodeIfPresent(parentPath, forKey: .parentPath)
       }
     }
   }
@@ -181,6 +217,8 @@
       case caughtUp
       case reloaded
       case itemPlaced
+      case itemChanged
+      case editArmed
       case failure
     }
 
@@ -217,6 +255,10 @@
         self = .reloaded(id: id)
       case .itemPlaced:
         self = .itemPlaced(id: id)
+      case .itemChanged:
+        self = .itemChanged(id: id)
+      case .editArmed:
+        self = .editArmed(id: id)
       case .failure:
         self = .failure(
           id: id,
@@ -264,6 +306,12 @@
         try container.encode(id, forKey: .id)
       case .itemPlaced(let id):
         try container.encode(Kind.itemPlaced, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .itemChanged(let id):
+        try container.encode(Kind.itemChanged, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .editArmed(let id):
+        try container.encode(Kind.editArmed, forKey: .kind)
         try container.encode(id, forKey: .id)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)

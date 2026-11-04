@@ -116,9 +116,15 @@ extension AccountEngine {
     do {
       guard let mega, record != nil else { throw MegaError.notSignedIn }
       let root = try await mega.rootNode()
-      let items = try await cloudDriveNodes(mega, root: root.handle)
+      let rubbish = try await mega.rubbishNode()
+      let items = try await accountNodes(mega, root: root.handle, rubbish: rubbish.handle)
       let changed = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
-        .reconcile(items: items, root: root.handle, now: clock.now)
+        .reconcile(
+          items: items,
+          root: root.handle,
+          trashRoot: rubbish.handle,
+          now: clock.now
+        )
       logger?.info(
         "app reconciled a reload",
         .count(items.count),

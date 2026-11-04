@@ -56,8 +56,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
       logger: nil,
       holding: false,
       claims: claims,
-      onWrite: {},
-      onReload: {}
+      onWrite: {
+        // This test only reads the store after the applier runs.
+      },
+      onReload: {
+        // This test only reads the store after the applier runs.
+      }
     )
     applier.receive(
       .changes(
@@ -69,10 +73,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
     // Crash: the applier and its claim are gone, but the pending row survived.
     let restarted = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: harness.engine.domainIdentifier
+      domainIdentifier: harness.engine.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await restarted.engine.resume(record)
 
@@ -126,10 +132,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
 
     let restarted = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: harness.engine.domainIdentifier
+      domainIdentifier: harness.engine.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await restarted.engine.resume(record)
     let restartedReader = ItemStoreReader(
@@ -209,8 +217,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
       logger: nil,
       holding: false,
       claims: claims,
-      onWrite: {},
-      onReload: {}
+      onWrite: {
+        // This test only reads the store after the applier runs.
+      },
+      onReload: {
+        // This test only reads the store after the applier runs.
+      }
     )
     applier.receive(
       .changes(
@@ -221,10 +233,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
 
     let restarted = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: harness.engine.domainIdentifier
+      domainIdentifier: harness.engine.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await restarted.engine.resume(record)
     let restartedReader = ItemStoreReader(
@@ -277,8 +291,12 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
       logger: nil,
       holding: false,
       claims: claims,
-      onWrite: {},
-      onReload: {}
+      onWrite: {
+        // This test only reads the store after the applier runs.
+      },
+      onReload: {
+        // This test only reads the store after the applier runs.
+      }
     )
     applier.receive(
       .changes(

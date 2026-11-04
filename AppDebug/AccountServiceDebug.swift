@@ -27,8 +27,46 @@
   }
 
   extension AccountService {
-    /// Finder's Remove Download, driven by a live test through the debug
-    /// socket. Release Kumo never asks: the system evicts on its own.
+    /// Rewrites the next change's answer for the item at `path`: another name,
+    /// another existing parent, or both. UPLOAD-1 and UPLOAD-2 need a
+    /// completion that differs from the call's request.
+    func armEdit(
+      email: String,
+      path: String,
+      name: String?,
+      parentPath: String?
+    ) async throws {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      let engine = engine(for: record)
+      guard let row = try await engine.readRow(at: path) else {
+        throw AccountLookupError.missingItem(path)
+      }
+      let parent: ItemIdentifier?
+      if let parentPath {
+        guard let parentRow = try await engine.readRow(at: parentPath) else {
+          throw AccountLookupError.missingItem(parentPath)
+        }
+        parent = parentRow.identifier
+      } else {
+        parent = nil
+      }
+      await engine.armNextEdit(item: row.identifier, name: name, parent: parent)
+    }
+
+    /// The row for an item identifier, for an item in the Drive's Trash whose
+    /// path in the Drive no longer exists.
+    func readRow(email: String, identifier: String) throws -> StoredItem? {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      guard let parsed = ItemIdentifier(hex: identifier) else {
+        throw AccountLookupError.missingItem(identifier)
+      }
+      return try engine(for: record).readRow(identifier: parsed)
+    }
+
     func evictItem(email: String, path: String) async throws {
       guard let record = account(email: email) else {
         throw AccountLookupError.missing(email)

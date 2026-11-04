@@ -76,8 +76,7 @@ struct AppConnectionTests {
       socketURL: fixture.variant.socketURL,
       staged: try fixture.stagedFile(),
       handle: fixture.file.handle,
-      holds: false,
-      answersFailure: true
+      options: .init(answersFailure: true)
     )
     defer { app.stop() }
     let provider = fixture.extensionInstance(

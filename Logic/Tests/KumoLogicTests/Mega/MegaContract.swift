@@ -169,6 +169,9 @@ public enum MegaContract {
         _ = try await mega.rootNode()
       }
       await expectError(.nodesNotFetched) {
+        _ = try await mega.rubbishNode()
+      }
+      await expectError(.nodesNotFetched) {
         _ = try await mega.children(of: context.fixture.rootHandle)
       }
       await expectError(.nodesNotFetched) {

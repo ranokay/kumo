@@ -3,10 +3,9 @@ import Foundation
 import KumoLogic
 import Testing
 
-/// What the extension answers for the calls Kumo doesn't serve: folder change
-/// enumeration, which the working set carries, and deletion, which Kumo
-/// doesn't apply on MEGA yet. Both must answer in a way that lets the system
-/// settle the Drive.
+/// What the extension answers for the calls around a deletion: a folder change
+/// enumeration the working set carries, and a delete that reaches the app
+/// (ADR-0005). Every answer must let the system settle the Drive.
 @Suite("Unserved extension calls")
 struct UnservedCallTests {
   @Test func aFolderReportsNoChangesUpToTheCurrentAnchor() async throws {
@@ -40,27 +39,26 @@ struct UnservedCallTests {
     #expect(error.code == .syncAnchorExpired)
   }
 
-  @Test func aDeletionIsRejectedWithTheItemSoTheSystemPutsItBack() async throws {
+  @Test("MOVE-3: a deletion with no app to take it stays retryable, not rejected")
+  func aDeletionWithoutAnAppIsRetryable() async throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
-    let identifier = NSFileProviderItemIdentifier(fixture.folderIdentifier.hex)
 
-    let error = try #require(await fixture.delete(identifier))
+    let error = try #require(
+      await fixture.delete(NSFileProviderItemIdentifier(fixture.folderIdentifier.hex)))
 
     let providerError = try #require(error as? NSFileProviderError)
-    #expect(providerError.code == .deletionRejected)
-    let item = try #require(
-      providerError.userInfo[NSFileProviderErrorItemKey] as? any NSFileProviderItem)
-    #expect(item.itemIdentifier == identifier)
+    #expect(providerError.code == .serverUnreachable)
+    #expect(providerError.code != .deletionRejected)
   }
 
-  @Test func deletingAnItemMEGANoLongerHasSucceeds() async throws {
+  @Test("MOVE-3: a malformed identifier is noSuchItem without a socket call")
+  func aMalformedDeleteIdentifierIsRefused() async throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
 
-    let error = await fixture.delete(
-      NSFileProviderItemIdentifier(ItemIdentifier(rawValue: 0xFFFF).hex))
-
-    #expect(error == nil)
+    let error = try #require(await fixture.delete(NSFileProviderItemIdentifier("not-an-item")))
+    let providerError = try #require(error as? NSFileProviderError)
+    #expect(providerError.code == .noSuchItem)
   }
 }

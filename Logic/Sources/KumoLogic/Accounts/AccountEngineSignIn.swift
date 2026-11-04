@@ -1,17 +1,20 @@
 import Foundation
 
 extension AccountEngine {
-  func cloudDriveNodes(
+  /// Every node of the Account's own trees: the Cloud Drive and the Rubbish
+  /// Bin, which Finder shows as the Trash (ADR-0005). Neither root is a row.
+  func accountNodes(
     _ mega: any MegaProtocol,
-    root: MegaHandle
+    root: MegaHandle,
+    rubbish: MegaHandle
   ) async throws -> [MegaNode] {
     var nodes: [MegaNode] = []
-    var folders: [MegaHandle] = [root]
-    var seen: Set<MegaHandle> = [root]
+    var folders: [MegaHandle] = [root, rubbish]
+    var seen: Set<MegaHandle> = [root, rubbish]
 
     while let folder = folders.popLast() {
       for child in try await mega.children(of: folder) {
-        guard child.handle != root, seen.insert(child.handle).inserted else { continue }
+        guard seen.insert(child.handle).inserted else { continue }
         nodes.append(child)
         if child.kind == .folder {
           folders.append(child.handle)
@@ -58,9 +61,12 @@ extension AccountEngine {
     try migrateStore(at: storeFileURL)
     // A crash mid-upload can lose the node-feed changes its claims were
     // holding. The reload path reads the whole tree and writes every difference,
-    // so those changes return (ADR-0012).
-    let hadPendingUploads =
-      ((try? ItemStoreReader(url: storeFileURL).pendingUploadCount()) ?? 0) > 0
+    // so those changes return (ADR-0012). A store written before the Trash was
+    // synced has no Rubbish Bin handle and reconciles for the same reason, so
+    // items already in the bin appear in Finder's Trash.
+    let reader = ItemStoreReader(url: storeFileURL)
+    let hadPendingUploads = ((try? reader.pendingUploadCount()) ?? 0) > 0
+    let needsTrashMigration = (try? reader.rubbishHandle()) == nil
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     let session = MegaSession(
@@ -92,16 +98,19 @@ extension AccountEngine {
       startObservingMacEvents()
       await downloads.sweepStaleFiles()
       await uploads.sweepStaleFiles()
-      if hadPendingUploads {
+      if hadPendingUploads || needsTrashMigration {
         do {
           try await forceReload()
-          // A new Version's marker has served its purpose; the next modifyItem
-          // writes its own. A creation's marker still holds its template.
-          try? ItemStoreWriter(url: storeFileURL).clearEditMarkers()
-          logger?.info("app reconciled changes a pending upload held")
+          if hadPendingUploads {
+            // A new Version's marker has served its purpose; the next
+            // modifyItem writes its own. A creation's marker still holds its
+            // template.
+            try? ItemStoreWriter(url: storeFileURL).clearEditMarkers()
+          }
+          logger?.info("app reconciled the store after upgrading or a pending upload")
         } catch {
           logger?.error(
-            "app failed to reconcile after a pending upload",
+            "app failed to reconcile the store on resume",
             .error(error)
           )
         }

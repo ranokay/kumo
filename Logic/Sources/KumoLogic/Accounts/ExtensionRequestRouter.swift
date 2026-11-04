@@ -31,17 +31,12 @@ public struct ExtensionRequestRouter: Sendable {
     case .beginCreation(let id, _, let template, let parent, let name, let kind):
       return await beginCreation(
         id: id, template: template, parent: parent, name: name, kind: kind, send: send)
-    case .upload(let id, _, let item, let template, let parent, let name, let kind, let path):
-      return await upload(
-        id: id,
-        item: item,
-        template: template,
-        parent: parent,
-        name: name,
-        kind: kind,
-        path: path,
-        send: send
-      )
+    case .upload:
+      return await upload(request, send: send)
+    case .modify(let id, _, let item, let parent, let name):
+      return await modify(id: id, item: item, parent: parent, name: name)
+    case .delete(let id, _, let item, let recursive, let version):
+      return await delete(id: id, item: item, recursive: recursive, version: version)
     }
   }
 
@@ -137,18 +132,16 @@ public struct ExtensionRequestRouter: Sendable {
     }
   }
 
-  // The socket request carries the call's fields one by one.
-  // swiftlint:disable:next function_parameter_count
   private func upload(
-    id: UUID,
-    item: String,
-    template: String?,
-    parent: String?,
-    name: String,
-    kind: String,
-    path: String?,
+    _ request: SocketRequest,
     send: @escaping @Sendable (SocketProgress) -> Void
   ) async -> SocketAnswer {
+    guard
+      case .upload(let id, _, let item, let template, let parent, let name, let kind, let path) =
+        request
+    else {
+      return .failure(id: request.requestID, reason: "not an upload")
+    }
     send(.started(id: id))
     do {
       guard let identifier = ItemIdentifier(hex: item) else {
@@ -162,15 +155,15 @@ public struct ExtensionRequestRouter: Sendable {
         name: name,
         kind: try Self.kind(from: kind),
         stagedPath: path.map { URL(fileURLWithPath: $0) },
-        call: id
-      ) { progress in
-        send(
-          .upload(
-            id: id,
-            transferred: progress.transferred,
-            total: progress.total
-          ))
-      }
+        options: .init(call: id) { progress in
+          send(
+            .upload(
+              id: id,
+              transferred: progress.transferred,
+              total: progress.total
+            ))
+        }
+      )
       return .uploaded(id: id, item: SocketItem(row))
     } catch {
       return Self.uploadFailure(id: id, error: error)
@@ -187,11 +180,65 @@ public struct ExtensionRequestRouter: Sendable {
     return identifier
   }
 
+  /// The destination a `modify` request asks for. The Trash container's raw
+  /// value is the only non-identifier string it accepts.
+  private static func destination(from value: String?) throws -> ItemDestination {
+    guard let value else { return .parent(nil) }
+    if value == FinderContainer.trashIdentifier {
+      return .trash
+    }
+    guard let identifier = ItemIdentifier(hex: value) else {
+      throw UploadFailure.itemMissing
+    }
+    return .parent(identifier)
+  }
+
   private static func kind(from value: String) throws -> MegaNodeKind {
     switch value {
     case "file": return .file
     case "folder": return .folder
     default: throw UploadFailure.invalidStagingPath
+    }
+  }
+
+  private func modify(
+    id: UUID,
+    item: String,
+    parent: String?,
+    name: String
+  ) async -> SocketAnswer {
+    guard let identifier = ItemIdentifier(hex: item) else {
+      return .uploadFailure(
+        id: id, reason: "not an item identifier", code: .cannotSynchronize)
+    }
+    do {
+      let row = try await engine.changeItem(
+        item: identifier,
+        name: name,
+        destination: try Self.destination(from: parent)
+      )
+      return .modified(id: id, item: SocketItem(row))
+    } catch {
+      return Self.uploadFailure(id: id, error: error)
+    }
+  }
+
+  private func delete(
+    id: UUID,
+    item: String,
+    recursive: Bool,
+    version: SocketItemVersion?
+  ) async -> SocketAnswer {
+    guard let identifier = ItemIdentifier(hex: item) else {
+      return .uploadFailure(
+        id: id, reason: "not an item identifier", code: .cannotSynchronize)
+    }
+    do {
+      try await engine.deleteItem(
+        item: identifier, recursive: recursive, version: version)
+      return .deleted(id: id)
+    } catch {
+      return Self.uploadFailure(id: id, error: error)
     }
   }
 
@@ -203,6 +250,8 @@ public struct ExtensionRequestRouter: Sendable {
       return .uploadFailure(id: id, reason: String(describing: error), code: .notAuthenticated)
     case MegaError.mega(let code, _) where code == -17:
       return .uploadFailure(id: id, reason: String(describing: error), code: .insufficientQuota)
+    case UploadFailure.directoryNotEmpty:
+      return .uploadFailure(id: id, reason: String(describing: error), code: .directoryNotEmpty)
     default:
       return .uploadFailure(
         id: id, reason: String(describing: error), code: .cannotSynchronize)

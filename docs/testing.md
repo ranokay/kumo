@@ -172,7 +172,29 @@ From ADR-0012, which leaves these to Kumo Dev because the header leaves them ope
 
 UPLOAD-5 measured 2026-11-01: with `NSExtensionFileProviderUploadPipelineDepth` absent from the extension's Info.plist, eight 8 MB files placed at once ran at most 4 uploads at a time (`build/live/2026-11-01T05-52-05Z-live/kumo-window.log`). The system's default is 4, and Kumo sets 4 explicitly; the download depth stays 8.
 
-After an upload the system propagates the local modification date as a `modifyItem` with no content. Kumo acknowledges it with its own row and no second upload; a rename or move without content is still refused until its ticket, and the extension suite covers both (UPLOAD-8).
+UPLOAD-1 and UPLOAD-2 ran live on 2026-11-01 (`build/live/2026-11-01T11-25-50Z-live`). A Kumo Dev-only debug command arms the next rename or move of an item to apply another name or existing parent on MEGA and return it, so each run proves what the header leaves open:
+
+- UPLOAD-1: the rename asked for `upload1-FA7BC3B8.txt-asked.txt`, the armed answer was `upload1-FA7BC3B8.txt-returned.txt`, and Finder moved the file to the returned name. The old path was gone, `evaluate` reported the returned name and the item's identifier, and `kumo-mega list` showed MEGA holding the returned name.
+- UPLOAD-2: the move asked for `asked-47A393/`, the armed answer was `hidden-28A198/target-36356E/`, a folder the test CLI created under a folder no Finder window had opened. Finder moved the file into that parent on disk, the store row named it, and `kumo-mega list` showed MEGA holding it there.
+
+After an upload the system propagates the local modification date as a `modifyItem` with no content. Kumo acknowledges it with its own row and no second upload, and a rename or move without content applies on MEGA (UPLOAD-8, MOVE-1).
+
+### MOVE: renames, moves and the Trash
+
+From [Renames, moves and the Trash apply on MEGA](https://github.com/ranokay/kumo/issues/65), ADR-0005 and ADR-0012. MEGA's Rubbish Bin is the Drive's Trash: the working set and the Trash enumerator list its direct children, and only a delete inside it deletes for good.
+
+| ID | Scenario | Layers |
+|---|---|---|
+| MOVE-1 | A rename and a move in Finder apply on MEGA, keep the item's identifier and handle, and Finder shows the name and parent the completion returned | Logic, SDK, Live |
+| MOVE-2 | A move to the Trash moves the item to the Rubbish Bin, the working set and the Trash enumerator list it, and a move out of the Trash restores it on MEGA | Logic, Extension, SDK, Live |
+| MOVE-3 | `rm` and Delete Immediately outside the Trash move the item to the Rubbish Bin; only deleting from the Trash deletes it for good, descendants included | Logic, Extension, Live |
+| MOVE-4 | A rename, move, trash or bin-delete MEGA hasn't answered in 10 seconds fails its call with `serverUnreachable` while the request carries on | Logic |
+
+MOVE-1, MOVE-2 and MOVE-3 passed live on 2026-11-01 (`build/live/2026-11-01T11-25-50Z-live`): a rename and a move in Finder, a move to the Trash that reached the Rubbish Bin, a move out of the Trash through fileproviderd that restored it, an `rm` that moved an item to the bin, and a delete from the Trash that deleted it for good. Each was checked with `kumo-mega list` or `kumo-mega rubbish`. The Finder check used `rm` and Option-Cmd-Delete on an already-trashed item. Delete Immediately **outside** the Trash was not run in real Finder; the live test covers that case through `FileManager.removeItem`, which reaches the same `deleteItem` call.
+
+Finder in the real UI enables **File > Put Back** for Kumo's trashed items because they report `.allowsTrashing`; without that bit the menu item is greyed out (`docs/research/put-back.md`). A real Finder Put Back on 2026-11-04 issued `modifyItem` with only `parentItemIdentifier` changed and the original folder as the parent, and the app moved the item on MEGA; `kumo-mega list` then showed it back under `Kumo tests` and `kumo-mega rubbish` no longer held it. The same move out still arrives through fileproviderd when a caller moves an item out of the Trash; MOVE-2 drives that call from the domain's Trash folder.
+
+The other two calls were made in the real Finder on 2026-11-01. Cmd-Delete on `/Kumo tests/finder-check/budget.csv` arrived as `app received socket request answer=modify` and `app changed an item … flag=true`, and `kumo-mega rubbish` then listed the file with its handle under the Rubbish Bin. Option-Cmd-Delete on that trashed item, confirmed in Finder's alert, arrived as `app received socket request answer=delete` and `app deleted an item for good`, after which `kumo-mega rubbish` no longer listed it. The app log lines are in `/usr/bin/log show --info --predicate 'subsystem == "dev.ranokay.kumo.dev"'` around 13:31 and 13:48.
 
 ### TRANSFER: Pause and Cancel
 
@@ -326,6 +348,8 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-14 | A second upload of the same name becomes a new Version with a new handle, one file in the folder, and the earlier Version kept under it when versioning is on | Logic, SDK |
 | MEGA-15 | A new folder uploads and holds a file | Logic, SDK |
 | MEGA-16 | `getPreview` and `getThumbnail` write MEGA's image for a file with both, and `API_ENOENT` is the answer for a file with neither | Logic, SDK |
+| MEGA-17 | A rename and a move keep the node's handle and change its name or parent | Logic, SDK |
+| MEGA-18 | The Rubbish Bin is a root beside the Cloud Drive; a move into it and back keeps the handle | Logic, SDK |
 
 ## Measured once
 

@@ -13,6 +13,13 @@ public struct StoredItem: Sendable, Equatable {
   public let creationDate: Date
   public let modificationDate: Date?
   public let fingerprint: String?
+  /// True only for a row that is a direct child of MEGA's Rubbish Bin. A
+  /// descendant of a trashed folder keeps its ordinary parent and this is
+  /// false, so "in the Trash" is this flag on the row or on an ancestor. Every
+  /// path that writes the flag follows that rule: a move into the bin from
+  /// Finder, a move the change feed reports from another client, a full fetch,
+  /// a reload and a reconcile.
+  public let inTrash: Bool
   /// The Account-wide change sequence of the last change that touched the row
   /// (ADR-0004).
   public let sequence: UInt64
@@ -27,6 +34,7 @@ public struct StoredItem: Sendable, Equatable {
     creationDate: Date,
     modificationDate: Date?,
     fingerprint: String?,
+    inTrash: Bool = false,
     sequence: UInt64
   ) {
     self.identifier = identifier
@@ -38,6 +46,7 @@ public struct StoredItem: Sendable, Equatable {
     self.creationDate = creationDate
     self.modificationDate = modificationDate
     self.fingerprint = fingerprint
+    self.inTrash = inTrash
     self.sequence = sequence
   }
 }

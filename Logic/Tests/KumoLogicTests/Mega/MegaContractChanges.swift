@@ -55,6 +55,92 @@ extension MegaContract {
     try? await writer?.logout()
   }
 
+  /// MEGA-17, MEGA-18: a rename and a move keep the node's handle, and the
+  /// Rubbish Bin is the second root the Drive's Trash names (ADR-0005).
+  public static func renamesAndMovesKeepTheHandle(_ context: MegaContractContext) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not progress.
+      }
+      let root = try await mega.rootNode()
+      let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
+      let local = try writeChangeFile(named: "renamed.txt")
+      defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+      try await MegaTestRun.withRun(
+        mega,
+        testsFolder: tests,
+        runID: MegaTestRun.runID(at: Date(), suffix: "rename")
+      ) { run in
+        let folder = try await mega.createFolder(named: "moved here", in: run.handle)
+        let added = try await mega.uploadFile(at: local, named: "renamed.txt", in: run.handle)
+
+        let renamed = try await mega.rename(added.handle, to: "invoice.txt")
+        #expect(renamed.handle == added.handle, "a rename changed the handle")
+        #expect(renamed.name == "invoice.txt")
+        #expect(renamed.parent == run.handle)
+        let reread = try await mega.node(added.handle)
+        #expect(reread.name == "invoice.txt")
+
+        let moved = try await mega.move(added.handle, to: folder.handle)
+        #expect(moved.handle == added.handle, "a move changed the handle")
+        #expect(moved.parent == folder.handle)
+        #expect(moved.name == "invoice.txt")
+        let afterMove = try await mega.node(added.handle)
+        #expect(afterMove.parent == folder.handle)
+
+        try await mega.remove(added.handle)
+      }
+    }
+  }
+
+  public static func theRubbishBinIsTheTrash(_ context: MegaContractContext) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not progress.
+      }
+      let bin = try await mega.rubbishNode()
+      #expect(bin == context.fixture.rubbishNode, "the Rubbish Bin differs from the fixture")
+      #expect(bin.kind == .folder)
+      #expect(bin.parent == nil)
+
+      let root = try await mega.rootNode()
+      let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
+      let local = try writeChangeFile(named: "trashed.txt")
+      defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+      try await MegaTestRun.withRun(
+        mega,
+        testsFolder: tests,
+        runID: MegaTestRun.runID(at: Date(), suffix: "trash")
+      ) { run in
+        let file = try await mega.uploadFile(at: local, named: "trashed.txt", in: run.handle)
+
+        let trashed = try await mega.move(file.handle, to: bin.handle)
+        #expect(trashed.handle == file.handle, "trashing changed the handle")
+        #expect(trashed.parent == bin.handle)
+        let inBin = try await mega.children(of: bin.handle)
+        let containsFile = inBin.map(\.handle).contains(file.handle)
+        #expect(containsFile)
+
+        let restored = try await mega.move(file.handle, to: run.handle)
+        #expect(restored.parent == run.handle)
+        #expect(restored.handle == file.handle)
+        let afterRestore = try await mega.children(of: bin.handle)
+        let stillInBin = afterRestore.map(\.handle).contains(file.handle)
+        #expect(!stillInBin)
+
+        try await mega.remove(file.handle)
+      }
+    }
+  }
+
   static func exerciseChanges(
     _ writing: any MegaProtocol,
     recorder: MegaChangeRecorder,

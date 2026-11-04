@@ -19,7 +19,9 @@ struct ResumedDownloadTests {
       await router.handle(
         .fetchContents(
           id: UUID(), domain: harness.engine.domainIdentifier, item: signedIn.row.identifier.hex),
-        send: { _ in }
+        send: { _ in
+          // The fetch is not observed through progress in this test.
+        }
       )
     }
     #expect(await harness.server.downloads.waitUntilStalled(signedIn.row.handle))
@@ -101,10 +103,12 @@ struct ResumedDownloadTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: signedIn.record.domainIdentifier
+      domainIdentifier: signedIn.record.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await resumed.engine.resume(signedIn.record)
 
@@ -122,13 +126,20 @@ struct ResumedDownloadTests {
     let signedIn = try await signIn(harness)
     let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
 
-    _ = await router.handle(.appDescription(id: UUID()), send: { _ in })
+    _ = await router.handle(
+      .appDescription(id: UUID()),
+      send: { _ in
+        // This request has no progress to observe.
+      }
+    )
     #expect(harness.server.retryCount(for: signedIn.record.email) == 1)
 
     _ = await router.handle(
       .fetchContents(
         id: UUID(), domain: harness.engine.domainIdentifier, item: signedIn.row.identifier.hex),
-      send: { _ in }
+      send: { _ in
+        // The fetch is not observed through progress in this test.
+      }
     )
     #expect(harness.server.retryCount(for: signedIn.record.email) == 2)
   }
@@ -154,10 +165,12 @@ struct ResumedDownloadTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: signedIn.record.domainIdentifier
+      domainIdentifier: signedIn.record.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await resumed.engine.resume(signedIn.record)
 

@@ -34,47 +34,86 @@
     public let creationDate: Date
     public let modificationDate: Date?
     public let fingerprint: String?
+    /// True for a direct child of the Rubbish Bin.
+    public let inTrash: Bool
     /// The Account-wide change sequence of the row's last change.
     public let sequence: UInt64
 
-    public init(
-      identifier: String,
-      handle: String,
-      parent: String?,
-      name: String,
-      kind: String,
-      size: Int64?,
-      creationDate: Date,
-      modificationDate: Date?,
-      fingerprint: String?,
-      sequence: UInt64
-    ) {
-      self.identifier = identifier
-      self.handle = handle
-      self.parent = parent
-      self.name = name
-      self.kind = kind
-      self.size = size
-      self.creationDate = creationDate
-      self.modificationDate = modificationDate
-      self.fingerprint = fingerprint
-      self.sequence = sequence
+    public struct Identity: Sendable {
+      public let identifier: String
+      public let handle: String
+      public let parent: String?
+      public let name: String
+
+      public init(identifier: String, handle: String, parent: String?, name: String) {
+        self.identifier = identifier
+        self.handle = handle
+        self.parent = parent
+        self.name = name
+      }
+    }
+
+    public struct Details: Sendable {
+      public let kind: String
+      public let size: Int64?
+      public let creationDate: Date
+      public let modificationDate: Date?
+      public let fingerprint: String?
+      public let inTrash: Bool
+      public let sequence: UInt64
+
+      public init(
+        kind: String,
+        size: Int64?,
+        creationDate: Date,
+        modificationDate: Date?,
+        fingerprint: String?,
+        inTrash: Bool = false,
+        sequence: UInt64
+      ) {
+        self.kind = kind
+        self.size = size
+        self.creationDate = creationDate
+        self.modificationDate = modificationDate
+        self.fingerprint = fingerprint
+        self.inTrash = inTrash
+        self.sequence = sequence
+      }
+    }
+
+    public init(identity: Identity, details: Details) {
+      self.identifier = identity.identifier
+      self.handle = identity.handle
+      self.parent = identity.parent
+      self.name = identity.name
+      self.kind = details.kind
+      self.size = details.size
+      self.creationDate = details.creationDate
+      self.modificationDate = details.modificationDate
+      self.fingerprint = details.fingerprint
+      self.inTrash = details.inTrash
+      self.sequence = details.sequence
     }
   }
 
   extension DebugRow {
     public init(_ item: StoredItem) {
       self.init(
-        identifier: item.identifier.hex,
-        handle: item.handle.hex,
-        parent: item.parent?.hex,
-        name: item.name,
-        kind: item.kind == .folder ? "folder" : "file",
-        size: item.size,
-        creationDate: item.creationDate,
-        modificationDate: item.modificationDate,
-        fingerprint: item.fingerprint,
-        sequence: item.sequence
+        identity: Identity(
+          identifier: item.identifier.hex,
+          handle: item.handle.hex,
+          parent: item.parent?.hex,
+          name: item.name
+        ),
+        details: Details(
+          kind: item.kind == .folder ? "folder" : "file",
+          size: item.size,
+          creationDate: item.creationDate,
+          modificationDate: item.modificationDate,
+          fingerprint: item.fingerprint,
+          inTrash: item.inTrash,
+          sequence: item.sequence
+        )
       )
     }
   }

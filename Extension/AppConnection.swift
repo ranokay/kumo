@@ -40,7 +40,7 @@ struct WorkspaceAppLauncher: AppLaunching {
 /// creates or uploads an item; the app's progress messages feed the call's
 /// `Progress`. When nothing listens, it starts Kumo once a minute and waits for
 /// its socket.
-struct AppConnection: Sendable {
+struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   enum Failure: Error, Equatable {
     case serverUnreachable
     case cancelled
@@ -66,33 +66,53 @@ struct AppConnection: Sendable {
   /// longer needs, so this only bounds the app's launch, not the answer.
   static let defaultThumbnailLaunchWait: TimeInterval = 60
 
+  struct Timeouts: Sendable {
+    let download: TimeInterval
+    let upload: TimeInterval
+    let thumbnailLaunch: TimeInterval
+
+    init(
+      download: TimeInterval = 40,
+      upload: TimeInterval = AppConnection.defaultUploadTimeout,
+      thumbnailLaunch: TimeInterval = AppConnection.defaultThumbnailLaunchWait
+    ) {
+      self.download = download
+      self.upload = upload
+      self.thumbnailLaunch = thumbnailLaunch
+    }
+  }
+
+  static let defaultTimeouts = Timeouts()
+
+  /// A write that has no progress frames to report.
+  private static let noProgress: @Sendable (SocketProgress) -> Void = { _ in
+    // Creations, modifies and deletes only answer at the end.
+  }
   let variant: Variant
   let limiter: AppLaunchLimiter
   let launcher: any AppLaunching
   let clock: any KumoClock
   let launchWait: TimeInterval
-  let downloadTimeout: TimeInterval
-  let uploadTimeout: TimeInterval
-  let thumbnailLaunchWait: TimeInterval
+  let timeouts: Timeouts
   let logger: KumoLogger
+
+  var downloadTimeout: TimeInterval { timeouts.download }
+  var uploadTimeout: TimeInterval { timeouts.upload }
+  var thumbnailLaunchWait: TimeInterval { timeouts.thumbnailLaunch }
 
   init(
     variant: Variant,
     launcher: any AppLaunching,
     clock: any KumoClock = SystemKumoClock(),
     launchWait: TimeInterval = AppConnection.defaultLaunchWait,
-    downloadTimeout: TimeInterval = 40,
-    uploadTimeout: TimeInterval = AppConnection.defaultUploadTimeout,
-    thumbnailLaunchWait: TimeInterval = AppConnection.defaultThumbnailLaunchWait,
+    timeouts: Timeouts = AppConnection.defaultTimeouts,
     logger: KumoLogger = .shared
   ) {
     self.variant = variant
     self.launcher = launcher
     self.clock = clock
     self.launchWait = launchWait
-    self.downloadTimeout = downloadTimeout
-    self.uploadTimeout = uploadTimeout
-    self.thumbnailLaunchWait = thumbnailLaunchWait
+    self.timeouts = timeouts
     self.logger = logger
     self.limiter = AppLaunchLimiter(stampURL: variant.appLaunchStampURL)
   }
@@ -128,7 +148,8 @@ struct AppConnection: Sendable {
       return (URL(fileURLWithPath: path), handle)
     case .cancelled:
       throw Failure.cancelled
-    case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .uploadFailure:
+    case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .modified,
+      .deleted, .uploadFailure:
       throw Failure.serverUnreachable
     }
   }
@@ -153,8 +174,9 @@ struct AppConnection: Sendable {
         name: name,
         kind: kind == .folder ? "folder" : "file"
       ),
-      timeout: downloadTimeout
-    ) { _ in }
+      timeout: downloadTimeout,
+      progress: Self.noProgress
+    )
     switch answer {
     case .creationBegun(let answerID, let item):
       guard answerID == id else { throw Failure.malformedAnswer }
@@ -169,29 +191,14 @@ struct AppConnection: Sendable {
   }
 
   // Uploads the staged clone and returns the row MEGA's answer committed.
-  // swiftlint:disable:next function_parameter_count
   func upload(
-    id: UUID,
-    domain: String,
-    item: String,
-    template: String?,
-    parent: String?,
-    name: String,
-    kind: MegaNodeKind,
-    path: URL?,
+    _ request: SocketRequest,
     progress: @escaping @Sendable (Int64, Int64) -> Void
   ) throws -> SocketItem {
+    guard case .upload = request else { throw Failure.malformedAnswer }
+    let id = request.requestID
     let answer = try perform(
-      .upload(
-        id: id,
-        domain: domain,
-        item: item,
-        template: template,
-        parent: parent,
-        name: name,
-        kind: kind == .folder ? "folder" : "file",
-        path: path?.path
-      ),
+      request,
       timeout: uploadTimeout
     ) { value in
       if case .upload(_, let transferred, let total) = value {
@@ -206,8 +213,58 @@ struct AppConnection: Sendable {
       throw Failure.cancelled
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
-    case .failure, .appDescription, .contents, .creationBegun, .thumbnails:
+    case .failure, .appDescription, .contents, .creationBegun, .thumbnails, .modified,
+      .deleted:
       throw Failure.serverUnreachable
+    }
+  }
+
+  /// Renames or moves the item and answers MEGA's resulting row. `parent` is
+  /// nil for the Drive root and the Trash container's raw value for the Trash.
+  func modify(
+    id: UUID,
+    domain: String,
+    item: String,
+    parent: String?,
+    name: String
+  ) throws -> SocketItem {
+    let answer = try perform(
+      .modify(id: id, domain: domain, item: item, parent: parent, name: name),
+      timeout: uploadTimeout,
+      progress: Self.noProgress
+    )
+    switch answer {
+    case .modified(let answerID, let item):
+      guard answerID == id else { throw Failure.malformedAnswer }
+      return item
+    case .uploadFailure(_, _, let code):
+      throw Failure.uploadFailed(code)
+    case .failure:
+      throw Failure.serverUnreachable
+    default:
+      throw Failure.malformedAnswer
+    }
+  }
+
+  /// Deletes the item: outside the Trash that moves it to the Rubbish Bin.
+  func delete(
+    id: UUID, domain: String, item: String, recursive: Bool, version: SocketItemVersion?
+  ) throws {
+    let answer = try perform(
+      .delete(id: id, domain: domain, item: item, recursive: recursive, version: version),
+      timeout: uploadTimeout,
+      progress: Self.noProgress
+    )
+    switch answer {
+    case .deleted(let answerID):
+      guard answerID == id else { throw Failure.malformedAnswer }
+      return
+    case .uploadFailure(_, _, let code):
+      throw Failure.uploadFailed(code)
+    case .failure:
+      throw Failure.serverUnreachable
+    default:
+      throw Failure.malformedAnswer
     }
   }
 

@@ -7,6 +7,9 @@
     case signIn(id: UUID, email: String, password: String)
     case driveStates(id: UUID)
     case waitUntilStable(id: UUID, account: String, timeout: TimeInterval)
+    /// The row at a slash-separated path below the Drive root, or by 16 hex
+    /// identifier for an item whose path no longer exists because it is in the
+    /// Trash.
     case readRow(id: UUID, account: String, path: String)
     /// Finder's Remove Download, so a live test can evict without a sandboxed
     /// app's domain access.
@@ -29,6 +32,18 @@
     /// would, so an upload scenario needs no sandbox exception. The source is
     /// a path in the app group; a folder has none.
     case placeItem(id: UUID, account: String, path: String, source: String?, kind: String)
+    /// Renames, moves, trashes, removes or restores an item in the Drive's
+    /// user-visible folder, so a live scenario exercises the calls Finder
+    /// makes. `destination` is a new name for `rename`, a Drive path for `move`
+    /// and `restore`, and unused for `trash` and `remove`.
+    case changeItem(
+      id: UUID, account: String, operation: String, path: String, destination: String?)
+    /// Arms the next rename or move of the item at `path` to apply another name
+    /// or existing parent on MEGA and return it. UPLOAD-1 and UPLOAD-2 need a
+    /// completion that differs from what the call asked for; a release build
+    /// compiles this command out.
+    case armEdit(
+      id: UUID, account: String, path: String, name: String?, parentPath: String?)
   }
 
   extension DebugRequest: CustomStringConvertible, CustomDebugStringConvertible {
@@ -46,6 +61,8 @@
       case .forceCatchUp: return "forceCatchUp"
       case .forceReload: return "forceReload"
       case .placeItem: return "placeItem"
+      case .changeItem: return "changeItem"
+      case .armEdit: return "armEdit"
       }
     }
 
@@ -61,7 +78,9 @@
         .releaseWorkingSetSignal(let id, _),
         .forceCatchUp(let id, _),
         .forceReload(let id, _),
-        .placeItem(let id, _, _, _, _):
+        .placeItem(let id, _, _, _, _),
+        .changeItem(let id, _, _, _, _),
+        .armEdit(let id, _, _, _, _):
         return id
       }
     }
@@ -92,6 +111,12 @@
       case .placeItem(let id, let account, let path, let source, let kind):
         return
           "placeItem(id: \(id.uuidString), account: \(account), path: \(path), source: \(source ?? "-"), kind: \(kind))"
+      case .changeItem(let id, let account, let operation, let path, let destination):
+        return
+          "changeItem(id: \(id.uuidString), account: \(account), operation: \(operation), path: \(path), destination: \(destination ?? "-"))"
+      case .armEdit(let id, let account, let path, let name, let parentPath):
+        return
+          "armEdit(id: \(id.uuidString), account: \(account), path: \(path), name: \(name ?? "-"), parentPath: \(parentPath ?? "-"))"
       }
     }
 
@@ -117,6 +142,8 @@
     case caughtUp(id: UUID)
     case reloaded(id: UUID)
     case itemPlaced(id: UUID)
+    case itemChanged(id: UUID)
+    case editArmed(id: UUID)
     case failure(id: UUID, reason: String)
   }
 

@@ -13,6 +13,10 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   case invalidStagingPath
   /// A newer save replaced the staged clone while this run was uploading.
   case superseded
+  /// The store has no Rubbish Bin yet, so a move to the Trash cannot name one.
+  case trashUnavailable
+  /// A folder with children was deleted without the system's recursive option.
+  case directoryNotEmpty
 
   public var description: String {
     switch self {
@@ -22,6 +26,8 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
     case .notAFolder: return "the parent is not a folder"
     case .invalidStagingPath: return "the staged file is not this item's clone"
     case .superseded: return "a newer save replaced this upload"
+    case .trashUnavailable: return "the Rubbish Bin is not in the store yet"
+    case .directoryNotEmpty: return "the folder still holds items"
     }
   }
 }
@@ -82,7 +88,7 @@ actor AccountUploads {
   let pending: PendingWork
   let claims: UploadClaims
   let logger: KumoLogger?
-  let callbacks: AccountUploadCallbacks
+  let callbacks: AccountWriteCallbacks
   var running: [ItemIdentifier: Run] = [:]
   /// The row a superseded call can answer with when the newer run already
   /// committed and left no run behind.
@@ -95,7 +101,7 @@ actor AccountUploads {
     pending: PendingWork,
     claims: UploadClaims,
     logger: KumoLogger? = nil,
-    callbacks: AccountUploadCallbacks
+    callbacks: AccountWriteCallbacks
   ) {
     self.storeURL = storeURL
     self.stagingURL = stagingURL
@@ -145,57 +151,53 @@ actor AccountUploads {
     )
   }
 
+  struct UploadRequest: Sendable {
+    let item: ItemIdentifier
+    let template: String?
+    let parent: ItemIdentifier?
+    let name: String
+    let kind: MegaNodeKind
+    let stagedPath: URL?
+    let call: UUID
+  }
+
   /// Uploads one item and completes only once MEGA has the node and the row is
   /// written. A retry of the same content attaches to a running upload; a call
   /// whose clone changed supersedes it, so a stale clone never wins.
-  func upload(  // swiftlint:disable:this function_parameter_count
-    item: ItemIdentifier,
-    template: String?,
-    parent: ItemIdentifier?,
-    name: String,
-    kind: MegaNodeKind,
-    stagedPath: URL?,
-    call: UUID,
+  func upload(
+    _ request: UploadRequest,
     mega: any MegaProtocol,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> StoredItem {
     if let committed = try committedCreation(
-      item: item, template: template, stagedPath: stagedPath)
+      item: request.item, template: request.template, stagedPath: request.stagedPath)
     {
       return committed
     }
-    let request = try makeCall(
-      item: item,
-      template: template,
-      parent: parent,
-      name: name,
-      kind: kind,
-      stagedPath: stagedPath,
-      mega: mega
-    )
+    let plan = try makeCall(request, mega: mega)
     if let adopted = try adoptCreationMEGAAlreadyHad(
-      item: item,
-      template: template,
-      name: name,
-      parent: parent,
-      kind: kind,
-      stagedPath: stagedPath
+      item: request.item,
+      template: request.template,
+      name: request.name,
+      parent: request.parent,
+      kind: request.kind,
+      stagedPath: request.stagedPath
     ) {
       return adopted
     }
-    if var run = running[request.item], run.stamp == request.stamp {
-      run.sinks[call] = progress
-      running[request.item] = run
+    if var run = running[plan.item], run.stamp == plan.stamp {
+      run.sinks[request.call] = progress
+      running[plan.item] = run
       return try await wait(
-        item: request.item, call: call, kind: request.kind, progress: progress)
+        item: plan.item, call: request.call, kind: plan.kind, progress: progress)
     }
-    let older = running[request.item]
+    let older = running[plan.item]
     // Take the older run out of the slot and install the newer run, whose
     // claim inherits the held changes, before any suspension. A cancelled
     // older task must never find itself current.
-    running[request.item] = nil
-    let run = start(request, callID: call, progress: progress)
-    running[request.item] = run
+    running[plan.item] = nil
+    let run = start(plan, callID: request.call, progress: progress)
+    running[plan.item] = run
     if let older {
       // A newer save replaces the source file while the older transfer is
       // still reading it. Stop that transfer in the SDK.
@@ -205,20 +207,21 @@ actor AccountUploads {
       }
     }
     return try await wait(
-      item: request.item, call: call, kind: request.kind, progress: progress)
+      item: plan.item, call: request.call, kind: plan.kind, progress: progress)
   }
 
   // The socket request carries the call's fields one by one.
-  // swiftlint:disable:next function_parameter_count function_body_length
+  // swiftlint:disable:next function_body_length
   private func makeCall(
-    item: ItemIdentifier,
-    template: String?,
-    parent: ItemIdentifier?,
-    name: String,
-    kind: MegaNodeKind,
-    stagedPath: URL?,
+    _ request: UploadRequest,
     mega: any MegaProtocol
   ) throws -> Call {
+    let item = request.item
+    let template = request.template
+    let parent = request.parent
+    let name = request.name
+    let kind = request.kind
+    let stagedPath = request.stagedPath
     let reader = ItemStoreReader(url: storeURL)
     try validateParent(parent, reader: reader)
     let existing = try reader.item(item)

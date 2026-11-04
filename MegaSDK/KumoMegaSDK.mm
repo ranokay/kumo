@@ -887,6 +887,22 @@ NSString *KumoUserAgent() {
   completion(KumoNode(node.get()), nil);
 }
 
+- (void)rubbishNodeWithCompletion:(void (^)(KumoMegaNode *_Nullable,
+                                            KumoMegaFailure *_Nullable))completion {
+  mega::MegaApi *api = _state->api.get();
+  KumoMegaFailure *notReady = KumoReadFailure(api);
+  if (notReady) {
+    completion(nil, notReady);
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> node(api->getRubbishNode());
+  if (!node) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The Rubbish Bin is missing"));
+    return;
+  }
+  completion(KumoNode(node.get()), nil);
+}
+
 - (void)childrenOfFolderWithHandle:(uint64_t)handle
                         completion:(void (^)(NSArray<KumoMegaNode *> *_Nullable,
                                              KumoMegaFailure *_Nullable))completion {

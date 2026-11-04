@@ -140,6 +140,7 @@ final class AccountService {
       if let coordinationError { throw coordinationError }
       if let writeError { throw writeError }
     }
+
   #endif
 
   func hasSignedInEngine() async -> Bool {
@@ -240,13 +241,17 @@ final class AccountService {
   private func makeEngine(domainIdentifier: String? = nil) -> AccountEngine {
     AccountEngine(
       domainIdentifier: domainIdentifier,
-      megaFactory: megaFactory,
-      storeDirectory: variant.itemStoreURL,
-      downloadStagingDirectory: variant.downloadStagingURL,
-      uploadStagingDirectory: variant.uploadStagingURL,
-      registry: registry,
-      sessions: sessions,
-      fileProvider: fileProvider,
+      paths: .init(
+        store: variant.itemStoreURL,
+        downloads: variant.downloadStagingURL,
+        uploads: variant.uploadStagingURL
+      ),
+      ports: .init(
+        megaFactory: megaFactory,
+        registry: registry,
+        sessions: sessions,
+        fileProvider: fileProvider
+      ),
       macEvents: macEvents,
       logger: logger
     )

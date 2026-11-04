@@ -30,8 +30,9 @@ public actor AccountEngine {
   /// Requests parked at the gate, keyed by call so a system cancel can end just
   /// its own request.
   var thumbnailWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+  let edits: AccountEdits
   let uploadClaims = UploadClaims()
-  private let uploadCallbacks = AccountUploadCallbacks()
+  private let uploadCallbacks = AccountWriteCallbacks()
   let pending = PendingWork()
   let clock: any KumoClock
   let logger: KumoLogger?
@@ -57,21 +58,55 @@ public actor AccountEngine {
   public nonisolated let panelAccountChanges: AsyncStream<PanelAccount>
   private nonisolated let panelAccountContinuation: AsyncStream<PanelAccount>.Continuation
 
+  public struct Paths: Sendable {
+    public let store: URL
+    public let downloads: URL
+    public let uploads: URL?
+
+    public init(store: URL, downloads: URL, uploads: URL? = nil) {
+      self.store = store
+      self.downloads = downloads
+      self.uploads = uploads
+    }
+  }
+
+  public struct Ports: Sendable {
+    public let megaFactory: any MegaFactory
+    public let registry: AccountRegistry
+    public let sessions: any SessionStore
+    public let fileProvider: any FileProviderManaging
+
+    public init(
+      megaFactory: any MegaFactory,
+      registry: AccountRegistry,
+      sessions: any SessionStore,
+      fileProvider: any FileProviderManaging
+    ) {
+      self.megaFactory = megaFactory
+      self.registry = registry
+      self.sessions = sessions
+      self.fileProvider = fileProvider
+    }
+  }
+
+  // swiftlint:disable function_body_length
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
-  public init(  // swiftlint:disable:this function_body_length
+  public init(
     domainIdentifier: String? = nil,
-    megaFactory: any MegaFactory,
-    storeDirectory: URL,
-    downloadStagingDirectory: URL,
-    uploadStagingDirectory: URL? = nil,
-    registry: AccountRegistry,
-    sessions: any SessionStore,
-    fileProvider: any FileProviderManaging,
+    paths: Paths,
+    ports: Ports,
     clock: any KumoClock = SystemKumoClock(),
     macEvents: any MacEvents = NoMacEvents(),
     logger: KumoLogger? = nil
   ) {
+    let storeDirectory = paths.store
+    let downloadStagingDirectory = paths.downloads
+    let uploadStagingDirectory = paths.uploads
+    let megaFactory = ports.megaFactory
+    let registry = ports.registry
+    let sessions = ports.sessions
+    let fileProvider = ports.fileProvider
     self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
     self.megaFactory = megaFactory
     self.storeDirectory = storeDirectory
@@ -119,8 +154,16 @@ public actor AccountEngine {
       logger: logger,
       callbacks: uploadCallbacks
     )
+    self.edits = AccountEdits(
+      storeURL: storeURL,
+      clock: clock,
+      pending: pending,
+      logger: logger,
+      uploads: uploads,
+      callbacks: uploadCallbacks
+    )
     uploadCallbacks.set(
-      AccountUploadCallbacks.Handlers(
+      AccountWriteCallbacks.Handlers(
         storeDidChange: { [weak self] in
           await self?.storeDidChange()
         },
@@ -130,6 +173,7 @@ public actor AccountEngine {
       )
     )
   }
+  // swiftlint:enable function_body_length
 
   /// True once this engine holds the client it signed in or resumed with.
   public var isSignedIn: Bool {
@@ -183,10 +227,12 @@ public actor AccountEngine {
       let account = try await mega.account()
       let panelAccount = await loadPanelAccount(mega, email: account.email)
       let root = try await mega.rootNode()
-      let nodes = try await cloudDriveNodes(mega, root: root.handle)
+      let rubbish = try await mega.rubbishNode()
+      let nodes = try await accountNodes(mega, root: root.handle, rubbish: rubbish.handle)
 
       let writer = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
-      try writer.writeFullDrive(root: root.handle, items: nodes)
+      try writer.writeFullDrive(
+        root: root.handle, trashRoot: rubbish.handle, items: nodes)
       // Action packets replayed during the fetch were held because the store
       // did not exist yet; apply them now that it does.
       changeApplier?.goLive()
@@ -254,6 +300,12 @@ extension AccountEngine {
     let components = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
     guard !components.isEmpty else { return nil }
     return try ItemStoreReader(url: storeURL(for: domainIdentifier)).item(at: components)
+  }
+
+  /// The row for an item identifier, for an item whose path in the Drive no
+  /// longer exists because it is in the Trash.
+  public nonisolated func readRow(identifier: ItemIdentifier) throws -> StoredItem? {
+    try ItemStoreReader(url: storeURL(for: domainIdentifier)).item(identifier)
   }
 
   /// The Account's current root. Later tickets use the same held client for

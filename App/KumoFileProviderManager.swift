@@ -29,6 +29,9 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
       identifier: NSFileProviderDomainIdentifier(identifier),
       displayName: displayName
     )
+    // MEGA's Rubbish Bin is the Drive's Trash (ADR-0005). The property defaults
+    // to true from macOS 13; setting it keeps the contract explicit.
+    domain.supportsSyncingTrash = true
     let logger = self.logger
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, any Error>) in
@@ -191,6 +194,21 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
       }
     }
   }
+
+  /// The Drive's Trash as Finder shows it, so a debug scenario can drive Put
+  /// Back and Delete Immediately in the same folder the user sees. Only Kumo
+  /// Dev's debug socket asks, so a release build compiles it out.
+  #if KUMO_DEBUG
+    func trashURL(identifier: String) async -> URL? {
+      guard let manager = await manager(for: identifier) else { return nil }
+      let box = ManagerBox(manager)
+      return await withCheckedContinuation { continuation in
+        box.manager.getUserVisibleURL(for: .trashContainer) { url, _ in
+          continuation.resume(returning: url)
+        }
+      }
+    }
+  #endif
 
   private func manager(for identifier: String) async -> NSFileProviderManager? {
     guard

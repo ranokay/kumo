@@ -2,6 +2,14 @@ import Foundation
 
 /// The calls waiting on a run, and the progress their sinks receive.
 extension AccountUploads {
+  /// Waits for this item's upload, if one is running. `deleteItem` uses it so
+  /// the Rubbish Bin holds the last save (ADR-0012).
+  func awaitRunning(_ item: ItemIdentifier) async {
+    while let run = running[item] {
+      _ = await run.task.value
+    }
+  }
+
   func wait(
     item: ItemIdentifier,
     call: UUID,

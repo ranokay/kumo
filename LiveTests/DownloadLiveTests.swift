@@ -132,17 +132,25 @@ struct DownloadLiveTests {
 
 private final class OpenResult: @unchecked Sendable {
   private let lock = NSLock()
-  private var stored: (any Error)?
+  private var storedError: (any Error)?
+  private var storedApp: NSRunningApplication?
 
   var error: (any Error)? {
     lock.lock()
     defer { lock.unlock() }
-    return stored
+    return storedError
   }
 
-  func store(_ error: (any Error)?) {
+  var app: NSRunningApplication? {
     lock.lock()
-    stored = error
+    defer { lock.unlock() }
+    return storedApp
+  }
+
+  func store(_ app: NSRunningApplication?, _ error: (any Error)?) {
+    lock.lock()
+    storedApp = app
+    storedError = error
     lock.unlock()
   }
 }
@@ -157,23 +165,43 @@ private final class OpenedApp {
   }
 
   func openWithTextEdit(_ url: URL) throws {
-    let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
-    let semaphore = DispatchSemaphore(value: 0)
-    let result = OpenResult()
-    NSWorkspace.shared.open(
-      [url],
-      withApplicationAt: textEdit,
-      configuration: NSWorkspace.OpenConfiguration()
-    ) { _, error in
-      result.store(error)
-      semaphore.signal()
+    guard
+      let textEdit = NSWorkspace.shared.urlForApplication(
+        withBundleIdentifier: "com.apple.TextEdit")
+    else {
+      throw LiveFailure.unexpected("TextEdit is not installed")
     }
-    guard semaphore.wait(timeout: .now() + 30) == .success else {
-      throw LiveFailure.unexpected("TextEdit did not answer for \(url.path)")
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.createsNewApplicationInstance = true
+    // LaunchServices can still report the previous TextEdit as running for a
+    // moment after it exits. An open then reaches that dead instance; retry
+    // while the open result says the receiving application is terminated.
+    for attempt in 0..<3 {
+      let semaphore = DispatchSemaphore(value: 0)
+      let result = OpenResult()
+      NSWorkspace.shared.open(
+        [url],
+        withApplicationAt: textEdit,
+        configuration: configuration
+      ) { app, error in
+        result.store(app, error)
+        semaphore.signal()
+      }
+      guard semaphore.wait(timeout: .now() + 30) == .success else {
+        throw LiveFailure.unexpected("TextEdit did not answer for \(url.path)")
+      }
+      if let failure = result.error {
+        throw LiveFailure.unexpected("TextEdit failed to open \(url.path): \(failure)")
+      }
+      if let app = result.app, app.isTerminated {
+        if attempt < 2 {
+          Thread.sleep(forTimeInterval: 0.2)
+        }
+        continue
+      }
+      return
     }
-    if let failure = result.error {
-      throw LiveFailure.unexpected("TextEdit failed to open \(url.path): \(failure)")
-    }
+    throw LiveFailure.unexpected("TextEdit did not accept \(url.path)")
   }
 
   func quit() {
@@ -187,7 +215,19 @@ private final class OpenedApp {
     for application in applications {
       application.terminate()
     }
-    let deadline = Date().addingTimeInterval(10)
+    waitForQuit(timeout: 10)
+    let stubborn = NSRunningApplication.runningApplications(
+      withBundleIdentifier: "com.apple.TextEdit")
+    for application in stubborn {
+      application.forceTerminate()
+    }
+    if !stubborn.isEmpty {
+      waitForQuit(timeout: 5)
+    }
+  }
+
+  private static func waitForQuit(timeout: TimeInterval) {
+    let deadline = Date().addingTimeInterval(timeout)
     while !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit")
       .isEmpty, Date() < deadline
     {

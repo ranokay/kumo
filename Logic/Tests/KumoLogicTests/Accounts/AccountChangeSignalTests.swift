@@ -184,11 +184,13 @@ struct AccountChangeSignalTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
       domainIdentifier: record.domainIdentifier,
-      clock: harness.clock
+      clock: harness.clock,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     let renamed = makeNode(
       harness.fixture.fileHandle,

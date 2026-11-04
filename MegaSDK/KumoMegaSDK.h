@@ -225,6 +225,10 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 
 - (void)rootNodeWithCompletion:(void (^)(KumoMegaNode *_Nullable node,
                                          KumoMegaFailure *_Nullable failure))completion;
+/// MEGA's `getRubbishNode`: the Account's Rubbish Bin, the root Finder shows as
+/// the Drive's Trash.
+- (void)rubbishNodeWithCompletion:(void (^)(KumoMegaNode *_Nullable node,
+                                           KumoMegaFailure *_Nullable failure))completion;
 - (void)childrenOfFolderWithHandle:(uint64_t)handle
                         completion:(void (^)(NSArray<KumoMegaNode *> *_Nullable children,
                                              KumoMegaFailure *_Nullable failure))completion;

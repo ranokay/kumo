@@ -47,6 +47,26 @@ struct FakeMegaTests {
     #expect(replacement.handle != child.handle)
   }
 
+  @Test func movingToTheRubbishBinKeepsTheHandle() async throws {
+    let fixture = MegaFixtures.firstAccount
+    let (mega, server) = try await signedIn(fixture)
+    let root = try await mega.rootNode()
+    let bin = try await mega.rubbishNode()
+    #expect(bin == fixture.rubbishNode)
+    let file = try await mega.node(fixture.fileHandle)
+
+    let trashed = try await mega.move(file.handle, to: bin.handle)
+    #expect(trashed.handle == file.handle, "trashing changed the handle")
+    #expect(trashed.parent == bin.handle)
+    #expect(server.rubbishBinHandles(for: fixture.account.email) == [file.handle])
+
+    let restored = try await mega.move(file.handle, to: root.handle)
+    #expect(restored.handle == file.handle)
+    #expect(restored.parent == root.handle)
+    #expect(server.rubbishBinHandles(for: fixture.account.email).isEmpty)
+    _ = try await mega.move(file.handle, to: try #require(fixture.fileNode?.parent))
+  }
+
   @Test func storageStatesReachOnlyTheAccountTheyBelongTo() async throws {
     let firstFixture = MegaFixtures.firstAccount
     let secondFixture = MegaFixtures.secondAccount
@@ -62,12 +82,16 @@ struct FakeMegaTests {
       email: firstFixture.account.email,
       password: MegaFixtures.fakePassword
     )
-    try await first.fetchNodes { _ in }
+    try await first.fetchNodes { _ in
+      // The fake answers at once; this test only needs the tree in each client.
+    }
     _ = try await second.signIn(
       email: secondFixture.account.email,
       password: MegaFixtures.fakePassword
     )
-    try await second.fetchNodes { _ in }
+    try await second.fetchNodes { _ in
+      // The fake answers at once; this test only needs the tree in each client.
+    }
 
     #expect(try await first.storageState() == .green)
     #expect(try await second.storageState() == .green)

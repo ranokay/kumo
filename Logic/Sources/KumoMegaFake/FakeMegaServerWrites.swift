@@ -132,7 +132,9 @@ extension FakeMegaServer {
     }
   }
 
-  func rename(_ handle: MegaHandle, to name: String, token: String) throws -> MegaNode {
+  func rename(_ handle: MegaHandle, to name: String, token: String) async throws -> MegaNode {
+    let currentName = try nameOf(handle, token: token)
+    await edits.waitIfHeld(.rename, named: currentName)
     let (node, email) = try state.withLock { state -> (MegaNode, String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
@@ -154,7 +156,9 @@ extension FakeMegaServer {
     return node
   }
 
-  func move(_ handle: MegaHandle, to parent: MegaHandle, token: String) throws -> MegaNode {
+  func move(_ handle: MegaHandle, to parent: MegaHandle, token: String) async throws -> MegaNode {
+    let currentName = try nameOf(handle, token: token)
+    await edits.waitIfHeld(.move, named: currentName)
     let (node, email) = try state.withLock { state -> (MegaNode, String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
@@ -181,6 +185,13 @@ extension FakeMegaServer {
       }
       let moved = Self.copy(existing, name: existing.name, parent: parent)
       account.nodes[handle] = moved
+      // Moving into the Rubbish Bin adds `rr`; moving out removes it. The fake
+      // keeps the same set the change feed's parent already tells apart.
+      if parent == account.rubbishHandle {
+        account.rubbishBin.insert(handle)
+      } else {
+        account.rubbishBin.remove(handle)
+      }
       state.accounts[email] = account
       return (moved, email)
     }
@@ -188,7 +199,21 @@ extension FakeMegaServer {
     return node
   }
 
-  func remove(_ handle: MegaHandle, token: String) throws {
+  private func nameOf(_ handle: MegaHandle, token: String) throws -> String {
+    try state.withLock { state in
+      guard let email = state.sessions[token], let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard let node = account.nodes[handle] else {
+        throw MegaError.nodeNotFound(handle)
+      }
+      return node.name
+    }
+  }
+
+  func remove(_ handle: MegaHandle, token: String) async throws {
+    let currentName = try nameOf(handle, token: token)
+    await edits.waitIfHeld(.remove, named: currentName)
     let (removed, email) = try state.withLock { state -> ([MegaNode], String) in
       guard let email = state.sessions[token], var account = state.accounts[email] else {
         throw MegaError.sessionExpired
@@ -211,6 +236,7 @@ extension FakeMegaServer {
       for nodeHandle in removedHandles {
         account.nodes.removeValue(forKey: nodeHandle)
         account.contents.removeValue(forKey: nodeHandle)
+        account.rubbishBin.remove(nodeHandle)
       }
       state.accounts[email] = account
       return (removed, email)

@@ -25,12 +25,15 @@ public struct ItemStoreReader: Sendable {
   }
 
   /// One row by its parent and name. A nil parent is the Cloud Drive root.
+  /// A direct child of the Rubbish Bin is never an item of the Cloud Drive, so
+  /// it never answers a lookup.
   public func item(named name: String, parent: ItemIdentifier?) throws -> StoredItem? {
     let handle = try open()
     defer { sqlite3_close(handle) }
     let statement = try ItemStoreDatabase.prepare(
       handle,
-      "SELECT \(ItemStoreColumns.names) FROM items WHERE name = ? AND parent_identifier IS ?"
+      "SELECT \(ItemStoreColumns.names) FROM items "
+        + "WHERE name = ? AND parent_identifier IS ? AND in_trash = 0"
     )
     defer { sqlite3_finalize(statement) }
     ItemStoreDatabase.bind(statement, 1, name)
@@ -93,6 +96,8 @@ public struct ItemStoreReader: Sendable {
 
   /// Lists one folder in keyset order. The page token holds the last row's
   /// sort key and identifier, so pages stay stable while the store changes.
+  /// A direct child of the Rubbish Bin is not a child of the Drive root, so
+  /// the root's page never lists one.
   public func page(
     parent: ItemIdentifier?,
     after token: ItemPageToken?,
@@ -109,6 +114,7 @@ public struct ItemStoreReader: Sendable {
         """
         SELECT \(ItemStoreColumns.names) FROM items
         WHERE parent_identifier IS ?
+          AND in_trash = 0
           AND (name > ? OR (name = ? AND identifier > ?))
         ORDER BY name, identifier
         LIMIT ?
@@ -125,6 +131,7 @@ public struct ItemStoreReader: Sendable {
         """
         SELECT \(ItemStoreColumns.names) FROM items
         WHERE parent_identifier IS ?
+          AND in_trash = 0
         ORDER BY name, identifier
         LIMIT ?
         """
@@ -191,17 +198,10 @@ public struct ItemStoreReader: Sendable {
   /// The Cloud Drive root's MEGA handle, which the first full fetch records.
   /// Change batches name it as the parent of top-level items.
   public func rootHandle() throws -> MegaHandle? {
-    let handle = try open()
-    defer { sqlite3_close(handle) }
-    guard let text = try ItemStoreDatabase.metadata(handle, key: "root_handle"),
-      let raw = UInt64(text, radix: 16)
-    else {
-      return nil
-    }
-    return MegaHandle(raw)
+    try metadataHandle(key: "root_handle")
   }
 
-  private func open() throws -> OpaquePointer {
+  func open() throws -> OpaquePointer {
     guard FileManager.default.fileExists(atPath: url.path) else {
       throw ItemStoreError.storeMissing(url.path)
     }
@@ -220,7 +220,7 @@ public struct ItemStoreReader: Sendable {
     }
   }
 
-  private static func collect(
+  static func collect(
     _ statement: OpaquePointer,
     in handle: OpaquePointer,
     limit: Int
@@ -299,7 +299,7 @@ extension ItemStoreReader {
         FROM items WHERE sequence > ?
         UNION ALL
         SELECT identifier, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-               sequence, 1 AS tombstone
+               sequence, NULL, 1 AS tombstone
         FROM tombstones WHERE sequence > ?
       )
       ORDER BY sequence, identifier
@@ -321,7 +321,7 @@ extension ItemStoreReader {
         break
       }
       lastSequence = UInt64(ItemStoreDatabase.int64(statement, 9))
-      if ItemStoreDatabase.int64(statement, 10) == 1 {
+      if ItemStoreDatabase.int64(statement, 11) == 1 {
         guard let identifier = ItemIdentifier(hex: ItemStoreDatabase.text(statement, 0) ?? "")
         else {
           throw ItemStoreError.corruptedRow("a tombstone has no identifier")

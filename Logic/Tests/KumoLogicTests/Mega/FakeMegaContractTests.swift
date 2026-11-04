@@ -67,6 +67,16 @@ struct FakeMegaContractTests {
   }
 
   @Test(arguments: MegaFixtures.all)
+  func renamesAndMovesKeepTheHandle(fixture: MegaFixture) async {
+    await MegaContract.renamesAndMovesKeepTheHandle(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
+  func theRubbishBinIsTheTrash(fixture: MegaFixture) async {
+    await MegaContract.theRubbishBinIsTheTrash(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func newVersionFromElsewhere(fixture: MegaFixture) async {
     await MegaContract.newVersionFromElsewhere(context(for: fixture))
   }

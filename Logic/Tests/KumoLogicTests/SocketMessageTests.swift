@@ -3,7 +3,7 @@ import Testing
 
 @testable import KumoLogic
 
-struct SocketMessageTests {
+struct SocketMessageTests {  // swiftlint:disable:this type_body_length
   private let id: UUID
 
   init() throws {
@@ -81,6 +81,8 @@ struct SocketMessageTests {
   }
 
   @Test func uploadRoundTrips() throws {
+    let uploadPath = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Uploads/domain/0123456789abcdef").path
     let request = SocketMessage.request(
       .upload(
         id: id,
@@ -90,7 +92,7 @@ struct SocketMessageTests {
         parent: nil,
         name: "notes.txt",
         kind: "file",
-        path: "/Users/me/Library/Group Containers/group/Uploads/domain/0123456789abcdef"
+        path: uploadPath
       )
     )
     let data = try JSONEncoder().encode(request)
@@ -105,13 +107,15 @@ struct SocketMessageTests {
   @Test func uploadAnswersRoundTrip() throws {
     let item = SocketItem(
       identifier: "0123456789abcdef",
-      parent: "fedcba9876543210",
       name: "notes.txt",
       kind: "file",
-      size: 76,
-      creationDate: 1_800_000_000,
-      modificationDate: 1_800_000_001,
-      handle: "00000000000000aa"
+      handle: "00000000000000aa",
+      metadata: SocketItemMetadata(
+        parent: "fedcba9876543210",
+        size: 76,
+        creationDate: 1_800_000_000,
+        modificationDate: 1_800_000_001
+      )
     )
     let answers: [SocketMessage] = [
       .answer(.creationBegun(id: id, item: "0123456789abcdef")),
@@ -122,6 +126,15 @@ struct SocketMessageTests {
       let data = try JSONEncoder().encode(message)
       #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
     }
+  }
+
+  @Test func anOlderItemWithoutTrashStateDecodes() throws {
+    let json = Data(
+      #"{"identifier":"0123456789abcdef","parent":null,"name":"notes.txt","kind":"file","size":76,"creationDate":1800000000,"handle":"00000000000000aa"}"#
+        .utf8
+    )
+    let item = try JSONDecoder().decode(SocketItem.self, from: json)
+    #expect(item.inTrash == false)
   }
 
   @Test func uploadDecodesFromPinnedJSON() throws {
@@ -144,6 +157,99 @@ struct SocketMessageTests {
           )
         )
     )
+  }
+
+  @Test
+  // swiftlint:disable:next function_body_length
+  func modifyAndDeleteRoundTrip() throws {
+    let requests: [SocketMessage] = [
+      .request(
+        .modify(
+          id: id,
+          domain: "domain",
+          item: "0123456789abcdef",
+          parent: FinderContainer.trashIdentifier,
+          name: "renamed.txt"
+        )
+      ),
+      .request(
+        .modify(
+          id: id,
+          domain: "domain",
+          item: "0123456789abcdef",
+          parent: nil,
+          name: "renamed.txt"
+        )
+      ),
+      .request(
+        .delete(
+          id: id, domain: "domain", item: "0123456789abcdef", recursive: true,
+          version: SocketItemVersion(content: Data([1]), metadata: Data([2])))
+      ),
+    ]
+    for message in requests {
+      let data = try JSONEncoder().encode(message)
+      #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
+    }
+
+    let item = SocketItem(
+      identifier: "0123456789abcdef",
+      name: "renamed.txt",
+      kind: "file",
+      handle: "00000000000000aa",
+      metadata: SocketItemMetadata(
+        parent: nil,
+        size: 76,
+        creationDate: 1_800_000_000,
+        modificationDate: 1_800_000_001,
+        inTrash: true
+      )
+    )
+    let answers: [SocketMessage] = [
+      .answer(.modified(id: id, item: item)),
+      .answer(.deleted(id: id)),
+      .answer(.uploadFailure(id: id, reason: "folder not empty", code: .directoryNotEmpty)),
+    ]
+    for message in answers {
+      let data = try JSONEncoder().encode(message)
+      #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == message)
+    }
+    #expect(item.stored.inTrash)
+  }
+
+  @Test func aTrashedItemPresentsTheTrashAsItsParent() {
+    let row = StoredItem(
+      identifier: ItemIdentifier(rawValue: 0x1234),
+      handle: MegaHandle(0xAA),
+      parent: nil,
+      name: "old.txt",
+      kind: .file,
+      size: 3,
+      creationDate: Date(timeIntervalSince1970: 1_800_000_000),
+      modificationDate: nil,
+      fingerprint: nil,
+      inTrash: true,
+      sequence: 1
+    )
+    let withoutTrash = StoredItem(
+      identifier: row.identifier,
+      handle: row.handle,
+      parent: nil,
+      name: row.name,
+      kind: .file,
+      size: 3,
+      creationDate: row.creationDate,
+      modificationDate: nil,
+      fingerprint: nil,
+      inTrash: false,
+      sequence: 1
+    )
+    let item = ItemPresentation.present(row)
+    #expect(item.parentIdentifier == FinderContainer.trashIdentifier)
+    #expect(item.inTrash)
+    #expect(
+      item.metadataVersion
+        != ItemPresentation.present(withoutTrash).metadataVersion)
   }
 
   @Test func requestDecodesFromPinnedJSON() throws {

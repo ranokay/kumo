@@ -29,6 +29,7 @@ Read the matching note before re-investigating:
 - `docs/research/fp-search.md` covers how Finder search and Spotlight find a Drive's items: only items on disk are indexed, the ways to list a Drive's folders, what `NSFileProviderSearching` gets called for, and what turning a Drive off does to search (prototype on the branch `prototype/fp-search`).
 - `docs/research/fp-thumbnails.md` covers which thumbnails Finder asks a Drive for and when: one 2048 px image per content version, what it caches, how it treats `nil`, errors and slow answers, and that the preview pane, gallery view and Quick Look download the whole file (prototype on the branch `prototype/fp-thumbnails`).
 - `docs/research/fp-api-feature-map.md` covers which File Provider API, Info.plist key and entitlement backs each v1 feature, and since which macOS.
+- `docs/research/put-back.md` covers what makes Finder enable Put Back on Kumo's trashed items, the real Finder restore that reached MEGA, and the comparison with iCloud Drive.
 - `docs/research/fp-extension-lifetime.md` covers when fileproviderd starts and ends an extension, its memory limits, its processes per domain, and how the app wakes it.
 - `docs/research/mega-node-handles.md` covers which operations keep a MEGA node's handle (renames, moves, the Rubbish Bin) and which give it a new one (new versions).
 - `docs/research/mega-version-batches.md` covers how MEGA delivers a new Version's two halves, the worst observed gap between them, and the harness in `spikes/version-batches/` that reruns the measurement (MEASURE-1).
