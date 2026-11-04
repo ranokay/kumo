@@ -132,6 +132,7 @@ extension KumoFileProviderExtension {
     return progress
   }
 
+  // swiftlint:disable:next function_body_length
   func forwardModify(
     _ item: NSFileProviderItem,
     contents url: URL?,
@@ -163,9 +164,20 @@ extension KumoFileProviderExtension {
       completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
       return progress
     }
+    let parent: ItemIdentifier?
+    if item.parentItemIdentifier == .rootContainer {
+      parent = nil
+    } else if let parsed = ItemIdentifier(hex: item.parentItemIdentifier.rawValue) {
+      parent = parsed
+    } else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
     let request = ModifyRequest(
       identifier: identifier,
       row: row,
+      name: item.filename,
+      parent: parent,
       contents: url,
       connection: connection,
       domainIdentifier: domain.identifier.rawValue,
@@ -202,6 +214,9 @@ private struct CreateRequest: Sendable {
 private struct ModifyRequest: Sendable {
   let identifier: ItemIdentifier
   let row: StoredItem
+  /// What the call asks the item to be after the save.
+  let name: String
+  let parent: ItemIdentifier?
   let contents: URL
   let connection: AppConnection
   let domainIdentifier: String
@@ -254,6 +269,8 @@ private func performCreate(_ request: CreateRequest) {
         template: request.template,
         parent: request.parent?.hex,
         name: request.name,
+        targetParent: request.parent?.hex,
+        targetName: request.name,
         kind: request.kind == .folder ? "folder" : "file",
         path: staged?.path
       )
@@ -287,8 +304,10 @@ private func performModify(_ request: ModifyRequest) {
         domain: request.domainIdentifier,
         item: request.identifier.hex,
         template: nil,
-        parent: request.row.parent?.hex,
-        name: request.row.name,
+        parent: request.parent?.hex,
+        name: request.name,
+        targetParent: request.row.parent?.hex,
+        targetName: request.row.name,
         kind: "file",
         path: destination.path
       )

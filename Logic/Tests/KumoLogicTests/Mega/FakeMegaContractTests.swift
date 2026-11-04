@@ -7,6 +7,11 @@ import Testing
 @Suite("Fake MEGA contract")
 struct FakeMegaContractTests {
   @Test(arguments: MegaFixtures.all)
+  func resumedUploadsStartEmpty(fixture: MegaFixture) async {
+    await MegaContract.resumedUploadsStartEmpty(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func signInRefusesWrongPassword(fixture: MegaFixture) async {
     await MegaContract.signInRefusesWrongPassword(context(for: fixture))
   }

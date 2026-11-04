@@ -374,6 +374,7 @@ extension AccountEdits {
     try await run.task.value
   }
 
+  // swiftlint:disable function_body_length
   /// Deletes the item once no change for it is in flight. The task stays in
   /// `deleting` until this finishes, timeout or not, so a retry joins it and a
   /// change waits for it.
@@ -393,6 +394,28 @@ extension AccountEdits {
       _ = await run.task.value
     }
     let reader = ItemStoreReader(url: storeURL)
+    // A finished upload no call claimed has no item row, but its node is the
+    // user's last save. The delete waits for it above and trashes that node.
+    if let marker = await uploads.unclaimedUpload(item) {
+      guard let rubbish = try reader.rubbishHandle() else {
+        throw UploadFailure.trashUnavailable
+      }
+      _ = try await mega.move(marker.node.handle, to: rubbish)
+      guard
+        let stored = try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
+          identifier: item, inTrash: true, now: clock.now)
+      else {
+        throw UploadFailure.itemMissing
+      }
+      await callbacks.storeDidChange()
+      await uploads.removeStaged(item)
+      logger?.info(
+        "app moved a finished upload to the Rubbish Bin",
+        .identifier(item.hex),
+        .identifier(stored.handle.hex)
+      )
+      return
+    }
     guard let row = try reader.item(item) else {
       // The change feed already removed it, so the deletion holds.
       return
@@ -424,5 +447,6 @@ extension AccountEdits {
     }
     try await performDelete(item: item, row: row, mega: mega)
   }
+  // swiftlint:enable function_body_length
 }
 // swiftlint:enable file_length

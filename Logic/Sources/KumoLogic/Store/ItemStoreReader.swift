@@ -24,6 +24,47 @@ public struct ItemStoreReader: Sendable {
     return try ItemStoreColumns.item(from: statement)
   }
 
+  /// One row by its MEGA handle, for a resumed upload whose transfer names its
+  /// destination folder by handle rather than by the store's identifier.
+  public func item(handle: MegaHandle) throws -> StoredItem? {
+    let handlePointer = try open()
+    defer { sqlite3_close(handlePointer) }
+    let statement = try ItemStoreDatabase.prepare(
+      handlePointer,
+      "SELECT \(ItemStoreColumns.names) FROM items WHERE handle = ?"
+    )
+    defer { sqlite3_finalize(statement) }
+    ItemStoreDatabase.bind(statement, 1, handle.hex)
+    guard try ItemStoreDatabase.step(statement, in: handlePointer) else { return nil }
+    return try ItemStoreColumns.item(from: statement)
+  }
+
+  /// A finished upload no call has claimed. It is not an item, so no other read
+  /// path returns it.
+  public func unclaimedUpload(identifier: ItemIdentifier) throws -> UnclaimedUpload? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStoreUnclaimedUploads.find(identifier: identifier, in: handle)
+  }
+
+  public func unclaimedUpload(templateIdentifier: String) throws -> UnclaimedUpload? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStoreUnclaimedUploads.find(template: templateIdentifier, in: handle)
+  }
+
+  public func unclaimedUploads() throws -> [UnclaimedUpload] {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStoreUnclaimedUploads.all(in: handle)
+  }
+
+  func unclaimedUploadHandles() throws -> UnclaimedUploadHandles {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStoreUnclaimedUploads.handles(in: handle)
+  }
+
   /// One row by its parent and name. A nil parent is the Cloud Drive root.
   /// A direct child of the Rubbish Bin is never an item of the Cloud Drive, so
   /// it never answers a lookup.
@@ -75,6 +116,14 @@ public struct ItemStoreReader: Sendable {
     let handle = try open()
     defer { sqlite3_close(handle) }
     return try ItemStorePendingUploads.find(identifier: identifier, in: handle)
+  }
+
+  /// Every upload marker in the store, so resume can hold its node's feed
+  /// change until the SDK says whether the transfer resumed.
+  public func pendingUploads() throws -> [PendingUpload] {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStorePendingUploads.all(in: handle)
   }
 
   /// A store with a pending creation may have lost held changes to a crash, so

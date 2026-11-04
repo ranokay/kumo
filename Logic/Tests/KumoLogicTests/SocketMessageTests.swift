@@ -91,6 +91,8 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
         template: "7C0F1D2A-0000-4000-8000-000000000001",
         parent: nil,
         name: "notes.txt",
+        targetParent: nil,
+        targetName: "notes.txt",
         kind: "file",
         path: uploadPath
       )
@@ -152,6 +154,8 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
             template: nil,
             parent: nil,
             name: "a.txt",
+            targetParent: nil,
+            targetName: "a.txt",
             kind: "file",
             path: nil
           )

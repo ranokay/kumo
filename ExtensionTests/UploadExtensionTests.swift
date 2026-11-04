@@ -1,4 +1,5 @@
 @preconcurrency import FileProvider
+// swiftlint:disable file_length
 import Foundation
 import KumoLogic
 import Testing
@@ -9,7 +10,7 @@ import UniformTypeIdentifiers
 /// identifier, forwards the upload and reports the app's answer (ADR-0002,
 /// ADR-0012).
 @Suite("Extension uploads")
-struct UploadExtensionTests {
+struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
   private let sourceContents = Data("the file the user saved".utf8)
 
   @Test("UPLOAD-8: createItem clones under the answered identifier and forwards it")
@@ -167,8 +168,99 @@ struct UploadExtensionTests {
     #expect(upload.template == nil)
     #expect(upload.parent == fixture.folderIdentifier.hex)
     #expect(upload.name == "budget.csv")
+    #expect(upload.targetParent == fixture.folderIdentifier.hex)
+    #expect(upload.targetName == "budget.csv")
     #expect(upload.kind == "file")
     #expect(try Data(contentsOf: URL(fileURLWithPath: try #require(upload.path))) == sourceContents)
+  }
+
+  @Test("UPLOAD-11: a save with a rename uploads the row's target and reports the new name")
+  func aSaveWithARenameForwardsBothNames() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "renamed.csv")
+    let item = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "renamed.csv",
+      contentType: .commaSeparatedText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().modifyItem(
+      item,
+      baseVersion: NSFileProviderItemVersion(
+        contentVersion: Data("000000000000c100".utf8),
+        metadataVersion: Data()
+      ),
+      changedFields: [.contents, .filename],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(completion.wait())
+    #expect(completion.error == nil)
+    let upload = try #require(app.uploadRequests.first)
+    #expect(upload.name == "renamed.csv", "the call's rename did not reach the app")
+    #expect(upload.parent == fixture.folderIdentifier.hex)
+    #expect(upload.targetName == "budget.csv", "the content did not upload over the row")
+    #expect(upload.targetParent == fixture.folderIdentifier.hex)
+    #expect(completion.item?.filename == "renamed.csv")
+  }
+
+  @Test("UPLOAD-18: an upload call whose app dies starts Kumo again")
+  func anOpenUploadStartsKumoAgain() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: .init(holdsUpload: true)
+    )
+    let launcher = RecordingAppLauncher()
+    let provider = fixture.extensionInstance(
+      connection: AppConnection(
+        variant: fixture.variant,
+        launcher: launcher,
+        clock: ManualKumoClock(),
+        launchWait: 0.2
+      )
+    )
+    let source = try sourceFile(fixture, name: "notes.txt")
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "notes.txt",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    _ = provider.createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(app.waitUntilHeld())
+    app.stop()
+
+    #expect(completion.wait(timeout: 20))
+    let error = try #require(completion.error as? NSFileProviderError)
+    #expect(error.code == .serverUnreachable)
+    #expect(launcher.launchCount == 1, "the extension did not start Kumo for the open upload")
   }
 
   @Test("UPLOAD-8: the app's upload failure maps to its File Provider error")

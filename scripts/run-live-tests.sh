@@ -16,7 +16,7 @@ known_scenarios=(
   OPEN-1 OPEN-2 OPEN-3
   BROWSE-6 BROWSE-7
   FEED-1 FEED-2 FEED-3 FEED-4 FEED-5 FEED-14
-  UPLOAD-1 UPLOAD-2 UPLOAD-8 UPLOAD-11 UPLOAD-13
+  UPLOAD-1 UPLOAD-2 UPLOAD-3 UPLOAD-4 UPLOAD-8 UPLOAD-11 UPLOAD-13 UPLOAD-18
   MOVE-1 MOVE-2 MOVE-3
   GFX-5 GFX-7
 )
@@ -56,9 +56,14 @@ while ((index < ${#arguments[@]})); do
   index=$((index + 1))
 done
 
-# The whole run, including the build and the install, is one live run.
+# The whole run, including the build and the install, is one live run. The
+# release gate's long measurement scenarios get a longer lock.
 if [[ "${KUMO_LIVE_LOCKED:-0}" != "1" ]]; then
-  exec "$script_dir/with-live-lock.sh" 1800 "$script_dir/run-live-tests.sh" "$@"
+  lock_seconds=1800
+  if ((release_gate == 1)); then
+    lock_seconds=7200
+  fi
+  exec "$script_dir/with-live-lock.sh" "$lock_seconds" "$script_dir/run-live-tests.sh" "$@"
 fi
 
 scripts/build-mega-sdk.sh

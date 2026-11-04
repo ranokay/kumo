@@ -15,7 +15,10 @@ final class AccountService {
   private let megaFactory: MegaSDKFactory
   private let macEvents: any MacEvents
   private let logger: KumoLogger
+  private let sleepPrevention = UploadSleepHolder()
+  private let notifications = NotificationLog()
   private var engines: [String: AccountEngine] = [:]
+  private var didShutdown = false
   /// Calls waiting for an Account a Drive named but the app doesn't know yet,
   /// keyed by the Drive and the call. A thumbnail request waits this way while
   /// the app starts; `true` means the system cancelled the wait.
@@ -40,6 +43,32 @@ final class AccountService {
 
   func accounts() -> [AccountRecord] {
     (try? registry.load()) ?? []
+  }
+
+  /// Commits every Account's SDK cache before the process exits. It blocks the
+  /// terminating thread so the writes finish.
+  func shutdown() {
+    guard !didShutdown else { return }
+    didShutdown = true
+    let engines = Array(self.engines.values)
+    let group = DispatchGroup()
+    for engine in engines {
+      group.enter()
+      Task.detached {
+        await engine.shutdown()
+        group.leave()
+      }
+    }
+    _ = group.wait(timeout: .now() + 15)
+  }
+
+  /// Uploads not yet on MEGA. A finished-but-unclaimed upload has reached MEGA,
+  /// so it does not count toward the Quit dialog's warning.
+  func unfinishedUploadCount() -> Int {
+    accounts().reduce(into: 0) { count, record in
+      let url = variant.storeURL(forDomain: record.domainIdentifier)
+      count += (try? ItemStoreReader(url: url).pendingUploadCount()) ?? 0
+    }
   }
 
   func signIn(
@@ -250,7 +279,9 @@ final class AccountService {
         megaFactory: megaFactory,
         registry: registry,
         sessions: sessions,
-        fileProvider: fileProvider
+        fileProvider: fileProvider,
+        sleepPrevention: sleepPrevention,
+        notifications: notifications
       ),
       macEvents: macEvents,
       logger: logger

@@ -61,6 +61,61 @@ func uploadSecondClient(_ harness: Harness) async throws -> FakeMega {
   return client
 }
 
+// swiftlint:disable function_parameter_count
+/// Runs an upload whose call times out, waits for the finished marker it leaves,
+/// and returns it. The transfer finished with no call waiting.
+func finishWithNoCall(
+  _ harness: Harness,
+  item: ItemIdentifier,
+  template: String?,
+  parent: ItemIdentifier?,
+  name: String,
+  staged: URL
+) async throws -> UnclaimedUpload {
+  harness.server.uploads.holdNextUpload()
+  let call = Task {
+    try await harness.engine.upload(
+      item: item,
+      template: template,
+      parent: parent,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+  }
+  #expect(await harness.server.uploads.waitUntilUploadHeld())
+  harness.clock.advance(by: AccountUploads.uploadIdleTimeout)
+  let failed = ResultFlag()
+  Task {
+    do { _ = try await call.value } catch { failed.fail(error) }
+  }
+  guard await poll({ failed.isFailed }) else {
+    throw UploadFailure.serverUnreachable
+  }
+  harness.server.uploads.releaseUploads()
+  let reader = ItemStoreReader(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
+  guard let marker = await waitForUnclaimed(reader, item, timeout: 3) else {
+    throw UploadFailure.itemMissing
+  }
+  return marker
+}
+// swiftlint:enable function_parameter_count
+
+func waitForUnclaimed(
+  _ reader: ItemStoreReader,
+  _ identifier: ItemIdentifier,
+  timeout: TimeInterval = 5
+) async -> UnclaimedUpload? {
+  let deadline = Date().addingTimeInterval(timeout)
+  while Date() < deadline {
+    if let marker = try? reader.unclaimedUpload(identifier: identifier) {
+      return marker
+    }
+    try? await Task.sleep(for: .milliseconds(10))
+  }
+  return nil
+}
+
 func uploadVersionNode(
   handle: MegaHandle,
   parent: MegaHandle,

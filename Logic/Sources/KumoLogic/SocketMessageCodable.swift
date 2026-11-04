@@ -11,6 +11,8 @@ extension SocketRequest: Codable {
     case template
     case parent
     case name
+    case targetParent
+    case targetName
     case itemKind
     case path
     case recursive
@@ -70,13 +72,19 @@ extension SocketRequest: Codable {
         kind: try container.decode(String.self, forKey: .itemKind)
       )
     case .upload:
+      let parent = try container.decodeIfPresent(String.self, forKey: .parent)
+      let name = try container.decode(String.self, forKey: .name)
       self = .upload(
         id: id,
         domain: try container.decode(String.self, forKey: .domain),
         item: try container.decode(String.self, forKey: .item),
         template: try container.decodeIfPresent(String.self, forKey: .template),
-        parent: try container.decodeIfPresent(String.self, forKey: .parent),
-        name: try container.decode(String.self, forKey: .name),
+        parent: parent,
+        name: name,
+        targetParent: try container.decodeIfPresent(String.self, forKey: .targetParent)
+          ?? parent,
+        targetName: try container.decodeIfPresent(String.self, forKey: .targetName)
+          ?? name,
         kind: try container.decode(String.self, forKey: .itemKind),
         path: try container.decodeIfPresent(String.self, forKey: .path)
       )
@@ -134,7 +142,8 @@ extension SocketRequest: Codable {
       try container.encode(name, forKey: .name)
       try container.encode(kind, forKey: .itemKind)
     case .upload(
-      let id, let domain, let item, let template, let parent, let name, let kind, let path):
+      let id, let domain, let item, let template, let parent, let name,
+      let targetParent, let targetName, let kind, let path):
       try container.encode(Kind.upload, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
@@ -142,6 +151,8 @@ extension SocketRequest: Codable {
       try container.encodeIfPresent(template, forKey: .template)
       try container.encodeIfPresent(parent, forKey: .parent)
       try container.encode(name, forKey: .name)
+      try container.encodeIfPresent(targetParent, forKey: .targetParent)
+      try container.encode(targetName, forKey: .targetName)
       try container.encode(kind, forKey: .itemKind)
       try container.encodeIfPresent(path, forKey: .path)
     case .modify(let id, let domain, let item, let parent, let name):

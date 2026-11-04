@@ -277,14 +277,15 @@ final class FakeExtensionApp: @unchecked Sendable {
   }
 
   // The socket request's fields arrive one by one.
+  // swiftlint:disable:next function_body_length
   private func upload(
     _ request: SocketRequest,
     send: @escaping @Sendable (SocketMessage) -> Void
   ) -> [SocketMessage] {
     guard
       case .upload(
-        let id, let domain, let item, let template, let parent, let name, let kind, let path) =
-        request
+        let id, let domain, let item, let template, let parent, let name,
+        let targetParent, let targetName, let kind, let path) = request
     else {
       return []
     }
@@ -297,6 +298,8 @@ final class FakeExtensionApp: @unchecked Sendable {
           template: template,
           parent: parent,
           name: name,
+          targetParent: targetParent,
+          targetName: targetName,
           kind: kind,
           path: path
         )

@@ -69,6 +69,11 @@ extension AccountEngine {
     let needsTrashMigration = (try? reader.rubbishHandle()) == nil
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
+    await uploads.setAccountEmail(record.email)
+    // Hold every pending upload's node change before the feed starts, and
+    // follow the SDK's resumed transfers before `fetchNodes` reports them.
+    try? await uploads.primePendingClaims()
+    await uploads.observeResumedUploads(mega)
     let session = MegaSession(
       token: token,
       account: MegaAccount(userHandle: record.userHandle, email: record.email)
@@ -104,8 +109,8 @@ extension AccountEngine {
           if hadPendingUploads {
             // A new Version's marker has served its purpose; the next
             // modifyItem writes its own. A creation's marker still holds its
-            // template.
-            try? ItemStoreWriter(url: storeFileURL).clearEditMarkers()
+            // template, and a resumed transfer keeps its own edit marker.
+            try? await uploads.clearRecoveredEditMarkers()
           }
           logger?.info("app reconciled the store after upgrading or a pending upload")
         } catch {
@@ -115,6 +120,8 @@ extension AccountEngine {
           )
         }
       }
+      await uploads.finishResume()
+      await uploads.sweepStrays(mega: mega)
       await fileProvider.signalErrorResolved(
         driveIdentifier: record.domainIdentifier,
         error: .serverUnreachable

@@ -191,6 +191,61 @@ public struct MegaDownloadCompletion: Sendable, Equatable {
   }
 }
 
+/// An upload transfer the SDK carries on with outside any call Kumo made in
+/// this process: one it resumed from its transfer cache after a restart. The
+/// path is the staged clone, named after the item identifier.
+public struct MegaActiveUpload: Sendable, Equatable {
+  public let path: URL
+  public let name: String
+  public let parent: MegaHandle
+  public let transferred: Int64
+  public let total: Int64
+
+  public init(
+    path: URL,
+    name: String,
+    parent: MegaHandle,
+    transferred: Int64,
+    total: Int64
+  ) {
+    self.path = path
+    self.name = name
+    self.parent = parent
+    self.transferred = transferred
+    self.total = total
+  }
+}
+
+/// What a transfer the SDK resumed reports to the app.
+public enum MegaUploadResumption: Sendable, Equatable {
+  case started(MegaActiveUpload)
+  case progress(path: URL, transferred: Int64, total: Int64)
+  case finished(path: URL, node: MegaNode?, cancelled: Bool, failure: MegaError?)
+}
+
+/// A client that implements no resumption still answers with an empty stream.
+extension MegaProtocol {
+  public func resumedUploads() -> AsyncStream<MegaUploadResumption> {
+    AsyncStream { continuation in
+      continuation.finish()
+    }
+  }
+
+  public func activeUploads() -> [MegaActiveUpload] {
+    []
+  }
+
+  // The protocol's cancel is async; a client with no resumption has nothing to do.
+  // swiftlint:disable:next async_without_await
+  public func cancelActiveUpload(at path: URL) async {}
+
+  public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+    false
+  }
+
+  public func shutdown() {}
+}
+
 /// Every call Kumo makes to MEGA goes through this protocol (ADR-0007). The SDK
 /// adapter and the fake implement it, and one contract suite runs against both.
 public protocol MegaProtocol: Sendable {
@@ -238,6 +293,20 @@ public protocol MegaProtocol: Sendable {
   /// Stops the upload run `token` identifies. A transfer that already finished
   /// is left alone.
   func cancelUpload(as token: MegaUploadToken) async
+  /// Upload transfers the SDK carried on with after a restart, and ones this
+  /// process joins. A resumed transfer has no call, so the app commits its row
+  /// only once a call picks it up (ADR-0012).
+  func resumedUploads() -> AsyncStream<MegaUploadResumption>
+  /// The upload transfers the SDK is running outside a call in this process.
+  func activeUploads() -> [MegaActiveUpload]
+  /// Stops an SDK-resumed upload at `path`, so a newer save can replace it.
+  func cancelActiveUpload(at path: URL) async
+  /// Caps every later upload's speed in bytes per second. A value <= 0 removes
+  /// the cap. Kumo Dev's debug socket uses it for UPLOAD-4 and UPLOAD-18.
+  func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool
+  /// Commits the SDK's transfer cache before the process exits. A normal quit
+  /// destroys the client; exiting without this leaves the cache uncommitted.
+  func shutdown()
   /// Renames a node in place. MEGA keeps its handle (ADR-0003).
   func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode
   /// Moves a node inside the Account's own trees. MEGA keeps its handle

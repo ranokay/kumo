@@ -33,6 +33,8 @@ public actor AccountEngine {
   let edits: AccountEdits
   let uploadClaims = UploadClaims()
   private let uploadCallbacks = AccountWriteCallbacks()
+  let sleepPrevention: any UploadSleepPrevention
+  let notifications: any NotificationRecording
   let pending = PendingWork()
   let clock: any KumoClock
   let logger: KumoLogger?
@@ -75,17 +77,23 @@ public actor AccountEngine {
     public let registry: AccountRegistry
     public let sessions: any SessionStore
     public let fileProvider: any FileProviderManaging
+    public let sleepPrevention: any UploadSleepPrevention
+    public let notifications: any NotificationRecording
 
     public init(
       megaFactory: any MegaFactory,
       registry: AccountRegistry,
       sessions: any SessionStore,
-      fileProvider: any FileProviderManaging
+      fileProvider: any FileProviderManaging,
+      sleepPrevention: any UploadSleepPrevention = NoUploadSleepPrevention(),
+      notifications: any NotificationRecording = NoNotifications()
     ) {
       self.megaFactory = megaFactory
       self.registry = registry
       self.sessions = sessions
       self.fileProvider = fileProvider
+      self.sleepPrevention = sleepPrevention
+      self.notifications = notifications
     }
   }
 
@@ -107,6 +115,8 @@ public actor AccountEngine {
     let registry = ports.registry
     let sessions = ports.sessions
     let fileProvider = ports.fileProvider
+    self.sleepPrevention = ports.sleepPrevention
+    self.notifications = ports.notifications
     self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
     self.megaFactory = megaFactory
     self.storeDirectory = storeDirectory
@@ -152,7 +162,9 @@ public actor AccountEngine {
       pending: pending,
       claims: uploadClaims,
       logger: logger,
-      callbacks: uploadCallbacks
+      callbacks: uploadCallbacks,
+      sleepPrevention: sleepPrevention,
+      notifications: notifications
     )
     self.edits = AccountEdits(
       storeURL: storeURL,
@@ -226,6 +238,8 @@ public actor AccountEngine {
       try await mega.fetchNodes(progress: progress)
       let account = try await mega.account()
       let panelAccount = await loadPanelAccount(mega, email: account.email)
+      await uploads.setAccountEmail(account.email)
+      await uploads.observeResumedUploads(mega)
       let root = try await mega.rootNode()
       let rubbish = try await mega.rubbishNode()
       let nodes = try await accountNodes(mega, root: root.handle, rubbish: rubbish.handle)

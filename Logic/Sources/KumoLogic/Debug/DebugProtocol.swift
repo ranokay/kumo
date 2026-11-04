@@ -44,6 +44,17 @@
     /// compiles this command out.
     case armEdit(
       id: UUID, account: String, path: String, name: String?, parentPath: String?)
+    /// The uploads the Account is running, including the bytes an SDK resumed
+    /// transfer started from (UPLOAD-18).
+    case uploadStates(id: UUID, account: String)
+    /// Caps the SDK's upload speed for UPLOAD-4 and UPLOAD-18.
+    case setUploadSpeed(id: UUID, account: String, bytesPerSecond: Int64)
+    /// Asks the app to quit through the same `NSApplication.terminate` path the
+    /// panel's Quit item uses. UPLOAD-18 restarts it from the extension.
+    case quit(id: UUID)
+    /// Opens the Quit dialog the panel's Quit item shows, so a live check can
+    /// read its text without finding the menu-bar icon.
+    case showQuitPrompt(id: UUID)
   }
 
   extension DebugRequest: CustomStringConvertible, CustomDebugStringConvertible {
@@ -63,6 +74,10 @@
       case .placeItem: return "placeItem"
       case .changeItem: return "changeItem"
       case .armEdit: return "armEdit"
+      case .uploadStates: return "uploadStates"
+      case .setUploadSpeed: return "setUploadSpeed"
+      case .quit: return "quit"
+      case .showQuitPrompt: return "showQuitPrompt"
       }
     }
 
@@ -80,7 +95,11 @@
         .forceReload(let id, _),
         .placeItem(let id, _, _, _, _),
         .changeItem(let id, _, _, _, _),
-        .armEdit(let id, _, _, _, _):
+        .armEdit(let id, _, _, _, _),
+        .uploadStates(let id, _),
+        .setUploadSpeed(let id, _, _),
+        .quit(let id),
+        .showQuitPrompt(let id):
         return id
       }
     }
@@ -117,6 +136,15 @@
       case .armEdit(let id, let account, let path, let name, let parentPath):
         return
           "armEdit(id: \(id.uuidString), account: \(account), path: \(path), name: \(name ?? "-"), parentPath: \(parentPath ?? "-"))"
+      case .uploadStates(let id, let account):
+        return "uploadStates(id: \(id.uuidString), account: \(account))"
+      case .setUploadSpeed(let id, let account, let bytesPerSecond):
+        return
+          "setUploadSpeed(id: \(id.uuidString), account: \(account), bytesPerSecond: \(bytesPerSecond))"
+      case .quit(let id):
+        return "quit(id: \(id.uuidString))"
+      case .showQuitPrompt(let id):
+        return "showQuitPrompt(id: \(id.uuidString))"
       }
     }
 
@@ -144,7 +172,37 @@
     case itemPlaced(id: UUID)
     case itemChanged(id: UUID)
     case editArmed(id: UUID)
+    case uploads(id: UUID, uploads: [DebugUpload])
+    case uploadSpeedSet(id: UUID, applied: Bool)
+    case quitting(id: UUID)
+    case quitPromptShown(id: UUID)
     case failure(id: UUID, reason: String)
+  }
+
+  /// One upload as the debug socket reports it.
+  public struct DebugUpload: Codable, Sendable, Equatable {
+    public let item: String
+    public let name: String
+    public let transferred: Int64
+    public let total: Int64
+    public let resumedFrom: Int64?
+    public let running: Bool
+
+    public init(
+      item: String,
+      name: String,
+      transferred: Int64,
+      total: Int64,
+      resumedFrom: Int64?,
+      running: Bool
+    ) {
+      self.item = item
+      self.name = name
+      self.transferred = transferred
+      self.total = total
+      self.resumedFrom = resumedFrom
+      self.running = running
+    }
   }
 
   /// Every request carries the per-run token the app read before it started

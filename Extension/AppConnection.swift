@@ -1,3 +1,5 @@
+// The launch, retry and request paths stay beside the socket client.
+// swiftlint:disable file_length
 import AppKit
 import Foundation
 import KumoLogic
@@ -199,7 +201,8 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
     let id = request.requestID
     let answer = try perform(
       request,
-      timeout: uploadTimeout
+      timeout: uploadTimeout,
+      relaunchOnDisconnect: true
     ) { value in
       if case .upload(_, let transferred, let total) = value {
         progress(transferred, total)
@@ -280,13 +283,22 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
     _ request: SocketRequest,
     timeout: TimeInterval,
     launchWait: TimeInterval? = nil,
+    relaunchOnDisconnect: Bool = false,
     progress: @escaping @Sendable (SocketProgress) -> Void
   ) throws -> SocketAnswer {
     let first = SendFlag()
     do {
       return try exchange(request, timeout: timeout, progress: progress, sent: first)
     } catch {
-      guard Self.isConnectionFailure(error), !first.sent else {
+      guard Self.isConnectionFailure(error) else {
+        throw Failure.serverUnreachable
+      }
+      guard !first.sent else {
+        // The call reached the app and the connection then dropped. The SDK
+        // keeps the transfer, so a fresh app resumes it.
+        if relaunchOnDisconnect {
+          relaunchIfAllowed()
+        }
         throw Failure.serverUnreachable
       }
       return try launchAndRetry(
@@ -296,6 +308,17 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
         progress: progress
       )
     }
+  }
+
+  /// Starts Kumo again for an upload call it lost. The call is not replayed:
+  /// the app's SDK resumes the transfer, and the system's retry attaches to it.
+  private func relaunchIfAllowed() {
+    guard limiter.claimLaunch(now: clock.now) else {
+      logger.info("app relaunch refused by the one-minute limit")
+      return
+    }
+    let launched = launcher.launchContainingApp(waitingUpTo: 5)
+    logger.info("app relaunched for an open upload", .flag(launched))
   }
 
   private func launchAndRetry(

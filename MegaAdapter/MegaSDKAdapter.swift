@@ -1,3 +1,4 @@
+// The adapter keeps its SDK client, streams and joined waits together.
 import Foundation
 import KumoGfx
 import KumoLogic
@@ -35,6 +36,7 @@ public nonisolated struct MegaSDKSession: Sendable, Equatable {
   }
 }
 
+// swiftlint:disable type_body_length
 /// Kumo's implementation of `MegaProtocol` over the Objective-C++ layer. One
 /// adapter is one Account's `MegaApi`, which the layer constructs itself.
 public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
@@ -46,6 +48,24 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
   let completionContinuation: AsyncStream<MegaDownloadCompletion>.Continuation
   let storageChanges: AsyncStream<MegaStorageState>
   let storageContinuation: AsyncStream<MegaStorageState>.Continuation
+  let uploadResumptions: AsyncStream<MegaUploadResumption>
+  let uploadResumptionContinuation: AsyncStream<MegaUploadResumption>.Continuation
+  /// Uploads the SDK runs outside a call, including calls that joined one.
+  struct UploadJoin {
+    let progress: @Sendable (MegaTransferProgress) -> Void
+    let continuation: CheckedContinuation<MegaNode, any Error>
+  }
+
+  struct UploadActivity {
+    var info: MegaActiveUpload
+    var joins: [UUID: UploadJoin] = [:]
+  }
+
+  let uploadActivity = Mutex<[String: UploadActivity]>([:])
+  /// Kumo Dev's slow-upload measurement: the SDK's native limit does not pace
+  /// every native transfer, so the adapter also pauses and resumes uploads on a
+  /// duty cycle. It is off unless `setUploadSpeedLimit` is called.
+  var uploadThrottle: Task<Void, Never>?
 
   /// A call that joined a download the SDK was already running. The global
   /// listener forwards its progress and finish here.
@@ -69,6 +89,7 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 
   let downloadState = Mutex(DownloadState())
 
+  // swiftlint:disable:next function_body_length
   public init(
     cacheDirectory: URL,
     accountLabel: String? = nil,
@@ -104,6 +125,12 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     )
     storageChanges = states
     storageContinuation = stateContinuation
+    let (resumptions, resumptionContinuation) = AsyncStream.makeStream(
+      of: MegaUploadResumption.self,
+      bufferingPolicy: .unbounded
+    )
+    uploadResumptions = resumptions
+    uploadResumptionContinuation = resumptionContinuation
     client.setStorageStateHandler { state in
       stateContinuation.yield(MegaSDKAdapter.storageState(state))
     }
@@ -125,11 +152,36 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
         )
       }
     )
+    client.setResumedUploadHandler(
+      { [weak self] path, name, parent, transferred, total in
+        self?.resumedUploadStarted(
+          path: path,
+          name: name,
+          parent: MegaHandle(parent),
+          transferred: transferred,
+          total: total
+        )
+      },
+      progress: { [weak self] path, transferred, total in
+        self?.resumedUploadProgress(
+          path: path, transferred: transferred, total: total)
+      },
+      finish: { [weak self] path, node, total, cancelled, failure in
+        self?.resumedUploadFinished(
+          path: path,
+          node: MegaHandle(node),
+          total: total,
+          cancelled: cancelled,
+          failure: failure
+        )
+      }
+    )
   }
 
   deinit {
     completionContinuation.finish()
     storageContinuation.finish()
+    uploadResumptionContinuation.finish()
   }
 
   /// The exact user agent this adapter's client sends, including MEGA's suffix.
@@ -311,3 +363,5 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
   }
 
 }
+
+// swiftlint:enable type_body_length

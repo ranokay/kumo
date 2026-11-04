@@ -1,6 +1,7 @@
 import Foundation
 import KumoLogic
 import KumoMegaFake
+import Synchronization
 import Testing
 
 @Suite("Account engine")
@@ -253,6 +254,12 @@ struct Harness {
   let uploadsDirectory: URL
   let uploadsBase: URL
   let storeDirectory: URL
+  let sleepPrevention: any UploadSleepPrevention
+  let notifications: any NotificationRecording
+
+  var sleepPreventionActive: Int {
+    (sleepPrevention as? RecordingUploadSleepPrevention)?.activeCount ?? 0
+  }
 }
 
 struct HarnessOptions {
@@ -261,8 +268,53 @@ struct HarnessOptions {
   var sessions: RecordingSessionStore?
   var manager: RecordingFileProviderManager?
   var macEvents: any MacEvents = NoMacEvents()
+  var sleepPrevention: RecordingUploadSleepPrevention?
+  var notifications: RecordingNotifications?
 }
 
+/// Records the upload sleep assertion's active count.
+final class RecordingUploadSleepPrevention: UploadSleepPrevention, @unchecked Sendable {
+  private let lock = NSLock()
+  private var active = 0
+  private(set) var started = 0
+  private(set) var finished = 0
+
+  var activeCount: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return active
+  }
+
+  func uploadStarted() {
+    lock.lock()
+    active += 1
+    started += 1
+    lock.unlock()
+  }
+
+  func uploadFinished() {
+    lock.lock()
+    active = max(0, active - 1)
+    finished += 1
+    lock.unlock()
+  }
+}
+
+/// Records the Notifications entries the engine writes.
+final class RecordingNotifications: NotificationRecording, @unchecked Sendable {
+  private let entries = Mutex<[KumoNotification]>([])
+
+  var recorded: [KumoNotification] {
+    entries.withLock { $0 }
+  }
+
+  // swiftlint:disable:next async_without_await
+  func record(_ notification: KumoNotification) async {
+    entries.withLock { $0.append(notification) }
+  }
+}
+
+// swiftlint:disable:next function_body_length
 func makeHarness(
   directory: URL? = nil,
   domainIdentifier: String? = nil,
@@ -286,6 +338,9 @@ func makeHarness(
   let sessions = options.sessions ?? RecordingSessionStore()
   let registry = AccountRegistry(url: root.appendingPathComponent("Accounts.json"))
   let clock = clock ?? ManualKumoClock()
+  let sleepPrevention =
+    options.sleepPrevention ?? RecordingUploadSleepPrevention()
+  let notifications = options.notifications ?? RecordingNotifications()
   let engine = AccountEngine(
     domainIdentifier: domainIdentifier,
     paths: .init(
@@ -294,7 +349,9 @@ func makeHarness(
       megaFactory: factory,
       registry: registry,
       sessions: sessions,
-      fileProvider: manager
+      fileProvider: manager,
+      sleepPrevention: sleepPrevention,
+      notifications: notifications
     ),
     clock: clock,
     macEvents: options.macEvents
@@ -315,7 +372,9 @@ func makeHarness(
     uploadsDirectory: uploadsBase.appendingPathComponent(
       engine.domainIdentifier, isDirectory: true),
     uploadsBase: uploadsBase,
-    storeDirectory: storeDirectory
+    storeDirectory: storeDirectory,
+    sleepPrevention: sleepPrevention,
+    notifications: notifications
   )
 }
 

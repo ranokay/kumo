@@ -35,7 +35,28 @@ public struct MegaContractContext: Sendable {
 
 /// The one scenario suite, written once and run against the fake MEGA in the
 /// logic layer and against the SDK adapter in the SDK layer.
-public enum MegaContract {
+public enum MegaContract {  // swiftlint:disable:this type_body_length
+  public static func resumedUploadsStartEmpty(_ context: MegaContractContext) async {
+    await withMega(context) { mega in
+      #expect(mega.activeUploads().isEmpty)
+      let stream = mega.resumedUploads()
+      let first = await withTaskGroup(of: MegaUploadResumption?.self) { group in
+        group.addTask {
+          var iterator = stream.makeAsyncIterator()
+          return await iterator.next()
+        }
+        group.addTask {
+          try? await Task.sleep(for: .milliseconds(50))
+          return nil
+        }
+        let value = await group.next() ?? nil
+        group.cancelAll()
+        return value
+      }
+      #expect(first == nil, "a fresh client reported a resumed upload")
+    }
+  }
+
   public static func signInRefusesWrongPassword(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       await expectError(.invalidCredentials) {

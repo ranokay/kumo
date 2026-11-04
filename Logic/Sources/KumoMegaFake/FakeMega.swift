@@ -20,6 +20,8 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
   private let changeListenerID = UUID()
   private let completions: AsyncStream<MegaDownloadCompletion>
   private let storageChanges: AsyncStream<MegaStorageState>
+  let uploadResumptions: AsyncStream<MegaUploadResumption>
+  private let resumptionStreamID = UUID()
   private let state = Mutex(ClientState())
 
   public init(server: FakeMegaServer, fetchError: MegaError? = nil) {
@@ -36,6 +38,17 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
       bufferingPolicy: .unbounded
     )
     storageChanges = states
+    let (resumptions, resumptionContinuation) = AsyncStream.makeStream(
+      of: MegaUploadResumption.self,
+      bufferingPolicy: .unbounded
+    )
+    uploadResumptions = resumptions
+    server.addUploadResumptionStream(resumptionStreamID, resumptionContinuation)
+    // An SDK that resumes at login reports the transfers it restored. A test
+    // may register one before this client exists.
+    for upload in server.activeResumedUploads() {
+      resumptionContinuation.yield(.started(upload))
+    }
     server.addStorageStream(streamID, stateContinuation)
   }
 
@@ -43,6 +56,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     server.removeCompletionStream(streamID)
     server.removeChangeListener(changeListenerID)
     server.removeStorageStream(streamID)
+    server.removeUploadResumptionStream(resumptionStreamID)
   }
 
   public func signIn(email: String, password: String) async throws -> MegaSession {

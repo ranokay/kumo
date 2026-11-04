@@ -118,12 +118,22 @@ extension AccountEngine {
       let root = try await mega.rootNode()
       let rubbish = try await mega.rubbishNode()
       let items = try await accountNodes(mega, root: root.handle, rubbish: rubbish.handle)
-      let changed = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
+      let storeURL = storeURL(for: domainIdentifier)
+      let unclaimed =
+        (try? ItemStoreReader(url: storeURL).unclaimedUploadHandles())
+        ?? UnclaimedUploadHandles(finished: [], old: [])
+      let claims = uploadClaims
+      let hidden = HiddenUploads(
+        unclaimed: unclaimed,
+        isClaimed: { claims.matches(node: $0, onlyTrackingReload: true) }
+      )
+      let changed = try ItemStoreWriter(url: storeURL)
         .reconcile(
           items: items,
           root: root.handle,
           trashRoot: rubbish.handle,
-          now: clock.now
+          now: clock.now,
+          hidden: hidden
         )
       logger?.info(
         "app reconciled a reload",

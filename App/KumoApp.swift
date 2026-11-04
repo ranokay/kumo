@@ -75,4 +75,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     runtime.start()
   }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    runtime.shutdown()
+  }
+
+  /// A menu-bar app has no Quit menu item to answer, so an Apple Event quit
+  /// must terminate it directly. It leaves the SDK's transfer cache on disk so
+  /// uploads resume on the next start.
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    .terminateNow
+  }
 }

@@ -1,4 +1,7 @@
 #if KUMO_DEBUG
+  // The typed debug commands share one dispatch switch.
+  // swiftlint:disable file_length
+  import AppKit
   import Foundation
   import KumoLogic
 
@@ -83,7 +86,8 @@
     }
 
     @MainActor
-    func handleDebug(  // swiftlint:disable:this cyclomatic_complexity
+    // swiftlint:disable:next function_body_length cyclomatic_complexity
+    func handleDebug(
       _ request: DebugRequest
     ) async -> DebugAnswer {
       switch request {
@@ -122,7 +126,62 @@
       case .armEdit(let id, let account, let path, let name, let parentPath):
         return await handleArmEdit(
           id: id, account: account, path: path, name: name, parentPath: parentPath)
+      case .uploadStates(let id, let account):
+        return await handleUploadStates(id: id, account: account)
+      case .setUploadSpeed(let id, let account, let bytesPerSecond):
+        return await handleSetUploadSpeed(
+          id: id, account: account, bytesPerSecond: bytesPerSecond)
+      case .showQuitPrompt(let id):
+        DispatchQueue.main.async { [weak self] in
+          self?.confirmQuit()
+        }
+        return .quitPromptShown(id: id)
+      case .quit(let id):
+        service?.shutdown()
+        DispatchQueue.main.async {
+          NSApplication.shared.terminate(nil)
+        }
+        // A menu-bar app can leave the termination handshake waiting on a
+        // modal window; fall back to the same exit the termination would reach.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+          exit(EXIT_SUCCESS)
+        }
+        return .quitting(id: id)
       }
+    }
+
+    private func handleUploadStates(id: UUID, account: String) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      let states = await service.uploadStates(email: account)
+      return .uploads(
+        id: id,
+        uploads: states.map {
+          DebugUpload(
+            item: $0.item,
+            name: $0.name,
+            transferred: $0.transferred,
+            total: $0.total,
+            resumedFrom: $0.resumedFrom,
+            running: $0.running
+          )
+        }
+      )
+    }
+
+    private func handleSetUploadSpeed(
+      id: UUID,
+      account: String,
+      bytesPerSecond: Int64
+    ) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      guard
+        let applied = await service.setUploadSpeedLimit(
+          email: account, bytesPerSecond: bytesPerSecond)
+      else {
+        return .failure(id: id, reason: "no Account for \(account)")
+      }
+      logger.info("debug set the upload speed", .count(Int(bytesPerSecond)))
+      return .uploadSpeedSet(id: id, applied: applied)
     }
 
     private func handleChangeItem(

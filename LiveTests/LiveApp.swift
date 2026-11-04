@@ -1,3 +1,5 @@
+// The installed app, its debug socket and its teardown stay together.
+// swiftlint:disable file_length
 import AppKit
 import Foundation
 import KumoLogic
@@ -31,7 +33,7 @@ enum LiveFailure: Error, CustomStringConvertible {
 
 /// One installed Kumo Dev, launched normally and driven through its debug
 /// socket. The runner never passes launch arguments; every command is typed.
-final class LiveApp {
+final class LiveApp {  // swiftlint:disable:this type_body_length
   static let bundleIdentifier = "dev.ranokay.kumo.dev"
 
   let config: LiveConfig
@@ -247,6 +249,69 @@ final class LiveApp {
     default:
       throw LiveFailure.unexpected("unexpected row answer \(answer)")
     }
+  }
+
+  /// The uploads the Account is running, including the bytes a resumed
+  /// transfer started from.
+  func uploadStates(account: String) throws -> [DebugUpload] {
+    let answer = try sendDebug(.uploadStates(id: UUID(), account: account), timeout: 30)
+    guard case .uploads(_, let uploads) = answer else {
+      throw LiveFailure.unexpected("unexpected upload-states answer \(answer)")
+    }
+    return uploads
+  }
+
+  /// Caps the SDK's upload speed. UPLOAD-4 and UPLOAD-18 use it to keep a
+  /// transfer slow enough to observe.
+  func setUploadSpeed(account: String, bytesPerSecond: Int64) throws {
+    let answer = try sendDebug(
+      .setUploadSpeed(id: UUID(), account: account, bytesPerSecond: bytesPerSecond),
+      timeout: 30
+    )
+    guard case .uploadSpeedSet(_, let applied) = answer else {
+      throw LiveFailure.unexpected("unexpected upload-speed answer \(answer)")
+    }
+    guard applied else {
+      throw LiveFailure.unexpected("the SDK refused the upload speed limit")
+    }
+    print("live set upload speed to \(bytesPerSecond) bytes/s")
+  }
+
+  /// Quits the installed Kumo Dev through its own Quit path and waits for it to
+  /// exit. It never launches it again: the extension must do that.
+  func terminateForRestart(oldPID: pid_t?) throws {
+    do {
+      let answer = try sendDebug(.quit(id: UUID()), timeout: 30)
+      print("live quit answer: \(answer)")
+    } catch {
+      print("live quit send failed: \(error)")
+    }
+    let deadline = Date().addingTimeInterval(20)
+    while runningPID() == oldPID, Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    guard runningPID() != oldPID else {
+      throw LiveFailure.unexpected("Kumo Dev did not quit normally")
+    }
+    print("live quit Kumo Dev and waited for the extension to start it")
+  }
+
+  /// The PID of the running Kumo Dev, or nil when none answers.
+  func runningPID() -> pid_t? {
+    NSRunningApplication.runningApplications(withBundleIdentifier: LiveApp.bundleIdentifier)
+      .first?.processIdentifier
+  }
+
+  /// Waits for a PID different from `previous`, without launching Kumo Dev.
+  func waitForRelaunch(after previous: pid_t?, timeout: TimeInterval = 30) throws -> pid_t {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if let pid = runningPID(), pid != previous, (try? driveStates()) != nil {
+        return pid
+      }
+      Thread.sleep(forTimeInterval: 0.25)
+    }
+    throw LiveFailure.unexpected("the extension did not start Kumo Dev again")
   }
 
   /// Sends one typed debug request. The timeout covers the whole exchange, so

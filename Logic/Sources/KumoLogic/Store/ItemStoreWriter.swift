@@ -74,7 +74,8 @@ public struct ItemStoreWriter: Sendable {
     items: [MegaNode],
     root: MegaHandle,
     trashRoot: MegaHandle? = nil,
-    now: Date
+    now: Date,
+    hidden: HiddenUploads = .none
   ) throws -> UInt64? {
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
@@ -92,7 +93,8 @@ public struct ItemStoreWriter: Sendable {
         handle: handle,
         root: root,
         trashRoot: trashRoot,
-        items: items
+        items: items,
+        hidden: hidden
       )
       return try ItemStoreChangeApplication(
         handle: handle,

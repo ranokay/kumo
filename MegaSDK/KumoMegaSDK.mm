@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -88,6 +89,14 @@ struct KumoMegaClientState {
   /// It must die after the MegaApi joins its worker thread, so `api` is
   /// declared last.
   std::unique_ptr<mega::MegaListener> resumedDownloads;
+  /// The listener that reports uploads the SDK resumed after a restart.
+  std::unique_ptr<mega::MegaListener> resumedUploads;
+  /// Paths with an upload the SDK is running outside a call in this process.
+  std::set<std::string> activeUploadPaths;
+  std::map<std::string, int> activeUploadTags;
+  void (^resumedUploadStart)(NSString *, NSString *, uint64_t, long long, long long);
+  void (^resumedUploadProgress)(NSString *, long long, long long);
+  void (^resumedUploadFinish)(NSString *, uint64_t, long long, BOOL, KumoMegaFailure *);
   /// The listener that reports node changes. `addListener` keeps it on the SDK
   /// thread, so the app's store transaction finishes before MEGA commits.
   std::unique_ptr<mega::MegaListener> nodeChanges;
@@ -564,6 +573,111 @@ class KumoResumedDownloadListener : public mega::MegaListener {
     @autoreleasepool {
       handler(KumoStorageState(value));
     }
+  }
+
+  KumoMegaClientState *state_;
+};
+
+/// Uploads the SDK runs on its own: resumed from its transfer cache after a
+/// restart. They have no per-transfer listener, so a global one reports their
+/// start with the bytes already sent, progress and finish (ADR-0012).
+class KumoResumedUploadListener : public mega::MegaListener {
+ public:
+  explicit KumoResumedUploadListener(KumoMegaClientState *state) : state_(state) {}
+
+  void onTransferStart(mega::MegaApi *, mega::MegaTransfer *transfer) override {
+    if (!KumoIsOurs(transfer)) {
+      return;
+    }
+    const char *path = transfer->getPath();
+    if (!path) {
+      return;
+    }
+    NSString *localPath = @(path);
+    NSString *name = transfer->getFileName() ? @(transfer->getFileName()) : @"";
+    {
+      std::lock_guard<std::mutex> lock(state_->activeMutex);
+      state_->activeUploadPaths.insert(path);
+      state_->activeUploadTags[path] = transfer->getTag();
+    }
+    auto start = KumoStart();
+    if (!start) {
+      return;
+    }
+    @autoreleasepool {
+      start(localPath, name, transfer->getParentHandle(),
+            transfer->getTransferredBytes(), transfer->getTotalBytes());
+    }
+  }
+
+  void onTransferUpdate(mega::MegaApi *, mega::MegaTransfer *transfer) override {
+    if (!KumoIsOurs(transfer)) {
+      return;
+    }
+    const char *path = transfer->getPath();
+    if (!path) {
+      return;
+    }
+    auto progress = KumoProgress();
+    if (!progress) {
+      return;
+    }
+    @autoreleasepool {
+      progress(@(path), transfer->getTransferredBytes(), transfer->getTotalBytes());
+    }
+  }
+
+  void onTransferFinish(mega::MegaApi *, mega::MegaTransfer *transfer,
+                        mega::MegaError *error) override {
+    if (!KumoIsOurs(transfer)) {
+      return;
+    }
+    const char *path = transfer->getPath();
+    if (!path) {
+      return;
+    }
+    std::string key = path;
+    {
+      std::lock_guard<std::mutex> lock(state_->activeMutex);
+      state_->activeUploadPaths.erase(key);
+      state_->activeUploadTags.erase(key);
+    }
+    auto finish = KumoFinish();
+    if (!finish) {
+      return;
+    }
+    BOOL cancelled =
+        transfer->getState() == mega::MegaTransfer::STATE_CANCELLED;
+    KumoMegaFailure *failure = KumoFailureFromError(error);
+    @autoreleasepool {
+      finish(@(path), transfer->getNodeHandle(), transfer->getTotalBytes(),
+             cancelled, failure);
+    }
+  }
+
+ private:
+  bool KumoIsOurs(mega::MegaTransfer *transfer) {
+    if (transfer->getType() != mega::MegaTransfer::TYPE_UPLOAD) {
+      return false;
+    }
+    const char *appData = transfer->getAppData();
+    return !(appData && state_->runID &&
+             [@(appData) isEqualToString:state_->runID]);
+  }
+
+  void (^KumoStart())(NSString *, NSString *, uint64_t, long long, long long) {
+    std::lock_guard<std::mutex> lock(state_->activeMutex);
+    return state_->resumedUploadStart;
+  }
+
+  void (^KumoProgress())(NSString *, long long, long long) {
+    std::lock_guard<std::mutex> lock(state_->activeMutex);
+    return state_->resumedUploadProgress;
+  }
+
+  void (^KumoFinish())(NSString *, uint64_t, long long, BOOL, KumoMegaFailure *) {
+    std::lock_guard<std::mutex> lock(state_->activeMutex);
+    return state_->resumedUploadFinish;
   }
 
   KumoMegaClientState *state_;
@@ -1199,8 +1313,8 @@ NSString *KumoUserAgent() {
         }
         completion(KumoNode(node.get()), nil);
       });
-  api->startUpload(path.UTF8String, parent.get(), name.UTF8String, -1, NULL, false, false,
-                   token.get(), listener);
+  api->startUpload(path.UTF8String, parent.get(), name.UTF8String, -1,
+                   _state->runID.UTF8String, false, false, token.get(), listener);
 }
 
 - (void)cancelUploadWithToken:(uint64_t)cancelToken {
@@ -1533,6 +1647,69 @@ NSString *KumoUserAgent() {
   std::lock_guard<std::mutex> lock(_state->activeMutex);
   return _state->activeDownloadTags.find(handle) !=
          _state->activeDownloadTags.end();
+}
+
+- (void)setResumedUploadHandler:
+            (void (^)(NSString *, NSString *, uint64_t, long long, long long))start
+                         progress:
+                             (void (^)(NSString *, long long, long long))progress
+                           finish:
+                               (void (^)(NSString *, uint64_t, long long, BOOL,
+                                         KumoMegaFailure *))finish {
+  {
+    std::lock_guard<std::mutex> lock(_state->activeMutex);
+    _state->resumedUploadStart = [start copy];
+    _state->resumedUploadProgress = [progress copy];
+    _state->resumedUploadFinish = [finish copy];
+  }
+  if (!_state->resumedUploads) {
+    auto *listener = new KumoResumedUploadListener(_state.get());
+    _state->resumedUploads.reset(listener);
+    _state->api->addListener(listener);
+  }
+}
+
+- (BOOL)hasActiveUploadAtPath:(NSString *)path {
+  std::string key(path.UTF8String);
+  std::lock_guard<std::mutex> lock(_state->activeMutex);
+  return _state->activeUploadPaths.find(key) != _state->activeUploadPaths.end();
+}
+
+- (void)cancelActiveUploadAtPath:(NSString *)path {
+  if (!_state->api) {
+    return;
+  }
+  int tag = -1;
+  {
+    std::string key(path.UTF8String);
+    std::lock_guard<std::mutex> lock(_state->activeMutex);
+    auto found = _state->activeUploadTags.find(key);
+    if (found == _state->activeUploadTags.end()) {
+      return;
+    }
+    tag = found->second;
+  }
+  _state->api->cancelTransferByTag(tag);
+}
+
+- (BOOL)setUploadSpeedLimit:(long long)bytesPerSecond {
+  if (!_state->api) {
+    return NO;
+  }
+  return _state->api->setMaxUploadSpeed(bytesPerSecond);
+}
+
+- (void)setUploadsPaused:(BOOL)paused {
+  if (!_state->api) {
+    return;
+  }
+  _state->api->pauseTransfers(paused, mega::MegaTransfer::TYPE_UPLOAD, nullptr);
+}
+
+- (void)shutdown {
+  // Destroying the client joins its thread and commits the transfer cache, so
+  // the next start can resume an upload where it stopped.
+  _state->api.reset();
 }
 
 - (BOOL)cancelActiveDownloadOfNode:(uint64_t)handle {

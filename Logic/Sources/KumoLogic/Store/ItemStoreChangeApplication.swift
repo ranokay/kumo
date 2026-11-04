@@ -41,7 +41,17 @@ final class ItemStoreChangeApplication {
   }
 
   func apply(_ changes: [MegaNodeChange]) throws -> UInt64? {
-    let (order, final) = Self.collapse(changes)
+    let hidden = try ItemStoreUnclaimedUploads.handles(in: handle)
+    let visible: [MegaNodeChange]
+    if hidden.isEmpty {
+      visible = changes
+    } else {
+      visible = changes.filter { change in
+        !hidden.finished.contains(change.node.handle)
+          && !hidden.old.contains(change.node.handle)
+      }
+    }
+    let (order, final) = Self.collapse(visible)
     guard !order.isEmpty else {
       _ = try ItemStoreTombstones.prune(handle, now: now)
       return nil

@@ -247,6 +247,7 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-12: a folder replayed after its commit keeps its identifier and asks MEGA once"
   )
+  // swiftlint:disable:next function_body_length
   func aFolderReplayAfterCommitKeepsItsIdentifier() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -278,11 +279,12 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
     #expect(firstError as? UploadFailure == .serverUnreachable)
 
     harness.server.uploads.releaseCreateFolders()
-    let committed = try #require(await waitForRow(reader, ["Documents", "Once"]))
-    #expect(committed.identifier == pending.identifier)
+    let marker = try #require(await waitForUnclaimed(reader, pending.identifier))
+    #expect(marker.identifier == pending.identifier)
+    #expect(try reader.item(pending.identifier) == nil, "the unclaimed folder reached the store")
 
-    // The system retries the creation after the commit landed. The retry gets
-    // the same identifier and row, and MEGA sees one createFolder.
+    // The system retries the creation after the upload finished with no call.
+    // The retry gets the same identifier and row, and MEGA sees one createFolder.
     let replayed = try await harness.engine.beginCreation(
       template: template,
       parent: documents.identifier,
@@ -298,8 +300,9 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
       kind: .folder,
       stagedPath: nil
     )
-    #expect(row == committed)
-    #expect(row.handle == committed.handle)
+    #expect(row.identifier == pending.identifier)
+    #expect(row.handle == marker.node.handle)
+    #expect(try reader.item(pending.identifier) == row)
     #expect(harness.server.uploads.createFolderRequests(named: "Once") == 1)
   }
 

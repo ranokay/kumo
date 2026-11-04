@@ -94,6 +94,17 @@ enum ItemStorePendingUploads {
     return try row(from: select, in: handle)
   }
 
+  static func all(in handle: OpaquePointer) throws -> [PendingUpload] {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT \(columns) FROM pending_uploads ORDER BY identifier")
+    defer { sqlite3_finalize(select) }
+    var uploads: [PendingUpload] = []
+    while try ItemStoreDatabase.step(select, in: handle) {
+      uploads.append(try decode(from: select))
+    }
+    return uploads
+  }
+
   static func delete(identifier: ItemIdentifier, in handle: OpaquePointer) throws {
     let delete = try ItemStoreDatabase.prepare(
       handle, "DELETE FROM pending_uploads WHERE identifier = ?")
@@ -147,13 +158,6 @@ enum ItemStorePendingUploads {
     _ = try ItemStoreDatabase.step(delete, in: handle)
   }
 
-  /// Edits only mark that a crash may have lost held changes; once resume
-  /// reconciled the tree, the next modifyItem writes its own marker.
-  static func deleteEdits(in handle: OpaquePointer) throws {
-    try ItemStoreDatabase.execute(
-      handle, "DELETE FROM pending_uploads WHERE template_identifier IS NULL")
-  }
-
   static func count(in handle: OpaquePointer) throws -> Int {
     let select = try ItemStoreDatabase.prepare(handle, "SELECT COUNT(*) FROM pending_uploads")
     defer { sqlite3_finalize(select) }
@@ -166,6 +170,10 @@ enum ItemStorePendingUploads {
     in handle: OpaquePointer
   ) throws -> PendingUpload? {
     guard try ItemStoreDatabase.step(select, in: handle) else { return nil }
+    return try decode(from: select)
+  }
+
+  private static func decode(from select: OpaquePointer) throws -> PendingUpload {
     guard
       let identifierText = ItemStoreDatabase.text(select, 0),
       let identifier = ItemIdentifier(hex: identifierText),

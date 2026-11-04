@@ -31,6 +31,8 @@ struct RecordedUpload: Sendable, Equatable {
   let template: String?
   let parent: String?
   let name: String
+  let targetParent: String?
+  let targetName: String
   let kind: String
   let path: String?
 }

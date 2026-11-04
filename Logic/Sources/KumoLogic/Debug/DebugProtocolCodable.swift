@@ -1,4 +1,6 @@
 #if KUMO_DEBUG
+  // The debug protocol is one Codable pair per message kind.
+  // swiftlint:disable file_length
   import Foundation
 
   extension DebugRequest: Codable {
@@ -17,6 +19,7 @@
       case destination
       case name
       case parentPath
+      case bytesPerSecond
     }
 
     private enum Kind: String, Codable {
@@ -33,6 +36,10 @@
       case placeItem
       case changeItem
       case armEdit
+      case uploadStates
+      case setUploadSpeed
+      case quit
+      case showQuitPrompt
     }
 
     // The wire format's one case per message kind.
@@ -117,6 +124,21 @@
           name: try container.decodeIfPresent(String.self, forKey: .name),
           parentPath: try container.decodeIfPresent(String.self, forKey: .parentPath)
         )
+      case .uploadStates:
+        self = .uploadStates(
+          id: id,
+          account: try container.decode(String.self, forKey: .account)
+        )
+      case .setUploadSpeed:
+        self = .setUploadSpeed(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          bytesPerSecond: try container.decode(Int64.self, forKey: .bytesPerSecond)
+        )
+      case .quit:
+        self = .quit(id: id)
+      case .showQuitPrompt:
+        self = .showQuitPrompt(id: id)
       }
     }
 
@@ -190,6 +212,21 @@
         try container.encode(path, forKey: .path)
         try container.encodeIfPresent(name, forKey: .name)
         try container.encodeIfPresent(parentPath, forKey: .parentPath)
+      case .uploadStates(let id, let account):
+        try container.encode(Kind.uploadStates, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .setUploadSpeed(let id, let account, let bytesPerSecond):
+        try container.encode(Kind.setUploadSpeed, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(bytesPerSecond, forKey: .bytesPerSecond)
+      case .quit(let id):
+        try container.encode(Kind.quit, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .showQuitPrompt(let id):
+        try container.encode(Kind.showQuitPrompt, forKey: .kind)
+        try container.encode(id, forKey: .id)
       }
     }
   }
@@ -204,6 +241,8 @@
       case elapsed
       case row
       case reason
+      case uploads
+      case applied
     }
 
     private enum Kind: String, Codable {
@@ -219,11 +258,15 @@
       case itemPlaced
       case itemChanged
       case editArmed
+      case uploads
+      case uploadSpeedSet
+      case quitting
+      case quitPromptShown
       case failure
     }
 
     // The wire format's one case per answer kind.
-    // swiftlint:disable:next cyclomatic_complexity
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       let id = try container.decode(UUID.self, forKey: .id)
@@ -259,6 +302,18 @@
         self = .itemChanged(id: id)
       case .editArmed:
         self = .editArmed(id: id)
+      case .uploads:
+        self = .uploads(
+          id: id,
+          uploads: try container.decode([DebugUpload].self, forKey: .uploads)
+        )
+      case .uploadSpeedSet:
+        self = .uploadSpeedSet(
+          id: id, applied: try container.decode(Bool.self, forKey: .applied))
+      case .quitting:
+        self = .quitting(id: id)
+      case .quitPromptShown:
+        self = .quitPromptShown(id: id)
       case .failure:
         self = .failure(
           id: id,
@@ -268,7 +323,7 @@
     }
 
     // The wire format's one case per answer kind.
-    // swiftlint:disable:next cyclomatic_complexity
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       switch self {
@@ -312,6 +367,20 @@
         try container.encode(id, forKey: .id)
       case .editArmed(let id):
         try container.encode(Kind.editArmed, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .uploads(let id, let uploads):
+        try container.encode(Kind.uploads, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(uploads, forKey: .uploads)
+      case .uploadSpeedSet(let id, let applied):
+        try container.encode(Kind.uploadSpeedSet, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(applied, forKey: .applied)
+      case .quitting(let id):
+        try container.encode(Kind.quitting, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .quitPromptShown(let id):
+        try container.encode(Kind.quitPromptShown, forKey: .kind)
         try container.encode(id, forKey: .id)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)

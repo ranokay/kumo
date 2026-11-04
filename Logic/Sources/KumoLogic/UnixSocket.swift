@@ -200,9 +200,15 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
     return stopped
   }
 
+  private var activeConnections: Set<Int32> = []
+
   private func closeAllLocked() {
     guard !closed else { return }
     closed = true
+    for connection in activeConnections {
+      shutdown(connection, Int32(SHUT_RDWR))
+    }
+    activeConnections.removeAll()
     close(descriptor)
     unlink(path)
     close(wakeRead)
@@ -245,7 +251,22 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
 
   private func handle(_ connection: Int32) {
     let peer = Peer(descriptor: connection)
-    defer { peer.close() }
+    lock.lock()
+    let admitted = !closed
+    if admitted {
+      activeConnections.insert(connection)
+    }
+    lock.unlock()
+    guard admitted else {
+      peer.close()
+      return
+    }
+    defer {
+      lock.lock()
+      activeConnections.remove(connection)
+      lock.unlock()
+      peer.close()
+    }
     // A peer that disconnects during the reply must fail the write, not the
     // process.
     guard (try? setNoSigPipe(connection)) != nil else { return }

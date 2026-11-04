@@ -1,0 +1,236 @@
+import Foundation
+import KumoMegaFake
+import Testing
+
+@testable import KumoLogic
+
+/// UPLOAD-18: an SDK-resumed upload is a run in the engine, so a retry joins it,
+/// a newer save replaces it, `deleteItem` waits for it and a finish with no
+/// call stays unclaimed. These tests use the fake's resumed-upload controls;
+/// the live scenario proves the real SDK cache does the same.
+@Suite("Account upload resumption")
+struct AccountUploadResumedTests {
+  @Test("UPLOAD-18: a same-content retry joins the resumed transfer without uploading")
+  func aRetryJoinsTheResumedRun() async throws {
+    let setup = try await makeResumedSetup(name: "resumed.txt")
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    #expect(await waitForResumedRun(setup.restarted, item: setup.pending.identifier))
+    #expect(setup.restarted.sleepPreventionActive == 1)
+    let anchor = try setup.restartedReader.anchor()
+
+    let node = try setup.harness.server.createNodeForResumedUpload(
+      path: setup.staged, name: "resumed.txt", in: setup.documents.handle)
+    let retry = Task {
+      try await setup.restarted.engine.upload(
+        item: setup.pending.identifier,
+        template: nil,
+        parent: setup.documents.identifier,
+        name: "resumed.txt",
+        kind: .file,
+        stagedPath: setup.staged
+      )
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(
+      setup.harness.server.uploads.uploadRequests(named: "resumed.txt") == 0,
+      "the retry started a second SDK upload")
+    setup.harness.server.finishResumedUpload(path: setup.staged, node: node)
+
+    let row = try await retry.value
+    #expect(row.handle == node.handle)
+    #expect(try setup.restartedReader.anchor().sequence == anchor.sequence + 1)
+    #expect(try setup.restartedReader.item(setup.pending.identifier) == row)
+    #expect(setup.restarted.sleepPreventionActive == 0)
+  }
+
+  @Test("UPLOAD-18: a newer save cancels the resumed transfer and wins")
+  func aNewerSaveReplacesTheResumedRun() async throws {
+    let setup = try await makeResumedSetup(name: "changed.txt")
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    #expect(await waitForResumedRun(setup.restarted, item: setup.pending.identifier))
+
+    try Data("the newer save is longer".utf8).write(to: setup.staged)
+    let row = try await setup.restarted.engine.upload(
+      item: setup.pending.identifier,
+      template: nil,
+      parent: setup.documents.identifier,
+      name: "changed.txt",
+      kind: .file,
+      stagedPath: setup.staged
+    )
+    #expect(row.size == Int64("the newer save is longer".utf8.count))
+    #expect(
+      setup.harness.server.isResumedUploadActive(path: setup.staged) == false,
+      "the resumed transfer was not cancelled")
+    #expect(setup.harness.server.uploads.uploadRequests(named: "changed.txt") == 1)
+    #expect(setup.restarted.sleepPreventionActive == 0)
+  }
+
+  @Test("UPLOAD-16: a delete waits for the resumed run and trashes its last save")
+  func aDeleteWaitsForTheResumedRun() async throws {
+    let setup = try await makeResumedSetup(name: "deleted-later.txt")
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    #expect(await waitForResumedRun(setup.restarted, item: setup.pending.identifier))
+
+    let deletion = Task {
+      try await setup.restarted.engine.deleteItem(
+        item: setup.pending.identifier, recursive: false)
+    }
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(
+      setup.harness.server.rubbishBinHandles(for: setup.harness.fixture.account.email).isEmpty)
+    let node = try setup.harness.server.createNodeForResumedUpload(
+      path: setup.staged, name: "deleted-later.txt", in: setup.documents.handle)
+    setup.harness.server.finishResumedUpload(path: setup.staged, node: node)
+    try await deletion.value
+
+    let row = try #require(try setup.restartedReader.item(setup.pending.identifier))
+    #expect(row.inTrash)
+    #expect(
+      setup.harness.server.rubbishBinHandles(for: setup.harness.fixture.account.email)
+        .contains(node.handle))
+  }
+
+  @Test("UPLOAD-18: resume keeps an edit marker the SDK is still uploading")
+  func resumeKeepsAResumedEditMarker() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let original = try #require(try reader.item(at: ["Documents", "budget.csv"]))
+    let contents = Data("an edit the SDK resumes".utf8)
+    let staged = try stageUpload(contents, for: original.identifier, in: harness)
+    _ = try ItemStoreWriter(url: harness.engine.storeURL(for: context.record.domainIdentifier))
+      .beginUpload(
+        identifier: original.identifier,
+        templateIdentifier: nil,
+        parent: original.parent,
+        name: original.name,
+        kind: .file,
+        now: harness.clock.now
+      )
+    harness.server.startResumedUpload(
+      path: staged,
+      name: original.name,
+      parent: documents.handle,
+      total: Int64(contents.count),
+      transferred: 8
+    )
+    let restarted = try makeHarness(
+      directory: harness.directory,
+      domainIdentifier: harness.engine.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager
+      )
+    )
+    try await restarted.engine.resume(context.record)
+    #expect(await waitForResumedRun(restarted, item: original.identifier))
+    let restartedReader = ItemStoreReader(
+      url: restarted.engine.storeURL(for: context.record.domainIdentifier))
+    #expect(
+      try restartedReader.pendingUpload(identifier: original.identifier) != nil,
+      "resume cleared a marker an active resumed run still owns")
+
+    let node = try harness.server.createNodeForResumedUpload(
+      path: staged, name: original.name, in: documents.handle)
+    harness.server.finishResumedUpload(path: staged, node: node)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(try restartedReader.pendingUpload(identifier: original.identifier) == nil)
+    #expect(try restartedReader.unclaimedUpload(identifier: original.identifier) != nil)
+  }
+
+  @Test("UPLOAD-18: a resumed finish with no call stays off the feed and the reload")
+  func aResumedFinishWithNoCallStaysHidden() async throws {
+    let setup = try await makeResumedSetup(name: "quiet.txt")
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    #expect(await waitForResumedRun(setup.restarted, item: setup.pending.identifier))
+    let anchor = try setup.restartedReader.anchor()
+    let node = try setup.harness.server.createNodeForResumedUpload(
+      path: setup.staged, name: "quiet.txt", in: setup.documents.handle)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(
+      try setup.restartedReader.anchor().sequence == anchor.sequence,
+      "the active run's feed change reached the journal")
+
+    setup.harness.server.finishResumedUpload(path: setup.staged, node: node)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(try setup.restartedReader.item(setup.pending.identifier) == nil)
+    #expect(try setup.restartedReader.anchor().sequence == anchor.sequence)
+    try await setup.restarted.engine.forceReload()
+    #expect(try setup.restartedReader.item(setup.pending.identifier) == nil)
+    #expect(try setup.restartedReader.anchor().sequence == anchor.sequence)
+    #expect(try setup.restartedReader.unclaimedUpload(identifier: setup.pending.identifier) != nil)
+    #expect(setup.restarted.sleepPreventionActive == 0)
+  }
+}
+
+struct ResumedSetup {
+  let harness: Harness
+  let restarted: Harness
+  let pending: PendingUpload
+  let documents: StoredItem
+  let staged: URL
+  let restartedReader: ItemStoreReader
+}
+
+/// A store whose creation is still pending, then an engine restart with the SDK
+/// reporting the same staged path as a resumed upload.
+func makeResumedSetup(name: String) async throws -> ResumedSetup {
+  let harness = try makeHarness()
+  let context = try await signInForUploads(harness)
+  let pending = try await harness.engine.beginCreation(
+    template: UUID().uuidString,
+    parent: context.documents.identifier,
+    name: name,
+    kind: .file
+  )
+  let contents = Data("a file interrupted by a restart".utf8)
+  let staged = try stageUpload(contents, for: pending.identifier, in: harness)
+  let total = Int64(contents.count)
+  #expect(try harness.sessions.token(for: context.record.userHandle) != nil)
+  harness.server.startResumedUpload(
+    path: staged,
+    name: name,
+    parent: context.documents.handle,
+    total: total,
+    transferred: 16
+  )
+  let restarted = try makeHarness(
+    directory: harness.directory,
+    domainIdentifier: harness.engine.domainIdentifier,
+    options: HarnessOptions(
+      server: harness.server,
+      sessions: harness.sessions,
+      manager: harness.manager
+    )
+  )
+  try await restarted.engine.resume(context.record)
+  return ResumedSetup(
+    harness: harness,
+    restarted: restarted,
+    pending: pending,
+    documents: context.documents,
+    staged: staged,
+    restartedReader: ItemStoreReader(
+      url: restarted.engine.storeURL(for: context.record.domainIdentifier))
+  )
+}
+
+func waitForResumedRun(
+  _ harness: Harness,
+  item: ItemIdentifier,
+  timeout: TimeInterval = 3
+) async -> Bool {
+  let deadline = Date().addingTimeInterval(timeout)
+  while Date() < deadline {
+    let states = await harness.engine.uploadStates()
+    if states.contains(where: { $0.item == item.hex && $0.running }) {
+      return true
+    }
+    try? await Task.sleep(for: .milliseconds(10))
+  }
+  return false
+}

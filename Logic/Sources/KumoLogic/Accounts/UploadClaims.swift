@@ -24,6 +24,10 @@ final class UploadClaims: Sendable {
     /// The staged file's size. A file of another size under the same name is
     /// not this upload's node.
     let size: Int64?
+    /// A claim started before resume knows whether the SDK resumed the
+    /// transfer. It holds feed changes but does not hide a same-name node from
+    /// the reload, which could be a foreign creation.
+    var tracksReload: Bool = true
     var held: [MegaNodeChange] = []
   }
 
@@ -46,6 +50,7 @@ final class UploadClaims: Sendable {
         name: claim.name,
         kind: claim.kind,
         size: claim.size,
+        tracksReload: claim.tracksReload,
         held: claims[claim.item]?.held ?? []
       )
     }
@@ -78,6 +83,17 @@ final class UploadClaims: Sendable {
         return true
       }
       return false
+    }
+  }
+
+  /// Whether a live node belongs to an upload that is still running. A reload
+  /// skips it, so the tree it reads cannot publish the upload before its call.
+  func matches(node: MegaNode, onlyTrackingReload: Bool = false) -> Bool {
+    state.withLock { claims in
+      claims.values.contains { claim in
+        (!onlyTrackingReload || claim.tracksReload)
+          && matches(MegaNodeChange(node: node, isRemoved: false), claim)
+      }
     }
   }
 

@@ -16,7 +16,14 @@ extension FakeMega {
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode {
     _ = try fetchedEmail()
+    // The SDK carries a resumed transfer on. A call joins it instead of
+    // starting a second upload at the same staged path.
+    if let joined = try await server.joinResumedUpload(path: url, progress: progress) {
+      return joined
+    }
     server.uploads.recordUpload(named: name)
+    server.uploads.recordProgress(named: name, progress)
+    defer { server.uploads.clearProgress(named: name) }
     let size =
       (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
       .int64Value ?? 0
@@ -41,5 +48,23 @@ extension FakeMega {
   // swiftlint:disable:next async_without_await
   public func cancelUpload(as token: MegaUploadToken) async {
     server.uploads.cancel(token)
+  }
+
+  public func resumedUploads() -> AsyncStream<MegaUploadResumption> {
+    uploadResumptions
+  }
+
+  public func activeUploads() -> [MegaActiveUpload] {
+    server.activeResumedUploads()
+  }
+
+  // The protocol's cancel is async; the fake cancels synchronously.
+  // swiftlint:disable:next async_without_await
+  public func cancelActiveUpload(at path: URL) async {
+    server.cancelResumedUpload(path: path)
+  }
+
+  public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+    server.setUploadSpeedLimit(bytesPerSecond)
   }
 }

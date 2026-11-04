@@ -6,6 +6,13 @@ import Testing
 @Suite("SDK MEGA contract")
 struct MegaSDKContractTests {
   @Test(arguments: TestAccount.all)
+  func resumedUploadsStartEmpty(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.resumedUploadsStartEmpty(context)
+  }
+
+  @Test(arguments: TestAccount.all)
   func signInRefusesWrongPassword(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)
     defer { directory.remove() }

@@ -1,3 +1,5 @@
+// The fake server keeps its state and test controls together.
+// swiftlint:disable file_length
 import Foundation
 import KumoLogic
 import Synchronization
@@ -18,7 +20,7 @@ public struct FakeMegaAccount: Sendable {
 /// `FakeMega` client talks to one server, so a Session minted on one client can
 /// be resumed on another, as it can on MEGA. A mutation made by one client
 /// reaches every listening client as one change batch.
-public final class FakeMegaServer: Sendable {
+public final class FakeMegaServer: Sendable {  // swiftlint:disable:this type_body_length
   struct Account {
     let password: String
     let userHandle: MegaHandle
@@ -53,6 +55,12 @@ public final class FakeMegaServer: Sendable {
     /// path can be observed.
     var rootNodeErrors: [String: MegaError] = [:]
     var completionStreams: [UUID: AsyncStream<MegaDownloadCompletion>.Continuation] = [:]
+    /// Resumed upload events each client receives.
+    var uploadResumptionStreams: [UUID: AsyncStream<MegaUploadResumption>.Continuation] = [:]
+    /// Uploads the fake reports as SDK-resumed, by their staged path.
+    var resumedUploads: [String: FakeResumedUpload] = [:]
+    /// The cap Kumo Dev's debug command would set in the SDK.
+    var uploadSpeedLimit: Int64 = 0
     var changeListeners: [UUID: ChangeListener] = [:]
     /// Batches a test delivers while the next `fetchNodes` runs, the moment the
     /// SDK replays action packets before it reports the fetch complete.
@@ -135,6 +143,17 @@ public final class FakeMegaServer: Sendable {
 
   func removeCompletionStream(_ id: UUID) {
     state.withLock { _ = $0.completionStreams.removeValue(forKey: id) }
+  }
+
+  func addUploadResumptionStream(
+    _ id: UUID,
+    _ continuation: AsyncStream<MegaUploadResumption>.Continuation
+  ) {
+    state.withLock { $0.uploadResumptionStreams[id] = continuation }
+  }
+
+  func removeUploadResumptionStream(_ id: UUID) {
+    state.withLock { _ = $0.uploadResumptionStreams.removeValue(forKey: id) }
   }
 
   /// Puts the Account in a storage state and tells every client already signed

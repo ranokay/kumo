@@ -42,17 +42,21 @@ extension AccountEngine {
     template: String?,
     parent: ItemIdentifier?,
     name: String,
+    targetParent: ItemIdentifier? = nil,
+    targetName: String? = nil,
     kind: MegaNodeKind,
     stagedPath: URL?,
     options: UploadOptions = UploadOptions()
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    return try await uploads.upload(
+    let row = try await uploads.upload(
       AccountUploads.UploadRequest(
         item: item,
         template: template,
         parent: parent,
         name: name,
+        targetParent: targetParent,
+        targetName: targetName,
         kind: kind,
         stagedPath: stagedPath,
         call: options.call
@@ -60,11 +64,43 @@ extension AccountEngine {
       mega: mega,
       progress: options.progress
     )
+    // A retry can carry a rename or a move the running upload did not know
+    // about. Apply it once the content is on MEGA.
+    guard row.name != name || row.parent != parent else { return row }
+    return try await edits.change(
+      item: row.identifier,
+      name: name,
+      destination: .parent(parent),
+      mega: mega
+    )
   }
 
   /// Applies the changes an upload's claim held, after its row was committed
   /// or its call failed.
   func releaseHeldUploadChanges(_ changes: [MegaNodeChange]) {
     changeApplier?.releaseHeld(changes)
+  }
+
+  /// The uploads this Account is running, including the bytes an SDK resumed
+  /// transfer started from. Kumo Dev's debug socket reads it.
+  public func uploadStates() async -> [UploadState] {
+    await uploads.uploadStates()
+  }
+
+  /// Caps the SDK's upload speed for UPLOAD-4 and UPLOAD-18.
+  public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+    mega?.setUploadSpeedLimit(bytesPerSecond) ?? false
+  }
+
+  public func sweepStrayUploads() async {
+    guard let mega else { return }
+    await uploads.sweepStrays(mega: mega)
+  }
+
+  /// Stops the SDK clients and commits their transfer caches before the app
+  /// exits, so an unfinished upload resumes on the next start.
+  public func shutdown() async {
+    await uploads.stopObserving()
+    mega?.shutdown()
   }
 }
