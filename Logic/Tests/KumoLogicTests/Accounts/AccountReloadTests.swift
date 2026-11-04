@@ -211,11 +211,13 @@ struct AccountReloadTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
       domainIdentifier: record.domainIdentifier,
-      clock: harness.clock
+      clock: harness.clock,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     let reader = ItemStoreReader(url: resumed.engine.storeURL(for: record.domainIdentifier))
     let anchor = try reader.anchor()

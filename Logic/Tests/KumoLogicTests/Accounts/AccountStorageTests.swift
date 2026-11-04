@@ -51,10 +51,12 @@ struct AccountStorageTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: record.domainIdentifier
+      domainIdentifier: record.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await resumed.engine.resume(record)
 
@@ -142,11 +144,13 @@ struct AccountStorageTests {
 
     let failed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      fetchError: .mega(code: -2, message: "network"),
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: record.domainIdentifier
+      domainIdentifier: record.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        fetchError: .mega(code: -2, message: "network"),
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     await #expect(throws: MegaError.self) {
       try await failed.engine.resume(record)

@@ -246,10 +246,12 @@ struct AccountDownloadTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: signedIn.record.domainIdentifier
+      domainIdentifier: signedIn.record.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await resumed.engine.resume(signedIn.record)
 

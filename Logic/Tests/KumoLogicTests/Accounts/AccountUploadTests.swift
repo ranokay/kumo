@@ -37,7 +37,7 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
       name: "notes.txt",
       kind: .file,
       stagedPath: staged,
-      progress: progress.record
+      options: .init(progress: progress.record)
     )
 
     #expect(row.identifier == pending.identifier)
@@ -92,10 +92,12 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
     // A crash restarts the app: the row lives in the store, not in memory.
     let restarted = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: harness.engine.domainIdentifier
+      domainIdentifier: harness.engine.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await restarted.engine.resume(record)
     let third = try await restarted.engine.beginCreation(

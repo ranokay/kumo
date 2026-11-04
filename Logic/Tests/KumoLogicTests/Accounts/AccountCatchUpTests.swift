@@ -56,12 +56,14 @@ struct AccountCatchUpTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager,
       domainIdentifier: record.domainIdentifier,
       clock: harness.clock,
-      macEvents: mac
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+        macEvents: mac,
+      )
     )
     try await resumed.engine.resume(record)
     try await Task.sleep(for: .milliseconds(100))
@@ -149,7 +151,13 @@ extension AccountCatchUpTests {
     fixture: MegaFixture = MegaFixtures.firstAccount
   ) async throws -> (harness: Harness, record: AccountRecord) {
     let harness = try makeHarness(
-      server: server, clock: clock, fixture: fixture, macEvents: mac)
+      clock: clock,
+      fixture: fixture,
+      options: HarnessOptions(
+        server: server,
+        macEvents: mac,
+      )
+    )
     let record = try await harness.engine.signIn(
       email: fixture.account.email,
       password: MegaFixtures.fakePassword

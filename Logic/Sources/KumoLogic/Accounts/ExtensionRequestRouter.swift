@@ -155,15 +155,15 @@ public struct ExtensionRequestRouter: Sendable {
         name: name,
         kind: try Self.kind(from: kind),
         stagedPath: path.map { URL(fileURLWithPath: $0) },
-        call: id
-      ) { progress in
-        send(
-          .upload(
-            id: id,
-            transferred: progress.transferred,
-            total: progress.total
-          ))
-      }
+        options: .init(call: id) { progress in
+          send(
+            .upload(
+              id: id,
+              transferred: progress.transferred,
+              total: progress.total
+            ))
+        }
+      )
       return .uploaded(id: id, item: SocketItem(row))
     } catch {
       return Self.uploadFailure(id: id, error: error)

@@ -156,7 +156,7 @@ final class SDKTestFileProvider: FileProviderManaging, @unchecked Sendable {
     // This test never evicts an item.
   }
 
-  func signalWorkingSet(driveIdentifier: String) async -> Bool {
+  func signalWorkingSet(driveIdentifier _: String) async -> Bool {
     true
   }
 }

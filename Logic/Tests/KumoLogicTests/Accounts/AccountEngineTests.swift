@@ -45,7 +45,9 @@ struct AccountEngineTests {
     defer { try? FileManager.default.removeItem(at: secondDirectory) }
     let secondHarness = try makeHarness(
       directory: secondDirectory,
-      server: harness.server
+      options: HarnessOptions(
+        server: harness.server,
+      )
     )
     let second = try await secondHarness.engine.signIn(
       email: harness.fixture.account.email,
@@ -76,9 +78,11 @@ struct AccountEngineTests {
 
     let second = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      sessions: harness.sessions,
-      manager: harness.manager
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     await #expect(throws: AccountEngine.Failure.accountAlreadyAdded(harness.fixture.account.email))
     {
@@ -99,7 +103,11 @@ struct AccountEngineTests {
   }
 
   @Test func aFailedFetchAddsNoDomainAndLogsOut() async throws {
-    let harness = try makeHarness(fetchError: .mega(code: -2, message: "network"))
+    let harness = try makeHarness(
+      options: HarnessOptions(
+        fetchError: .mega(code: -2, message: "network"),
+      )
+    )
     defer { try? FileManager.default.removeItem(at: harness.directory) }
 
     await #expect(throws: MegaError.self) {
@@ -151,11 +159,13 @@ struct AccountEngineTests {
 
     let resumed = try makeHarness(
       directory: harness.directory,
-      server: harness.server,
-      fetchError: nil,
-      sessions: harness.sessions,
-      manager: harness.manager,
-      domainIdentifier: record.domainIdentifier
+      domainIdentifier: record.domainIdentifier,
+      options: HarnessOptions(
+        server: harness.server,
+        fetchError: nil,
+        sessions: harness.sessions,
+        manager: harness.manager,
+      )
     )
     try await resumed.engine.resume(record)
 
@@ -245,30 +255,35 @@ struct Harness {
   let storeDirectory: URL
 }
 
+struct HarnessOptions {
+  var server: FakeMegaServer?
+  var fetchError: MegaError?
+  var sessions: RecordingSessionStore?
+  var manager: RecordingFileProviderManager?
+  var macEvents: any MacEvents = NoMacEvents()
+}
+
 func makeHarness(
   directory: URL? = nil,
-  server: FakeMegaServer? = nil,
-  fetchError: MegaError? = nil,
-  sessions: RecordingSessionStore? = nil,
-  manager: RecordingFileProviderManager? = nil,
   domainIdentifier: String? = nil,
   clock: ManualKumoClock? = nil,
   fixture: MegaFixture = MegaFixtures.firstAccount,
-  macEvents: any MacEvents = NoMacEvents()
+  options: HarnessOptions = HarnessOptions()
 ) throws -> Harness {
   let root = try directory ?? makeTemporaryDirectory("engine")
   let server =
-    server
+    options.server
     ?? FakeMegaServer(
       accounts: [
         FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)
       ])
-  let factory = RecordingMegaFactory(server: server, fetchError: fetchError)
+  let factory = RecordingMegaFactory(server: server, fetchError: options.fetchError)
   let storeDirectory = root.appendingPathComponent("ItemStore", isDirectory: true)
   let downloadsBase = root.appendingPathComponent("Downloads", isDirectory: true)
   let uploadsBase = root.appendingPathComponent("Uploads", isDirectory: true)
-  let manager = manager ?? RecordingFileProviderManager(storeDirectory: storeDirectory)
-  let sessions = sessions ?? RecordingSessionStore()
+  let manager =
+    options.manager ?? RecordingFileProviderManager(storeDirectory: storeDirectory)
+  let sessions = options.sessions ?? RecordingSessionStore()
   let registry = AccountRegistry(url: root.appendingPathComponent("Accounts.json"))
   let clock = clock ?? ManualKumoClock()
   let engine = AccountEngine(
@@ -282,7 +297,7 @@ func makeHarness(
       fileProvider: manager
     ),
     clock: clock,
-    macEvents: macEvents
+    macEvents: options.macEvents
   )
   return Harness(
     directory: root,

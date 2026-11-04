@@ -20,6 +20,21 @@ extension AccountEngine {
     )
   }
 
+  public struct UploadOptions: Sendable {
+    public let call: UUID
+    public let progress: @Sendable (MegaTransferProgress) -> Void
+
+    public init(
+      call: UUID = UUID(),
+      progress: @escaping @Sendable (MegaTransferProgress) -> Void = { _ in
+        // The caller does not need this upload's byte counts.
+      }
+    ) {
+      self.call = call
+      self.progress = progress
+    }
+  }
+
   /// Uploads one item through this Account's MEGA client. The answer carries
   /// the committed row, whose handle is the new content version (ADR-0012).
   public func upload(  // swiftlint:disable:this function_parameter_count
@@ -29,8 +44,7 @@ extension AccountEngine {
     name: String,
     kind: MegaNodeKind,
     stagedPath: URL?,
-    call: UUID = UUID(),
-    progress: @escaping @Sendable (MegaTransferProgress) -> Void = { _ in }
+    options: UploadOptions = UploadOptions()
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     return try await uploads.upload(
@@ -41,10 +55,10 @@ extension AccountEngine {
         name: name,
         kind: kind,
         stagedPath: stagedPath,
-        call: call
+        call: options.call
       ),
       mega: mega,
-      progress: progress
+      progress: options.progress
     )
   }
 

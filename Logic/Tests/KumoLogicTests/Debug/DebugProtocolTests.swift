@@ -18,7 +18,8 @@ struct DebugProtocolTests {
         id: id,
         account: "kumo@example.com",
         path: "Kumo tests/run/a.txt",
-        source: "/tmp/source.txt",
+        source: FileManager.default.temporaryDirectory
+          .appendingPathComponent("source.txt").path,
         kind: "file"
       ),
       .holdWorkingSetSignal(id: id, account: "kumo@example.com"),

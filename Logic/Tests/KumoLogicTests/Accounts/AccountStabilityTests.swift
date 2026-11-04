@@ -79,7 +79,12 @@ struct AccountStabilityTests {
       storeDirectory: root.appendingPathComponent("ItemStore", isDirectory: true),
       stabilizationError: PendingWorkError.timedOut
     )
-    let harness = try makeHarness(directory: root, manager: manager)
+    let harness = try makeHarness(
+      directory: root,
+      options: HarnessOptions(
+        manager: manager,
+      )
+    )
     manager.setStates([
       FileProviderDomainState(
         identifier: harness.engine.domainIdentifier,
