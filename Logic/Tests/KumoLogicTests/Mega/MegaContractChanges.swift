@@ -126,12 +126,15 @@ extension MegaContract {
         #expect(trashed.handle == file.handle, "trashing changed the handle")
         #expect(trashed.parent == bin.handle)
         let inBin = try await mega.children(of: bin.handle)
-        #expect(inBin.contains { $0.handle == file.handle })
+        let containsFile = inBin.contains { $0.handle == file.handle }
+        #expect(containsFile)
 
         let restored = try await mega.move(file.handle, to: run.handle)
         #expect(restored.parent == run.handle)
         #expect(restored.handle == file.handle)
-        #expect(!(try await mega.children(of: bin.handle)).contains { $0.handle == file.handle })
+        let afterRestore = try await mega.children(of: bin.handle)
+        let stillInBin = afterRestore.contains { $0.handle == file.handle }
+        #expect(!stillInBin)
 
         try await mega.remove(file.handle)
       }

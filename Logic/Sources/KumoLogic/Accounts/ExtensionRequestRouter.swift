@@ -143,7 +143,7 @@ public struct ExtensionRequestRouter: Sendable {
 
   // The socket request carries the call's fields one by one.
   // swiftlint:disable:next function_parameter_count
-  private func upload(
+  private func upload(  // NOSONAR: one socket upload's complete inputs.
     id: UUID,
     item: String,
     template: String?,

@@ -45,7 +45,7 @@ public struct MegaFixture: Sendable, Equatable {
   /// The storage state the fake reports until a test changes it.
   public let storageState: MegaStorageState
 
-  public init(
+  public init(  // NOSONAR: the fixture's sample tree is explicit.
     account: MegaAccount,
     rootHandle: MegaHandle,
     rubbishNode: MegaNode,

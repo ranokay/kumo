@@ -39,7 +39,7 @@
     /// The Account-wide change sequence of the row's last change.
     public let sequence: UInt64
 
-    public init(
+    public init(  // NOSONAR: a row mirrors the store's columns.
       identifier: String,
       handle: String,
       parent: String?,

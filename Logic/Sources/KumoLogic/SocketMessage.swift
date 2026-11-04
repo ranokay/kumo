@@ -103,7 +103,7 @@ public struct SocketItem: Sendable, Equatable, Codable {
   /// reports the Trash container as its parent.
   public let inTrash: Bool
 
-  public init(
+  public init(  // NOSONAR: a socket item mirrors the store row.
     identifier: String,
     parent: String?,
     name: String,

@@ -151,10 +151,11 @@ actor AccountUploads {
     )
   }
 
+  // swiftlint:disable function_parameter_count
   /// Uploads one item and completes only once MEGA has the node and the row is
   /// written. A retry of the same content attaches to a running upload; a call
   /// whose clone changed supersedes it, so a stale clone never wins.
-  func upload(  // swiftlint:disable:this function_parameter_count
+  func upload(  // NOSONAR: one upload's complete inputs.
     item: ItemIdentifier,
     template: String?,
     parent: ItemIdentifier?,
@@ -213,6 +214,7 @@ actor AccountUploads {
     return try await wait(
       item: request.item, call: call, kind: request.kind, progress: progress)
   }
+  // swiftlint:enable function_parameter_count
 
   // The socket request carries the call's fields one by one.
   // swiftlint:disable:next function_parameter_count function_body_length

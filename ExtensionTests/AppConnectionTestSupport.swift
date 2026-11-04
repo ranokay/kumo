@@ -93,7 +93,7 @@ final class FakeExtensionApp: @unchecked Sendable {
   private let held = DispatchSemaphore(value: 0)
   private let state = Mutex(State())
 
-  init(
+  init(  // NOSONAR: the fake's knobs are explicit.
     socketURL: URL,
     staged: URL,
     handle: MegaHandle,
@@ -286,7 +286,7 @@ final class FakeExtensionApp: @unchecked Sendable {
 
   // The socket request's fields arrive one by one.
   // swiftlint:disable:next function_parameter_count
-  private func upload(
+  private func upload(  // NOSONAR: one upload's complete inputs.
     id: UUID,
     domain: String,
     item: String,

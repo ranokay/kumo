@@ -58,9 +58,10 @@ public actor AccountEngine {
   public nonisolated let panelAccountChanges: AsyncStream<PanelAccount>
   private nonisolated let panelAccountContinuation: AsyncStream<PanelAccount>.Continuation
 
+  // swiftlint:disable function_body_length
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
-  public init(  // swiftlint:disable:this function_body_length
+  public init(  // NOSONAR: the engine's ports are explicit.
     domainIdentifier: String? = nil,
     megaFactory: any MegaFactory,
     storeDirectory: URL,
@@ -139,6 +140,7 @@ public actor AccountEngine {
       )
     )
   }
+  // swiftlint:enable function_body_length
 
   /// True once this engine holds the client it signed in or resumed with.
   public var isSignedIn: Bool {

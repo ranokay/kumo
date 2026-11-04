@@ -80,7 +80,7 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   let thumbnailLaunchWait: TimeInterval
   let logger: KumoLogger
 
-  init(
+  init(  // NOSONAR: the connection's ports are explicit.
     variant: Variant,
     launcher: any AppLaunching,
     clock: any KumoClock = SystemKumoClock(),
@@ -176,7 +176,7 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
 
   // Uploads the staged clone and returns the row MEGA's answer committed.
   // swiftlint:disable:next function_parameter_count
-  func upload(
+  func upload(  // NOSONAR: one upload's complete inputs.
     id: UUID,
     domain: String,
     item: String,
