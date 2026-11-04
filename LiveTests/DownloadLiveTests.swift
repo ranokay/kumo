@@ -154,16 +154,22 @@ private final class OpenResult: @unchecked Sendable {
 private final class OpenedApp {
   init() {
     Self.quitAll()
+    // LaunchServices can still report the previous TextEdit as running for a
+    // moment after it exits, and an open then goes to that dead instance
+    // without starting a new one.
+    Thread.sleep(forTimeInterval: 1)
   }
 
   func openWithTextEdit(_ url: URL) throws {
     let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
     let semaphore = DispatchSemaphore(value: 0)
     let result = OpenResult()
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.createsNewApplicationInstance = true
     NSWorkspace.shared.open(
       [url],
       withApplicationAt: textEdit,
-      configuration: NSWorkspace.OpenConfiguration()
+      configuration: configuration
     ) { _, error in
       result.store(error)
       semaphore.signal()
@@ -187,7 +193,19 @@ private final class OpenedApp {
     for application in applications {
       application.terminate()
     }
-    let deadline = Date().addingTimeInterval(10)
+    waitForQuit(timeout: 10)
+    let stubborn = NSRunningApplication.runningApplications(
+      withBundleIdentifier: "com.apple.TextEdit")
+    for application in stubborn {
+      application.forceTerminate()
+    }
+    if !stubborn.isEmpty {
+      waitForQuit(timeout: 5)
+    }
+  }
+
+  private static func waitForQuit(timeout: TimeInterval) {
+    let deadline = Date().addingTimeInterval(timeout)
     while !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit")
       .isEmpty, Date() < deadline
     {

@@ -119,6 +119,12 @@ final class LiveApp {
           .send(.driveStates(id: UUID()))
         if case .driveStates(_, let drives) = answer {
           self.drives = drives
+          // The extension starts Kumo at most once a minute. OPEN-2 quits this
+          // app on purpose and expects the extension to start it again, so the
+          // launch stamp the extension wrote before this app was up must not
+          // count against that deliberate cold start.
+          try? FileManager.default.removeItem(
+            at: containerURL.appendingPathComponent("AppLaunch.json"))
           return
         }
         last = "unexpected answer \(answer)"
