@@ -142,6 +142,62 @@ struct AccountUploadResumedTests {
     #expect(try restartedReader.unclaimedUpload(identifier: original.identifier) != nil)
   }
 
+  @Test("UPLOAD-18: a save made before .started supersedes the resumed transfer")
+  func aSaveBeforeStartedSupersedes() async throws {
+    let setup = try await makeResumedSetup(name: "late-start.txt", announceStart: false)
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    // The extension already replaced the clone with a newer save while Kumo
+    // was down. The transfer still holds the older bytes, recorded in the
+    // pending row's stamp.
+    let newer = Data("the save made while Kumo was down is longer".utf8)
+    try newer.write(to: setup.staged)
+    setup.harness.server.announceResumedUpload(path: setup.staged)
+    #expect(await waitForResumedRun(setup.restarted, item: setup.pending.identifier))
+    _ = setup.harness.server.setUploadSpeedLimit(0)
+
+    let row = try await setup.restarted.engine.upload(
+      item: setup.pending.identifier,
+      template: nil,
+      parent: setup.documents.identifier,
+      name: "late-start.txt",
+      kind: .file,
+      stagedPath: setup.staged
+    )
+    #expect(row.size == Int64(newer.count))
+    #expect(setup.harness.server.uploads.uploadRequests(named: "late-start.txt") == 1)
+    #expect(setup.harness.server.isResumedUploadActive(path: setup.staged) == false)
+    #expect(setup.restarted.sleepPreventionActive == 0)
+  }
+
+  @Test("UPLOAD-18: a finish that arrives before its start still ends the run")
+  func aFinishBeforeStartEndsTheRun() async throws {
+    let setup = try await makeResumedSetup(name: "instant.txt", announceStart: false)
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    let node = try setup.harness.server.createNodeForResumedUpload(
+      path: setup.staged, name: "instant.txt", in: setup.documents.handle)
+    // Both events reach the engine back to back, before its run task can begin.
+    setup.harness.server.startResumedUpload(
+      path: setup.staged, name: "instant.txt", parent: setup.documents.handle,
+      total: 64, transferred: 0)
+    setup.harness.server.finishResumedUpload(path: setup.staged, node: node)
+
+    let deadline = Date().addingTimeInterval(5)
+    while try setup.restartedReader.unclaimedUpload(identifier: setup.pending.identifier) == nil,
+      Date() < deadline
+    {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(
+      try setup.restartedReader.unclaimedUpload(identifier: setup.pending.identifier) != nil,
+      "the finish was lost")
+    #expect(setup.restarted.sleepPreventionActive == 0)
+    try await setup.restarted.engine.deleteItem(
+      item: setup.pending.identifier, recursive: false)
+    #expect(
+      setup.harness.server.rubbishBinHandles(for: setup.harness.fixture.account.email)
+        .contains(node.handle))
+  }
+
   @Test("UPLOAD-18: a resumed finish with no call stays off the feed and the reload")
   func aResumedFinishWithNoCallStaysHidden() async throws {
     let setup = try await makeResumedSetup(name: "quiet.txt")
@@ -178,7 +234,7 @@ struct ResumedSetup {
 
 /// A store whose creation is still pending, then an engine restart with the SDK
 /// reporting the same staged path as a resumed upload.
-func makeResumedSetup(name: String) async throws -> ResumedSetup {
+func makeResumedSetup(name: String, announceStart: Bool = true) async throws -> ResumedSetup {
   let harness = try makeHarness()
   let context = try await signInForUploads(harness)
   let pending = try await harness.engine.beginCreation(
@@ -190,13 +246,23 @@ func makeResumedSetup(name: String) async throws -> ResumedSetup {
   let contents = Data("a file interrupted by a restart".utf8)
   let staged = try stageUpload(contents, for: pending.identifier, in: harness)
   let total = Int64(contents.count)
-  #expect(try harness.sessions.token(for: context.record.userHandle) != nil)
+  _ = try ItemStoreWriter(url: harness.engine.storeURL(for: context.record.domainIdentifier))
+    .beginUpload(
+      identifier: pending.identifier,
+      templateIdentifier: nil,
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file,
+      stamp: try uploadStamp(staged),
+      now: harness.clock.now
+    )
   harness.server.startResumedUpload(
     path: staged,
     name: name,
     parent: context.documents.handle,
     total: total,
-    transferred: 16
+    transferred: 16,
+    announce: announceStart
   )
   let restarted = try makeHarness(
     directory: harness.directory,

@@ -137,14 +137,10 @@
         }
         return .quitPromptShown(id: id)
       case .quit(let id):
-        service?.shutdown()
+        // The same call the dialog's Quit button makes. `applicationWillTerminate`
+        // commits every SDK transfer cache on the way out.
         DispatchQueue.main.async {
           NSApplication.shared.terminate(nil)
-        }
-        // A menu-bar app can leave the termination handshake waiting on a
-        // modal window; fall back to the same exit the termination would reach.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-          exit(EXIT_SUCCESS)
         }
         return .quitting(id: id)
       }

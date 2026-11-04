@@ -22,15 +22,23 @@ extension AccountEngine {
 
   public struct UploadOptions: Sendable {
     public let call: UUID
+    /// True only when the call itself asked for the name or the parent to
+    /// change. A retry that carries the row's values asks for neither.
+    public let renames: Bool
+    public let moves: Bool
     public let progress: @Sendable (MegaTransferProgress) -> Void
 
     public init(
       call: UUID = UUID(),
+      renames: Bool = true,
+      moves: Bool = true,
       progress: @escaping @Sendable (MegaTransferProgress) -> Void = { _ in
         // The caller does not need this upload's byte counts.
       }
     ) {
       self.call = call
+      self.renames = renames
+      self.moves = moves
       self.progress = progress
     }
   }
@@ -42,20 +50,27 @@ extension AccountEngine {
     template: String?,
     parent: ItemIdentifier?,
     name: String,
+    destination: ItemDestination? = nil,
     targetParent: ItemIdentifier? = nil,
+    targetDestination: ItemDestination? = nil,
     targetName: String? = nil,
     kind: MegaNodeKind,
     stagedPath: URL?,
     options: UploadOptions = UploadOptions()
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    let row = try await uploads.upload(
+    let requestedDestination = destination ?? .parent(parent)
+    let outcome = try await uploads.upload(
       AccountUploads.UploadRequest(
         item: item,
         template: template,
         parent: parent,
         name: name,
+        destination: requestedDestination,
+        renames: options.renames,
+        moves: options.moves,
         targetParent: targetParent,
+        targetDestination: targetDestination,
         targetName: targetName,
         kind: kind,
         stagedPath: stagedPath,
@@ -64,13 +79,21 @@ extension AccountEngine {
       mega: mega,
       progress: options.progress
     )
-    // A retry can carry a rename or a move the running upload did not know
-    // about. Apply it once the content is on MEGA.
-    guard row.name != name || row.parent != parent else { return row }
+    let row = outcome.row
+    // The call changes a name or parent only when it asked for one relative to
+    // where it started. A retry that carries row values therefore keeps a
+    // newer state another writer made while the upload waited.
+    let finalName =
+      options.renames && name != outcome.baseName ? name : row.name
+    let currentDestination = AccountEdits.currentDestination(row)
+    let finalDestination =
+      options.moves && requestedDestination != outcome.baseDestination
+      ? requestedDestination : currentDestination
+    guard finalName != row.name || finalDestination != currentDestination else { return row }
     return try await edits.change(
       item: row.identifier,
-      name: name,
-      destination: .parent(parent),
+      name: finalName,
+      destination: finalDestination,
       mega: mega
     )
   }

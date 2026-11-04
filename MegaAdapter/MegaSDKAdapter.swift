@@ -50,22 +50,20 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
   let storageContinuation: AsyncStream<MegaStorageState>.Continuation
   let uploadResumptions: AsyncStream<MegaUploadResumption>
   let uploadResumptionContinuation: AsyncStream<MegaUploadResumption>.Continuation
-  /// Uploads the SDK runs outside a call, including calls that joined one.
-  struct UploadJoin {
-    let progress: @Sendable (MegaTransferProgress) -> Void
-    let continuation: CheckedContinuation<MegaNode, any Error>
-  }
-
+  /// An upload the SDK runs outside a call.
   struct UploadActivity {
     var info: MegaActiveUpload
-    var joins: [UUID: UploadJoin] = [:]
   }
 
   let uploadActivity = Mutex<[String: UploadActivity]>([:])
-  /// Kumo Dev's slow-upload measurement: the SDK's native limit does not pace
-  /// every native transfer, so the adapter also pauses and resumes uploads on a
-  /// duty cycle. It is off unless `setUploadSpeedLimit` is called.
-  var uploadThrottle: Task<Void, Never>?
+  /// Calls waiting for the SDK to report that one resumed transfer finished.
+  let uploadFinishWaiters = Mutex<[String: [CheckedContinuation<Void, Never>]]>([:])
+  #if KUMO_DEBUG
+    /// Kumo Dev's slow-upload measurement: the SDK's native limit does not pace
+    /// every native transfer, so the adapter also pauses and resumes uploads on
+    /// a duty cycle. It is off unless `setUploadSpeedLimit` is called.
+    var uploadThrottle: Task<Void, Never>?
+  #endif
 
   /// A call that joined a download the SDK was already running. The global
   /// listener forwards its progress and finish here.

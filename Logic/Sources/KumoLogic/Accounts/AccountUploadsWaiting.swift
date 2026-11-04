@@ -14,12 +14,13 @@ extension AccountUploads {
     item: ItemIdentifier,
     call: UUID,
     kind: MegaNodeKind,
+    mega: any MegaProtocol,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> StoredItem {
     while true {
       guard var run = running[item] else {
         if let row = completed[item] { return row }
-        if let row = try await claimFinishedMarker(item: item) { return row }
+        if let row = try await claimFinishedMarker(item: item, mega: mega) { return row }
         throw UploadFailure.itemMissing
       }
       if run.sinks[call] == nil {
@@ -52,10 +53,28 @@ extension AccountUploads {
     }
   }
 
-  private func claimFinishedMarker(item: ItemIdentifier) async throws -> StoredItem? {
+  private func claimFinishedMarker(
+    item: ItemIdentifier,
+    mega: any MegaProtocol
+  ) async throws -> StoredItem? {
+    let reader = ItemStoreReader(url: storeURL)
+    guard let marker = try reader.unclaimedUpload(identifier: item) else { return nil }
+    let node: MegaNode
+    do {
+      node = try await mega.node(marker.node.handle)
+    } catch MegaError.nodeNotFound {
+      try? ItemStoreWriter(url: storeURL).deleteUnclaimedUpload(identifier: item)
+      return nil
+    }
+    let destination: ItemDestination =
+      node.parent == (try? reader.rubbishHandle()) ? .trash : .parent(marker.parent)
     guard
       let row = try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
-        identifier: item, now: clock.now)
+        identifier: item,
+        node: node,
+        parent: destination.parentIdentifier,
+        inTrash: destination == .trash,
+        now: clock.now)
     else {
       return nil
     }

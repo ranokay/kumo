@@ -8,8 +8,7 @@ struct FakeResumedUpload {
   let parent: MegaHandle
   let total: Int64
   var transferred: Int64
-  var joins = 0
-  var waiters: [CheckedContinuation<Result<MegaNode, MegaError>, Never>] = []
+  let announced: Bool
 }
 
 extension FakeMegaServer {
@@ -20,12 +19,15 @@ extension FakeMegaServer {
     name: String,
     parent: MegaHandle,
     total: Int64,
-    transferred: Int64 = 0
+    transferred: Int64 = 0,
+    announce: Bool = true
   ) {
     state.withLock { state in
       state.resumedUploads[path.path] = FakeResumedUpload(
-        name: name, parent: parent, total: total, transferred: transferred)
+        name: name, parent: parent, total: total, transferred: transferred,
+        announced: announce)
     }
+    guard announce else { return }
     emitUploadResumption(
       .started(
         MegaActiveUpload(
@@ -50,76 +52,65 @@ extension FakeMegaServer {
     emitUploadResumption(.progress(path: path, transferred: transferred, total: total))
   }
 
-  public func finishResumedUpload(path: URL, node: MegaNode) {
-    let waiters = state.withLock {
-      state -> [CheckedContinuation<Result<MegaNode, MegaError>, Never>] in
-      guard let upload = state.resumedUploads.removeValue(forKey: path.path) else { return [] }
-      return upload.waiters
+  /// Reports a start that was held back, once a test has replaced the clone.
+  public func announceResumedUpload(path: URL) {
+    let info = state.withLock { state -> MegaActiveUpload? in
+      guard let upload = state.resumedUploads[path.path] else { return nil }
+      return MegaActiveUpload(
+        path: path,
+        name: upload.name,
+        parent: upload.parent,
+        transferred: upload.transferred,
+        total: upload.total
+      )
     }
+    guard let info else { return }
+    emitUploadResumption(.started(info))
+  }
+
+  public func finishResumedUpload(path: URL, node: MegaNode) {
+    _ = state.withLock { $0.resumedUploads.removeValue(forKey: path.path) }
     emitUploadResumption(
       .finished(path: path, node: node, cancelled: false, failure: nil))
-    for waiter in waiters {
-      waiter.resume(returning: .success(node))
-    }
   }
 
+  /// The SDK's cancel is asynchronous: the transfer stays active until its
+  /// finish callback arrives, which the fake reports a moment later.
   public func cancelResumedUpload(path: URL) {
-    let waiters = state.withLock {
-      state -> [CheckedContinuation<Result<MegaNode, MegaError>, Never>] in
-      guard let upload = state.resumedUploads.removeValue(forKey: path.path) else { return [] }
-      return upload.waiters
+    Task {
+      try? await Task.sleep(for: .milliseconds(50))
+      let active = state.withLock { state -> Bool in
+        state.resumedUploads.removeValue(forKey: path.path) != nil
+      }
+      guard active else { return }
+      emitUploadResumption(
+        .finished(path: path, node: nil, cancelled: true, failure: .cancelled))
     }
-    emitUploadResumption(
-      .finished(path: path, node: nil, cancelled: true, failure: .cancelled))
-    for waiter in waiters {
-      waiter.resume(returning: .failure(.cancelled))
-    }
-  }
-
-  public func resumedUploadJoinCount(path: URL) -> Int {
-    state.withLock { $0.resumedUploads[path.path]?.joins ?? 0 }
   }
 
   public func isResumedUploadActive(path: URL) -> Bool {
     state.withLock { $0.resumedUploads[path.path] != nil }
   }
 
-  /// Waits for a resumed upload at `path` to finish. nil means none is active,
-  /// so the caller starts a normal upload.
-  func joinResumedUpload(
-    path: URL,
-    progress: @escaping @Sendable (MegaTransferProgress) -> Void
-  ) async throws -> MegaNode? {
-    let started = state.withLock { state -> FakeResumedUpload? in
-      guard var upload = state.resumedUploads[path.path] else { return nil }
-      upload.joins += 1
-      state.resumedUploads[path.path] = upload
-      return upload
-    }
-    guard let started else { return nil }
-    progress(MegaTransferProgress(transferred: started.transferred, total: started.total))
-    let result = await withCheckedContinuation {
-      (continuation: CheckedContinuation<Result<MegaNode, MegaError>, Never>) in
-      let waiting = state.withLock { state -> Bool in
-        guard var upload = state.resumedUploads[path.path] else { return false }
-        upload.waiters.append(continuation)
-        state.resumedUploads[path.path] = upload
-        return true
-      }
-      if !waiting {
-        continuation.resume(returning: .failure(.cancelled))
-      }
-    }
-    switch result {
-    case .success(let node): return node
-    case .failure(let error): throw error
-    }
-  }
-
   func emitUploadResumption(_ event: MegaUploadResumption) {
     let streams = state.withLock { Array($0.uploadResumptionStreams.values) }
     for stream in streams {
       stream.yield(event)
+    }
+  }
+
+  /// Active transfers the fake has already announced on its stream.
+  public func announcedResumedUploads() -> [MegaActiveUpload] {
+    state.withLock { state in
+      state.resumedUploads.filter { $0.value.announced }.map { path, upload in
+        MegaActiveUpload(
+          path: URL(fileURLWithPath: path),
+          name: upload.name,
+          parent: upload.parent,
+          transferred: upload.transferred,
+          total: upload.total
+        )
+      }
     }
   }
 

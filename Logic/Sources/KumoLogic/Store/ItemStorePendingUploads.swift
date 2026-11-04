@@ -11,6 +11,9 @@ public struct PendingUpload: Sendable, Equatable {
   public let parent: ItemIdentifier?
   public let name: String
   public let kind: MegaNodeKind
+  /// The content the transfer started from. A store written before stamps
+  /// existed has none, and its retry supersedes instead of joining.
+  public let stamp: UploadStamp?
   public let createdAt: Date
 
   public init(
@@ -19,6 +22,7 @@ public struct PendingUpload: Sendable, Equatable {
     parent: ItemIdentifier?,
     name: String,
     kind: MegaNodeKind,
+    stamp: UploadStamp? = nil,
     createdAt: Date
   ) {
     self.identifier = identifier
@@ -26,6 +30,7 @@ public struct PendingUpload: Sendable, Equatable {
     self.parent = parent
     self.name = name
     self.kind = kind
+    self.stamp = stamp
     self.createdAt = createdAt
   }
 }
@@ -34,27 +39,31 @@ public struct PendingUpload: Sendable, Equatable {
 /// the extension never writes the item store (ADR-0002).
 enum ItemStorePendingUploads {
   static let columns = """
-    identifier, template_identifier, parent_identifier, name, kind, created_at
+    identifier, template_identifier, parent_identifier, name, kind, stamp_size,
+    stamp_modified, created_at
     """
 
   /// Records a creation, or returns the row already recorded for the same
   /// template or identifier. A second extension process may begin the same
   /// creation; both must receive the first identifier.
   static func record(_ upload: PendingUpload, in handle: OpaquePointer) throws -> PendingUpload {
-    if let existing = try find(identifier: upload.identifier, in: handle) {
-      return existing
+    if (try find(identifier: upload.identifier, in: handle)) != nil {
+      try setStamp(upload.stamp, identifier: upload.identifier, in: handle)
+      return try find(identifier: upload.identifier, in: handle) ?? upload
     }
     if let template = upload.templateIdentifier,
       let existing = try find(template: template, in: handle)
     {
-      return existing
+      try setStamp(upload.stamp, identifier: existing.identifier, in: handle)
+      return try find(identifier: existing.identifier, in: handle) ?? existing
     }
     let insert = try ItemStoreDatabase.prepare(
       handle,
       """
       INSERT INTO pending_uploads (
-        identifier, template_identifier, parent_identifier, name, kind, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?)
+        identifier, template_identifier, parent_identifier, name, kind, stamp_size,
+        stamp_modified, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(identifier) DO NOTHING
       """
     )
@@ -64,7 +73,9 @@ enum ItemStorePendingUploads {
     ItemStoreDatabase.bindOptional(insert, 3, upload.parent?.hex)
     ItemStoreDatabase.bind(insert, 4, upload.name)
     ItemStoreDatabase.bind(insert, 5, upload.kind == .folder ? "folder" : "file")
-    ItemStoreDatabase.bind(insert, 6, ItemStoreWriter.seconds(upload.createdAt))
+    ItemStoreDatabase.bindOptional(insert, 6, upload.stamp?.size)
+    ItemStoreDatabase.bindOptional(insert, 7, upload.stamp?.modifiedMilliseconds)
+    ItemStoreDatabase.bind(insert, 8, ItemStoreWriter.seconds(upload.createdAt))
     _ = try ItemStoreDatabase.step(insert, in: handle)
     if let stored = try find(identifier: upload.identifier, in: handle) {
       return stored
@@ -76,6 +87,22 @@ enum ItemStorePendingUploads {
       return stored
     }
     throw ItemStoreError.corruptedRow("pending upload \(upload.identifier.hex) was not recorded")
+  }
+
+  static func setStamp(
+    _ stamp: UploadStamp?,
+    identifier: ItemIdentifier,
+    in handle: OpaquePointer
+  ) throws {
+    guard let stamp else { return }
+    let update = try ItemStoreDatabase.prepare(
+      handle,
+      "UPDATE pending_uploads SET stamp_size = ?, stamp_modified = ? WHERE identifier = ?")
+    defer { sqlite3_finalize(update) }
+    ItemStoreDatabase.bind(update, 1, stamp.size)
+    ItemStoreDatabase.bindOptional(update, 2, stamp.modifiedMilliseconds)
+    ItemStoreDatabase.bind(update, 3, identifier.hex)
+    _ = try ItemStoreDatabase.step(update, in: handle)
   }
 
   static func find(template: String, in handle: OpaquePointer) throws -> PendingUpload? {
@@ -188,8 +215,15 @@ enum ItemStorePendingUploads {
       parent: ItemStoreDatabase.text(select, 2).flatMap(ItemIdentifier.init(hex:)),
       name: name,
       kind: kindText == "folder" ? .folder : .file,
+      stamp: ItemStoreDatabase.isNull(select, 5)
+        ? nil
+        : UploadStamp(
+          size: Int64(ItemStoreDatabase.int64(select, 5)),
+          modifiedMilliseconds: ItemStoreDatabase.isNull(select, 6)
+            ? nil : ItemStoreDatabase.int64(select, 6)
+        ),
       createdAt: Date(
-        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 5)))
+        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 7)))
     )
   }
 }

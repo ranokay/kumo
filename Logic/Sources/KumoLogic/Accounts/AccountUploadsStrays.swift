@@ -32,6 +32,7 @@ extension AccountUploads {
     let markers = (try? reader.unclaimedUploads()) ?? []
     for marker in markers
     where marker.isCreation
+      && running[marker.identifier] == nil
       && marker.completedAt.addingTimeInterval(Self.strayLifetime) <= now
     {
       strayTasks[marker.identifier]?.cancel()
@@ -40,7 +41,7 @@ extension AccountUploads {
         let moved = try await mega.move(marker.node.handle, to: rubbish)
         guard
           let row = try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
-            identifier: marker.identifier, inTrash: true, now: now)
+            identifier: marker.identifier, node: moved, inTrash: true, now: now)
         else {
           continue
         }

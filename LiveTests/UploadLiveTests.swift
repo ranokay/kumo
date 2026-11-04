@@ -285,7 +285,7 @@ struct UploadLiveTests {  // swiftlint:disable:this type_body_length
       try await waitForVisiblePath(runURL)
 
       let name = "restarted-\(UUID().uuidString.prefix(8)).bin"
-      let source = try app.placeLargeSource(named: name, megabytes: 602)
+      let source = try app.placeLargeSource(named: name, megabytes: 128)
       defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
       try app.placeItem(
         account: email, path: "\(runPath)/\(name)", source: source, kind: "file")
@@ -299,6 +299,7 @@ struct UploadLiveTests {  // swiftlint:disable:this type_body_length
       let progressed = try await waitForUploadState(
         app, account: email, name: name, minimumTransferred: 1_048_576, timeout: 120)
       #expect(progressed.transferred > 0)
+      let lastSeen = progressed.transferred
 
       let oldPID = app.runningPID()
       let quitAt = Date()
@@ -312,10 +313,17 @@ struct UploadLiveTests {  // swiftlint:disable:this type_body_length
 
       let resumed = try await waitForUploadState(
         app, account: email, name: name, minimumResumed: 1, timeout: 120)
+      let resumedFrom = resumed.resumedFrom ?? 0
       print(
-        "UPLOAD-18: resumed at \(String(describing: resumed.resumedFrom)) of \(resumed.total) bytes"
+        "UPLOAD-18: last saw \(lastSeen) bytes before quitting; resumed at \(resumedFrom) of \(resumed.total) bytes"
       )
-      #expect((resumed.resumedFrom ?? 0) > 0, "the SDK started the upload again from zero")
+      #expect(resumedFrom > 0, "the SDK started the upload again from zero")
+      // The SDK commits cached transfer bytes in chunks; allow one megabyte
+      // that the last progress tick had not reached the cache yet.
+      #expect(
+        resumedFrom >= lastSeen - 1_048_576,
+        "the SDK resumed at \(resumedFrom), behind the \(lastSeen) bytes already seen"
+      )
 
       let row = try await waitForUploadRow(
         app, account: email, path: "\(runPath)/\(name)", timeout: 600)

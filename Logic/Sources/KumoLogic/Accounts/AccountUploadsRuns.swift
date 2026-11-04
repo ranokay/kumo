@@ -5,7 +5,8 @@ extension AccountUploads {
   func start(
     _ call: Call,
     callID: UUID,
-    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void,
+    after release: Task<Void, Never>? = nil
   ) -> Run {
     let id = UUID()
     completed[call.item] = nil
@@ -27,7 +28,8 @@ extension AccountUploads {
       guard let self else {
         return Result<StoredItem?, any Error>.failure(UploadFailure.superseded)
       }
-      return await self.perform(run: id, claim: claim, call: call, token: token)
+      return await self.perform(
+        run: id, claim: claim, call: call, token: token, after: release)
     }
     return Run(
       id: id,
@@ -79,9 +81,11 @@ extension AccountUploads {
     run id: UUID,
     claim: UUID,
     call: Call,
-    token: MegaUploadToken?
+    token: MegaUploadToken?,
+    after release: Task<Void, Never>?
   ) async -> Result<StoredItem?, any Error> {
     await pending.begin()
+    await release?.value
     do {
       let node = try await uploadNode(run: id, call: call, token: token)
       return await finish(
@@ -104,11 +108,14 @@ extension AccountUploads {
   ) async -> Result<StoredItem?, any Error> {
     guard let current = running[call.item], current.id == id else {
       // A newer run replaced this one. Its waiters already moved to the newer
-      // run, so this attempt only releases its own pending work.
+      // run, so this attempt only releases its own pending work and the claim
+      // generation that run may have passed on.
       await pending.end()
       if call.kind == .file {
         sleepPrevention.uploadFinished()
       }
+      let held = claims.end(call.item, generation: claim)
+      callbacks.releaseHeld(held)
       return .failure(UploadFailure.superseded)
     }
     let hasWaiters = !current.waiters.isEmpty
@@ -141,7 +148,8 @@ extension AccountUploads {
           identifier: call.item,
           templateIdentifier: call.template,
           node: node,
-          parent: call.targetParent,
+          parent: call.targetDestination.parentIdentifier,
+          inTrash: call.targetDestination == .trash,
           now: clock.now
         )
         row = committed
@@ -154,11 +162,11 @@ extension AccountUploads {
         try ItemStoreWriter(url: storeURL).recordUnclaimed(
           identifier: call.item,
           templateIdentifier: call.template,
-          parent: call.targetParent,
+          parent: call.targetDestination.parentIdentifier,
           node: node,
           oldHandle: call.oldHandle,
-          stampSize: call.kind == .file ? call.stamp.size : nil,
-          stampModified: call.kind == .file ? call.stamp.modified : nil,
+          stamp: call.kind == .file ? call.stamp : nil,
+          inTrash: call.targetDestination == .trash,
           now: clock.now
         )
         if call.template != nil {

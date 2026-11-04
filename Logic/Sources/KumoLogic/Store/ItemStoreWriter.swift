@@ -5,7 +5,7 @@ import SQLite3
 /// mints the store's epoch and writes the first full fetch, then applies each
 /// MEGA change batch as one journal transaction (ADR-0004). Every write opens
 /// its own connection, so no SQLite handle crosses an isolation boundary.
-public struct ItemStoreWriter: Sendable {
+public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_length
   public let url: URL
 
   public init(url: URL) throws {
@@ -23,6 +23,24 @@ public struct ItemStoreWriter: Sendable {
     try ItemStoreDatabase.addColumnIfNeeded(
       handle,
       table: "items",
+      column: "in_trash",
+      definition: "INTEGER NOT NULL DEFAULT 0"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "pending_uploads",
+      column: "stamp_size",
+      definition: "INTEGER"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "pending_uploads",
+      column: "stamp_modified",
+      definition: "INTEGER"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "unclaimed_uploads",
       column: "in_trash",
       definition: "INTEGER NOT NULL DEFAULT 0"
     )

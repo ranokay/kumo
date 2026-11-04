@@ -3,10 +3,12 @@ import Testing
 
 @testable import KumoLogic
 
+// The claim rules share one fixture and read best together.
+// swiftlint:disable file_length
 /// UPLOAD-15: every retry path applies the call's name and parent, claims the
 /// marker once and leaves no marker behind.
 @Suite("Account upload claims")
-struct AccountUploadClaimTests {
+struct AccountUploadClaimTests {  // swiftlint:disable:this type_body_length
   @Test("UPLOAD-15: a creation retry claims and renames in one journal entry")
   func aCreationRetryClaimsAndRenames() async throws {
     let harness = try makeHarness()
@@ -87,6 +89,300 @@ struct AccountUploadClaimTests {
     let node = try #require(children.first { $0.handle == row.handle })
     #expect(node.name == "renamed.csv")
     try? await client.logout()
+  }
+
+  @Test("UPLOAD-15: a stale marker stays hidden until the new content commits")
+  func aStaleMarkerStaysHidden() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let template = UUID().uuidString
+    let pending = try await harness.engine.beginCreation(
+      template: template,
+      parent: documents.identifier,
+      name: "hidden-until-commit.txt",
+      kind: .file
+    )
+    let staged = try stageUpload(Data("first".utf8), for: pending.identifier, in: harness)
+    let marker = try await finishWithNoCall(
+      harness, item: pending.identifier, template: template,
+      parent: documents.identifier, name: "hidden-until-commit.txt", staged: staged)
+    let anchor = try reader.anchor()
+
+    let newer = Data("the newer save is longer than the first".utf8)
+    try newer.write(to: staged)
+    harness.server.uploads.holdNextUpload()
+    let call = Task {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: template,
+        parent: documents.identifier,
+        name: "hidden-until-commit.txt",
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeld())
+    #expect(try reader.anchor().sequence == anchor.sequence, "the new upload changed the journal")
+    #expect(try reader.item(pending.identifier) == nil)
+    #expect(try reader.unclaimedUpload(identifier: pending.identifier) == marker)
+
+    harness.server.uploads.releaseUploads()
+    let row = try await call.value
+    #expect(row.size == Int64(newer.count))
+    #expect(try reader.anchor().sequence == anchor.sequence + 1)
+    #expect(try reader.unclaimedUpload(identifier: pending.identifier) == nil)
+  }
+
+  @Test("UPLOAD-15: a failed call leaves the stale marker in place")
+  func aFailedCallKeepsTheMarker() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let pending = try await harness.engine.beginCreation(
+      template: UUID().uuidString,
+      parent: documents.identifier,
+      name: "still-hidden.txt",
+      kind: .file
+    )
+    let staged = try stageUpload(Data("first".utf8), for: pending.identifier, in: harness)
+    let marker = try await finishWithNoCall(
+      harness, item: pending.identifier, template: nil,
+      parent: documents.identifier, name: "still-hidden.txt", staged: staged)
+    try Data("newer".utf8).write(to: staged)
+    var failure: (any Error)?
+    do {
+      _ = try await harness.engine.upload(
+        item: pending.identifier,
+        template: nil,
+        parent: documents.identifier,
+        name: "still-hidden.txt",
+        kind: .file,
+        stagedPath: harness.uploadsDirectory.appendingPathComponent("not-this-item")
+      )
+    } catch {
+      failure = error
+    }
+    #expect(failure as? UploadFailure == .invalidStagingPath)
+    #expect(try reader.unclaimedUpload(identifier: pending.identifier) == marker)
+    #expect(try reader.item(pending.identifier) == nil)
+  }
+
+  @Test("UPLOAD-15: a claim keeps a rename another writer made while the marker waited")
+  func aClaimKeepsASecondWritersRename() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let pending = try await harness.engine.beginCreation(
+      template: UUID().uuidString,
+      parent: documents.identifier,
+      name: "before-rename.txt",
+      kind: .file
+    )
+    let staged = try stageUpload(Data("claim me".utf8), for: pending.identifier, in: harness)
+    let marker = try await finishWithNoCall(
+      harness, item: pending.identifier, template: nil,
+      parent: documents.identifier, name: "before-rename.txt", staged: staged)
+
+    let writer = try await uploadSecondClient(harness)
+    let renamed = try await writer.rename(marker.node.handle, to: "renamed-elsewhere.txt")
+    #expect(renamed.name == "renamed-elsewhere.txt")
+    try? await writer.logout()
+
+    let row = try await harness.engine.upload(
+      item: pending.identifier,
+      template: nil,
+      parent: documents.identifier,
+      name: "before-rename.txt",
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(row.handle == marker.node.handle)
+    #expect(row.name == "renamed-elsewhere.txt", "the claim renamed MEGA's newer state back")
+    #expect(try reader.item(pending.identifier)?.name == "renamed-elsewhere.txt")
+    #expect(try reader.unclaimedUpload(identifier: pending.identifier) == nil)
+  }
+
+  @Test("UPLOAD-15: a claim on a node another writer removed uploads the content again")
+  func aClaimOnARemovedNodeUploadsAgain() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let pending = try await harness.engine.beginCreation(
+      template: UUID().uuidString,
+      parent: documents.identifier,
+      name: "removed-elsewhere.txt",
+      kind: .file
+    )
+    let contents = Data("upload me again".utf8)
+    let staged = try stageUpload(contents, for: pending.identifier, in: harness)
+    let marker = try await finishWithNoCall(
+      harness, item: pending.identifier, template: nil,
+      parent: documents.identifier, name: "removed-elsewhere.txt", staged: staged)
+
+    let writer = try await uploadSecondClient(harness)
+    try await writer.remove(marker.node.handle)
+    try? await writer.logout()
+
+    let row = try await harness.engine.upload(
+      item: pending.identifier,
+      template: nil,
+      parent: documents.identifier,
+      name: "removed-elsewhere.txt",
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(row.handle != marker.node.handle)
+    #expect(row.size == Int64(contents.count))
+    #expect(try reader.unclaimedUpload(identifier: pending.identifier) == nil)
+    #expect(harness.server.uploads.uploadRequests(named: "removed-elsewhere.txt") == 2)
+  }
+
+  @Test("UPLOAD-15: a same-size save 1 ms newer is not the marker's content")
+  func aSameSizeNewerSaveIsStale() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let pending = try await harness.engine.beginCreation(
+      template: UUID().uuidString,
+      parent: documents.identifier,
+      name: "same-bytes.txt",
+      kind: .file
+    )
+    let contents = Data(repeating: 0x41, count: 32)
+    let staged = try stageUpload(contents, for: pending.identifier, in: harness)
+    let stamp = try uploadStamp(staged)
+    let originalDate = try #require(
+      FileManager.default.attributesOfItem(atPath: staged.path)[.modificationDate] as? Date)
+    let marker = try await finishWithNoCall(
+      harness, item: pending.identifier, template: nil,
+      parent: documents.identifier, name: "same-bytes.txt", staged: staged)
+    #expect(marker.stamp == stamp, "the marker lost the stamp's precision")
+
+    let newer = Data(repeating: 0x42, count: 32)
+    try newer.write(to: staged)
+    try FileManager.default.setAttributes(
+      [.modificationDate: originalDate.addingTimeInterval(0.001)],
+      ofItemAtPath: staged.path)
+    let row = try await harness.engine.upload(
+      item: pending.identifier,
+      template: nil,
+      parent: documents.identifier,
+      name: "same-bytes.txt",
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(row.size == 32)
+    #expect(harness.server.uploads.uploadRequests(named: "same-bytes.txt") == 2)
+    #expect(try reader.unclaimedUpload(identifier: pending.identifier) == nil)
+    let client = try await uploadSecondClient(harness)
+    let children = try await client.children(of: documents.handle)
+    #expect(children.contains { $0.handle == row.handle && $0.size == 32 })
+    try? await client.logout()
+  }
+
+  @Test("UPLOAD-15: the 24-hour sweep skips an item whose new upload is running")
+  func aSweepSkipsARunningUpload() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let pending = try await harness.engine.beginCreation(
+      template: UUID().uuidString,
+      parent: documents.identifier,
+      name: "still-uploading.txt",
+      kind: .file
+    )
+    let staged = try stageUpload(Data("first".utf8), for: pending.identifier, in: harness)
+    let marker = try await finishWithNoCall(
+      harness, item: pending.identifier, template: nil,
+      parent: documents.identifier, name: "still-uploading.txt", staged: staged)
+    try Data("the newer save is longer".utf8).write(to: staged)
+    harness.server.uploads.holdNextUpload()
+    let call = Task {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: nil,
+        parent: documents.identifier,
+        name: "still-uploading.txt",
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeld())
+    harness.clock.advance(by: AccountUploads.strayLifetime + 1)
+    await harness.engine.sweepStrayUploads()
+    #expect(try reader.unclaimedUpload(identifier: pending.identifier) == marker)
+    #expect(harness.server.rubbishBinHandles(for: harness.fixture.account.email).isEmpty)
+
+    harness.server.uploads.releaseUploads()
+    // Advancing the clock also timed out the call; the transfer finishes with
+    // no waiter and leaves the newer marker.
+    _ = try? await call.value
+    let deadline = Date().addingTimeInterval(3)
+    var newer = try? reader.unclaimedUpload(identifier: pending.identifier)
+    while newer?.node.size != Int64("the newer save is longer".utf8.count), Date() < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+      newer = try? reader.unclaimedUpload(identifier: pending.identifier)
+    }
+    #expect(newer?.node.size == Int64("the newer save is longer".utf8.count))
+    #expect(harness.server.rubbishBinHandles(for: harness.fixture.account.email).isEmpty)
+  }
+
+  @Test("UPLOAD-16: a delete during a stale marker's upload trashes the newest save")
+  func aDeleteDuringAStaleUploadTrashesTheNewestSave() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let documents = context.documents
+    let pending = try await harness.engine.beginCreation(
+      template: UUID().uuidString,
+      parent: documents.identifier,
+      name: "deleted-during.txt",
+      kind: .file
+    )
+    let staged = try stageUpload(Data("first".utf8), for: pending.identifier, in: harness)
+    _ = try await finishWithNoCall(
+      harness, item: pending.identifier, template: nil,
+      parent: documents.identifier, name: "deleted-during.txt", staged: staged)
+    let newer = Data("the newest save survives until the delete".utf8)
+    try newer.write(to: staged)
+    harness.server.uploads.holdNextUpload()
+    let call = Task {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: nil,
+        parent: documents.identifier,
+        name: "deleted-during.txt",
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeld())
+    let deletion = Task {
+      try await harness.engine.deleteItem(item: pending.identifier, recursive: false)
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    harness.server.uploads.releaseUploads()
+    let row = try await call.value
+    try await deletion.value
+    #expect(row.size == Int64(newer.count))
+    #expect(try reader.item(pending.identifier)?.inTrash == true)
+    #expect(
+      harness.server.rubbishBinHandles(for: harness.fixture.account.email)
+        .contains(row.handle))
   }
 
   @Test("UPLOAD-15: a retry with new content uploads over the marker and leaves none")

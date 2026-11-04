@@ -217,6 +217,90 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     #expect(completion.item?.filename == "renamed.csv")
   }
 
+  @Test("UPLOAD-11: a plain save forwards the row's name, not a stale one")
+  func aPlainSaveForwardsTheRowsName() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "stale.csv")
+    let item = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "stale.csv",
+      contentType: .commaSeparatedText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().modifyItem(
+      item,
+      baseVersion: NSFileProviderItemVersion(
+        contentVersion: Data("000000000000c100".utf8),
+        metadataVersion: Data()
+      ),
+      changedFields: [.contents],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(completion.wait())
+    #expect(completion.error == nil)
+    let upload = try #require(app.uploadRequests.first)
+    #expect(upload.name == "budget.csv", "a stale Finder name reached the app")
+    #expect(upload.renames == false)
+    #expect(upload.moves == false)
+    #expect(upload.targetName == "budget.csv")
+  }
+
+  @Test("UPLOAD-11: a save whose parent is the Trash forwards the Trash container")
+  func aSaveInTheTrashForwardsTheContainer() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "budget.csv")
+    let item = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      parent: NSFileProviderItemIdentifier.trashContainer,
+      filename: "budget.csv",
+      contentType: .commaSeparatedText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().modifyItem(
+      item,
+      baseVersion: NSFileProviderItemVersion(
+        contentVersion: Data("000000000000c100".utf8),
+        metadataVersion: Data()
+      ),
+      changedFields: [.contents, .parentItemIdentifier],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(completion.wait())
+    #expect(completion.error == nil)
+    let upload = try #require(app.uploadRequests.first)
+    #expect(upload.parent == FinderContainer.trashIdentifier)
+    #expect(upload.moves == true)
+    #expect(upload.renames == false)
+    #expect(upload.targetParent == fixture.folderIdentifier.hex)
+  }
+
   @Test("UPLOAD-18: an upload call whose app dies starts Kumo again")
   func anOpenUploadStartsKumoAgain() throws {
     let fixture = try ExtensionFixture()

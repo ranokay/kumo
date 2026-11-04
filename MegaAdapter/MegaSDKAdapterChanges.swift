@@ -11,31 +11,10 @@ extension MegaSDKAdapter {
     as token: MegaUploadToken,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> MegaNode {
-    if let info = uploadActivity.withLock({ $0[url.path]?.info }) {
-      return try await joinActiveUpload(info, progress: progress)
-    }
-    return try await startUpload(at: url, named: name, in: parent, as: token, progress: progress)
-  }
-
-  /// A retry that reaches the app before the SDK's resumed transfer did still
-  /// joins that transfer instead of uploading the same bytes again.
-  private func joinActiveUpload(
-    _ info: MegaActiveUpload,
-    progress: @escaping @Sendable (MegaTransferProgress) -> Void
-  ) async throws -> MegaNode {
-    let join = UUID()
-    progress(MegaTransferProgress(transferred: info.transferred, total: info.total))
-    return try await withCheckedThrowingContinuation { continuation in
-      let joined = uploadActivity.withLock { activity -> Bool in
-        guard var current = activity[info.path.path] else { return false }
-        current.joins[join] = UploadJoin(progress: progress, continuation: continuation)
-        activity[info.path.path] = current
-        return true
-      }
-      if !joined {
-        continuation.resume(throwing: MegaError.cancelled)
-      }
-    }
+    // Whether to join a resumed transfer is the engine's decision: it compares
+    // the durable stamp of the bytes the transfer holds with this call's clone.
+    try await startUpload(
+      at: url, named: name, in: parent, as: token, progress: progress)
   }
 
   private func startUpload(
@@ -89,36 +68,24 @@ extension MegaSDKAdapter {
       transferred: transferred,
       total: total
     )
-    let joined = uploadActivity.withLock { activity -> Bool in
-      if var current = activity[path] {
-        current.info = info
-        activity[path] = current
-        return !current.joins.isEmpty
-      }
+    uploadActivity.withLock { activity in
       activity[path] = UploadActivity(info: info)
-      return false
     }
-    if !joined {
-      uploadResumptionContinuation.yield(.started(info))
-    }
+    uploadResumptionContinuation.yield(.started(info))
   }
 
   func resumedUploadProgress(path: String, transferred: Int64, total: Int64) {
     let url = URL(fileURLWithPath: path)
-    let joins = uploadActivity.withLock { activity in
-      guard var current = activity[path] else { return [UploadJoin]() }
-      current.info = MegaActiveUpload(
-        path: current.info.path,
-        name: current.info.name,
-        parent: current.info.parent,
-        transferred: transferred,
-        total: total
-      )
-      activity[path] = current
-      return Array(current.joins.values)
-    }
-    for join in joins {
-      join.progress(MegaTransferProgress(transferred: transferred, total: total))
+    uploadActivity.withLock { activity in
+      guard let current = activity[path] else { return }
+      activity[path] = UploadActivity(
+        info: MegaActiveUpload(
+          path: current.info.path,
+          name: current.info.name,
+          parent: current.info.parent,
+          transferred: transferred,
+          total: total
+        ))
     }
     uploadResumptionContinuation.yield(
       .progress(path: url, transferred: transferred, total: total))
@@ -135,47 +102,39 @@ extension MegaSDKAdapter {
     let finished = uploadActivity.withLock { activity -> UploadActivity? in
       activity.removeValue(forKey: path)
     }
-    guard let finished else { return }
+    guard finished != nil else { return }
+    let waiters = uploadFinishWaiters.withLock {
+      $0.removeValue(forKey: path) ?? []
+    }
     let error: MegaError? =
       cancelled ? .cancelled : failure.map { Self.generalError($0) }
     if let error {
-      for join in finished.joins.values {
-        join.continuation.resume(throwing: error)
-      }
+      for waiter in waiters { waiter.resume() }
       uploadResumptionContinuation.yield(
         .finished(path: url, node: nil, cancelled: cancelled, failure: error))
       return
     }
     guard node != MegaHandle(MegaSDKAdapter.megaInvalidHandle) else {
-      for join in finished.joins.values {
-        join.continuation.resume(throwing: MegaError.nodeNotFound(node))
-      }
+      for waiter in waiters { waiter.resume() }
       uploadResumptionContinuation.yield(
         .finished(path: url, node: nil, cancelled: false, failure: .nodeNotFound(node)))
       return
     }
     let continuation = uploadResumptionContinuation
     client.node(withHandle: node.rawValue) { value, failure in
+      for waiter in waiters { waiter.resume() }
       let mapped = value.map(Self.node)
       if let failure {
-        let error = Self.generalError(failure)
-        for join in finished.joins.values {
-          join.continuation.resume(throwing: error)
-        }
         continuation.yield(
-          .finished(path: url, node: nil, cancelled: false, failure: error))
+          .finished(
+            path: url, node: nil, cancelled: false,
+            failure: Self.generalError(failure)))
         return
       }
       guard let mapped else {
-        for join in finished.joins.values {
-          join.continuation.resume(throwing: MegaError.nodeNotFound(node))
-        }
         continuation.yield(
           .finished(path: url, node: nil, cancelled: false, failure: .nodeNotFound(node)))
         return
-      }
-      for join in finished.joins.values {
-        join.continuation.resume(returning: mapped)
       }
       continuation.yield(.finished(path: url, node: mapped, cancelled: false, failure: nil))
     }
@@ -189,38 +148,58 @@ extension MegaSDKAdapter {
     uploadActivity.withLock { $0.values.map(\.info) }
   }
 
-  // The protocol's cancel is async; the SDK call is synchronous.
-  // swiftlint:disable:next async_without_await
+  /// Stops the SDK transfer at `path` and returns once its finish has arrived,
+  /// so a new run cannot start while the old transfer still occupies the path.
   public func cancelActiveUpload(at path: URL) async {
-    client.cancelActiveUpload(atPath: path.path)
+    let key = path.path
+    let registered = uploadActivity.withLock { activity -> Bool in
+      guard activity[key] != nil else { return false }
+      client.cancelActiveUpload(atPath: key)
+      return true
+    }
+    guard registered else { return }
+    await withCheckedContinuation { continuation in
+      let waiting = uploadActivity.withLock { activity in
+        guard activity[key] != nil else { return false }
+        uploadFinishWaiters.withLock { $0[key, default: []].append(continuation) }
+        return true
+      }
+      if !waiting {
+        continuation.resume()
+      }
+    }
   }
 
   public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
     let accepted = client.setUploadSpeedLimit(bytesPerSecond)
-    uploadThrottle?.cancel()
-    uploadThrottle = nil
-    client.setUploadsPaused(false)
-    guard bytesPerSecond > 0 else { return accepted }
-    // The SDK's speed limit is the first choice; this duty cycle bounds the
-    // average when a native transfer ignores it. Ten seconds is well inside
-    // Kumo's 30-second stall rule.
-    let duty = min(max(Double(bytesPerSecond) / 10_000_000, 0.05), 1)
-    let client = self.client
-    uploadThrottle = Task {
-      while !Task.isCancelled {
-        client.setUploadsPaused(false)
-        try? await Task.sleep(for: .seconds(10 * duty))
-        client.setUploadsPaused(true)
-        try? await Task.sleep(for: .seconds(10 * (1 - duty)))
-      }
+    #if KUMO_DEBUG
+      uploadThrottle?.cancel()
+      uploadThrottle = nil
       client.setUploadsPaused(false)
-    }
+      guard bytesPerSecond > 0 else { return accepted }
+      // The SDK's speed limit is the first choice; this duty cycle bounds the
+      // average when a native transfer ignores it. Ten seconds is well inside
+      // Kumo's 30-second stall rule.
+      let duty = min(max(Double(bytesPerSecond) / 10_000_000, 0.05), 1)
+      let client = self.client
+      uploadThrottle = Task {
+        while !Task.isCancelled {
+          client.setUploadsPaused(false)
+          try? await Task.sleep(for: .seconds(10 * duty))
+          client.setUploadsPaused(true)
+          try? await Task.sleep(for: .seconds(10 * (1 - duty)))
+        }
+        client.setUploadsPaused(false)
+      }
+    #endif
     return accepted
   }
 
   public func shutdown() {
-    uploadThrottle?.cancel()
-    uploadThrottle = nil
+    #if KUMO_DEBUG
+      uploadThrottle?.cancel()
+      uploadThrottle = nil
+    #endif
     client.shutdown()
   }
 

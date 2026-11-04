@@ -207,6 +207,8 @@ enum ItemStoreDatabase {
       parent_identifier TEXT,
       name TEXT NOT NULL,
       kind TEXT NOT NULL,
+      stamp_size INTEGER,
+      stamp_modified INTEGER,
       created_at INTEGER NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS pending_uploads_template
@@ -233,6 +235,7 @@ enum ItemStoreDatabase {
       old_handle TEXT,
       stamp_size INTEGER,
       stamp_modified INTEGER,
+      in_trash INTEGER NOT NULL DEFAULT 0,
       completed_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS unclaimed_uploads_template

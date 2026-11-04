@@ -400,10 +400,16 @@ extension AccountEdits {
       guard let rubbish = try reader.rubbishHandle() else {
         throw UploadFailure.trashUnavailable
       }
-      _ = try await mega.move(marker.node.handle, to: rubbish)
+      let moved: MegaNode
+      do {
+        moved = try await mega.move(marker.node.handle, to: rubbish)
+      } catch MegaError.nodeNotFound {
+        try? ItemStoreWriter(url: storeURL).deleteUnclaimedUpload(identifier: item)
+        return
+      }
       guard
         let stored = try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
-          identifier: item, inTrash: true, now: clock.now)
+          identifier: item, node: moved, inTrash: true, now: clock.now)
       else {
         throw UploadFailure.itemMissing
       }

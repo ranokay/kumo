@@ -138,7 +138,7 @@ public struct ExtensionRequestRouter: Sendable {
   ) async -> SocketAnswer {
     guard
       case .upload(
-        let id, _, let item, let template, let parent, let name,
+        let id, _, let item, let template, let parent, let name, let renames, let moves,
         let targetParent, let targetName, let kind, let path) = request
     else {
       return .failure(id: request.requestID, reason: "not an upload")
@@ -152,13 +152,14 @@ public struct ExtensionRequestRouter: Sendable {
       let row = try await engine.upload(
         item: identifier,
         template: template,
-        parent: try Self.parent(from: parent),
+        parent: nil,
         name: name,
-        targetParent: try Self.parent(from: targetParent),
+        destination: try Self.destination(from: parent),
+        targetDestination: try Self.destination(from: targetParent),
         targetName: targetName,
         kind: try Self.kind(from: kind),
         stagedPath: path.map { URL(fileURLWithPath: $0) },
-        options: .init(call: id) { progress in
+        options: .init(call: id, renames: renames, moves: moves) { progress in
           send(
             .upload(
               id: id,

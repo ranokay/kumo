@@ -284,8 +284,8 @@ final class FakeExtensionApp: @unchecked Sendable {
   ) -> [SocketMessage] {
     guard
       case .upload(
-        let id, let domain, let item, let template, let parent, let name,
-        let targetParent, let targetName, let kind, let path) = request
+        let id, let domain, let item, let template, let parent, let name, let renames,
+        let moves, let targetParent, let targetName, let kind, let path) = request
     else {
       return []
     }
@@ -298,6 +298,8 @@ final class FakeExtensionApp: @unchecked Sendable {
           template: template,
           parent: parent,
           name: name,
+          renames: renames,
+          moves: moves,
           targetParent: targetParent,
           targetName: targetName,
           kind: kind,

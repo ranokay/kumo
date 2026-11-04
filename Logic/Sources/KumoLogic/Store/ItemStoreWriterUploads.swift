@@ -12,6 +12,7 @@ extension ItemStoreWriter {
     parent: ItemIdentifier?,
     name: String,
     kind: MegaNodeKind,
+    stamp: UploadStamp? = nil,
     now: Date
   ) throws -> PendingUpload {
     let upload = PendingUpload(
@@ -20,6 +21,7 @@ extension ItemStoreWriter {
       parent: parent,
       name: name,
       kind: kind,
+      stamp: stamp,
       createdAt: now
     )
     return try inTransaction { handle in
@@ -37,6 +39,7 @@ extension ItemStoreWriter {
     templateIdentifier: String?,
     node: MegaNode,
     parent: ItemIdentifier?,
+    inTrash: Bool = false,
     now: Date
   ) throws -> StoredItem {
     try inTransaction { handle in
@@ -64,7 +67,9 @@ extension ItemStoreWriter {
           || !ItemStoreChangeApplication.matches(node, parent: parent, existing: existing)
         {
           sequence += 1
-          try writeRow(node, parent: parent, identifier: identifier, sequence: sequence, in: handle)
+          try writeRow(
+            node, parent: parent, inTrash: inTrash, identifier: identifier,
+            sequence: sequence, in: handle)
           try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
         }
         guard let stored = try selectRow(handle, identifier: identifier) else {
@@ -81,7 +86,9 @@ extension ItemStoreWriter {
       }
 
       sequence += 1
-      try insertRow(node, parent: parent, identifier: identifier, sequence: sequence, in: handle)
+      try insertRow(
+        node, parent: parent, inTrash: inTrash, identifier: identifier,
+        sequence: sequence, in: handle)
       try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
       guard let stored = try selectRow(handle, identifier: identifier) else {
         throw ItemStoreError.corruptedRow("uploaded row \(identifier.hex) vanished")
@@ -98,8 +105,8 @@ extension ItemStoreWriter {
     parent: ItemIdentifier?,
     node: MegaNode,
     oldHandle: MegaHandle?,
-    stampSize: Int64?,
-    stampModified: Date?,
+    stamp: UploadStamp?,
+    inTrash: Bool = false,
     now: Date
   ) throws {
     try inTransaction { handle in
@@ -111,8 +118,8 @@ extension ItemStoreWriter {
           parent: parent,
           node: node,
           oldHandle: oldHandle,
-          stampSize: stampSize,
-          stampModified: stampModified,
+          stamp: stamp,
+          inTrash: inTrash,
           completedAt: now
         ),
         in: handle

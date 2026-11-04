@@ -60,6 +60,37 @@ struct AccountUploadDeleteTests {
         .contains(marker.node.handle))
   }
 
+  @Test("UPLOAD-11: a save whose parent is the Trash uploads and stays in the Rubbish Bin")
+  func aSaveInTheTrashStaysThere() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let original = try #require(try reader.item(at: ["Documents", "budget.csv"]))
+    try await harness.engine.deleteItem(item: original.identifier, recursive: false)
+    let trashed = try #require(try reader.item(original.identifier))
+    #expect(trashed.inTrash)
+
+    let contents = Data("the save made after the file reached the Trash".utf8)
+    let staged = try stageUpload(contents, for: original.identifier, in: harness)
+    let row = try await harness.engine.upload(
+      item: original.identifier,
+      template: nil,
+      parent: nil,
+      name: original.name,
+      destination: .trash,
+      targetDestination: .trash,
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(row.inTrash)
+    #expect(row.size == Int64(contents.count))
+    #expect(
+      harness.server.rubbishBinHandles(for: harness.fixture.account.email)
+        .contains(row.handle))
+    #expect(try reader.item(original.identifier)?.inTrash == true)
+  }
+
   @Test("UPLOAD-16: a delete waits for a running upload whose call timed out")
   func aDeleteWaitsForARunningUpload() async throws {
     let harness = try makeHarness()

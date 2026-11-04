@@ -46,7 +46,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     server.addUploadResumptionStream(resumptionStreamID, resumptionContinuation)
     // An SDK that resumes at login reports the transfers it restored. A test
     // may register one before this client exists.
-    for upload in server.activeResumedUploads() {
+    for upload in server.announcedResumedUploads() {
       resumptionContinuation.yield(.started(upload))
     }
     server.addStorageStream(streamID, stateContinuation)

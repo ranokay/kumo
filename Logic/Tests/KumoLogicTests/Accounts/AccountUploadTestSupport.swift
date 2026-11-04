@@ -101,6 +101,13 @@ func finishWithNoCall(
 }
 // swiftlint:enable function_parameter_count
 
+/// The stamp a staged clone would have when the app starts its upload.
+func uploadStamp(_ url: URL) throws -> UploadStamp {
+  let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+  let size = try #require((attributes[.size] as? NSNumber)?.int64Value)
+  return UploadStamp(size: size, modified: attributes[.modificationDate] as? Date)
+}
+
 func waitForUnclaimed(
   _ reader: ItemStoreReader,
   _ identifier: ItemIdentifier,

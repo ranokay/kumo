@@ -11,6 +11,8 @@ extension SocketRequest: Codable {
     case template
     case parent
     case name
+    case renames
+    case moves
     case targetParent
     case targetName
     case itemKind
@@ -81,6 +83,8 @@ extension SocketRequest: Codable {
         template: try container.decodeIfPresent(String.self, forKey: .template),
         parent: parent,
         name: name,
+        renames: try container.decodeIfPresent(Bool.self, forKey: .renames) ?? true,
+        moves: try container.decodeIfPresent(Bool.self, forKey: .moves) ?? true,
         targetParent: try container.decodeIfPresent(String.self, forKey: .targetParent)
           ?? parent,
         targetName: try container.decodeIfPresent(String.self, forKey: .targetName)
@@ -142,8 +146,8 @@ extension SocketRequest: Codable {
       try container.encode(name, forKey: .name)
       try container.encode(kind, forKey: .itemKind)
     case .upload(
-      let id, let domain, let item, let template, let parent, let name,
-      let targetParent, let targetName, let kind, let path):
+      let id, let domain, let item, let template, let parent, let name, let renames,
+      let moves, let targetParent, let targetName, let kind, let path):
       try container.encode(Kind.upload, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
@@ -151,6 +155,8 @@ extension SocketRequest: Codable {
       try container.encodeIfPresent(template, forKey: .template)
       try container.encodeIfPresent(parent, forKey: .parent)
       try container.encode(name, forKey: .name)
+      try container.encode(renames, forKey: .renames)
+      try container.encode(moves, forKey: .moves)
       try container.encodeIfPresent(targetParent, forKey: .targetParent)
       try container.encode(targetName, forKey: .targetName)
       try container.encode(kind, forKey: .itemKind)

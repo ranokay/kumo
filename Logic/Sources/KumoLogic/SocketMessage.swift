@@ -45,6 +45,8 @@ public enum SocketRequest: Sendable, Equatable {
     template: String?,
     parent: String?,
     name: String,
+    renames: Bool,
+    moves: Bool,
     targetParent: String?,
     targetName: String,
     kind: String,
@@ -271,7 +273,7 @@ extension SocketRequest {
       .fetchThumbnails(let id, _, _),
       .cancelThumbnails(let id, _),
       .beginCreation(let id, _, _, _, _, _),
-      .upload(let id, _, _, _, _, _, _, _, _, _),
+      .upload(let id, _, _, _, _, _, _, _, _, _, _, _),
       .modify(let id, _, _, _, _),
       .delete(let id, _, _, _, _):
       return id

@@ -102,6 +102,64 @@ struct AccountUploadStallTests {
     try? await client.logout()
   }
 
+  @Test("UPLOAD-14: a same-size save 1 ms newer supersedes the running upload")
+  // swiftlint:disable:next function_body_length
+  func aSameSizeNewerSaveSupersedes() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let pending = try await harness.engine.beginCreation(
+      template: UUID().uuidString,
+      parent: context.documents.identifier,
+      name: "same-size.txt",
+      kind: .file
+    )
+    let contents = Data(repeating: 0x41, count: 64)
+    let staged = try stageUpload(contents, for: pending.identifier, in: harness)
+    let originalDate = try #require(
+      FileManager.default.attributesOfItem(atPath: staged.path)[.modificationDate] as? Date)
+    harness.server.uploads.holdNextUpload()
+
+    let first = Task {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: nil,
+        parent: context.documents.identifier,
+        name: "same-size.txt",
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeld())
+
+    let newer = Data(repeating: 0x42, count: 64)
+    try newer.write(to: staged)
+    try FileManager.default.setAttributes(
+      [.modificationDate: originalDate.addingTimeInterval(0.001)],
+      ofItemAtPath: staged.path)
+    let second = Task {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: nil,
+        parent: context.documents.identifier,
+        name: "same-size.txt",
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(harness.server.uploads.cancelledUploads == 1, "the older transfer was not stopped")
+    harness.server.uploads.releaseUploads()
+    _ = try? await first.value
+    let row = try await second.value
+    #expect(row.size == Int64(newer.count))
+    #expect(harness.server.uploads.uploadRequests(named: "same-size.txt") == 2)
+    let client = try await uploadSecondClient(harness)
+    let children = try await client.children(of: context.documents.handle)
+    #expect(children.contains { $0.handle == row.handle && $0.size == Int64(newer.count) })
+    try? await client.logout()
+  }
+
   @Test("UPLOAD-17: two Accounts share one sleep assertion")
   // swiftlint:disable:next function_body_length
   func twoAccountsShareTheSleepAssertion() async throws {

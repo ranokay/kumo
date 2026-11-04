@@ -1,4 +1,6 @@
 @preconcurrency import FileProvider
+// The create, modify and change paths share one staging and error mapping.
+// swiftlint:disable file_length
 import Foundation
 import KumoLogic
 
@@ -135,6 +137,7 @@ extension KumoFileProviderExtension {
   // swiftlint:disable:next function_body_length
   func forwardModify(
     _ item: NSFileProviderItem,
+    changedFields: NSFileProviderItemFields,
     contents url: URL?,
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
@@ -164,20 +167,32 @@ extension KumoFileProviderExtension {
       completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
       return progress
     }
-    let parent: ItemIdentifier?
-    if item.parentItemIdentifier == .rootContainer {
-      parent = nil
-    } else if let parsed = ItemIdentifier(hex: item.parentItemIdentifier.rawValue) {
-      parent = parsed
+    let renames = changedFields.contains(.filename)
+    let moves = changedFields.contains(.parentItemIdentifier)
+    let parent: ItemDestination
+    if moves {
+      if item.parentItemIdentifier == .rootContainer {
+        parent = .parent(nil)
+      } else if item.parentItemIdentifier == .trashContainer {
+        parent = .trash
+      } else if let parsed = ItemIdentifier(hex: item.parentItemIdentifier.rawValue) {
+        parent = .parent(parsed)
+      } else {
+        completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+        return progress
+      }
     } else {
-      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
-      return progress
+      parent = row.inTrash ? .trash : .parent(row.parent)
     }
+    let target: ItemDestination = row.inTrash ? .trash : .parent(row.parent)
     let request = ModifyRequest(
       identifier: identifier,
       row: row,
-      name: item.filename,
-      parent: parent,
+      name: renames ? item.filename : row.name,
+      destination: parent,
+      renames: renames,
+      moves: moves,
+      targetDestination: target,
       contents: url,
       connection: connection,
       domainIdentifier: domain.identifier.rawValue,
@@ -216,7 +231,11 @@ private struct ModifyRequest: Sendable {
   let row: StoredItem
   /// What the call asks the item to be after the save.
   let name: String
-  let parent: ItemIdentifier?
+  let destination: ItemDestination
+  let renames: Bool
+  let moves: Bool
+  /// Where the content uploads: the row's current folder or the Trash.
+  let targetDestination: ItemDestination
   let contents: URL
   let connection: AppConnection
   let domainIdentifier: String
@@ -238,6 +257,7 @@ private struct ChangeRequest: Sendable {
   let logger: KumoLogger
 }
 
+// swiftlint:disable:next function_body_length
 private func performCreate(_ request: CreateRequest) {
   do {
     let identifierHex = try request.connection.beginCreation(
@@ -269,6 +289,8 @@ private func performCreate(_ request: CreateRequest) {
         template: request.template,
         parent: request.parent?.hex,
         name: request.name,
+        renames: true,
+        moves: true,
         targetParent: request.parent?.hex,
         targetName: request.name,
         kind: request.kind == .folder ? "folder" : "file",
@@ -304,9 +326,11 @@ private func performModify(_ request: ModifyRequest) {
         domain: request.domainIdentifier,
         item: request.identifier.hex,
         template: nil,
-        parent: request.parent?.hex,
+        parent: uploadParent(request.destination),
         name: request.name,
-        targetParent: request.row.parent?.hex,
+        renames: request.renames,
+        moves: request.moves,
+        targetParent: uploadParent(request.targetDestination),
         targetName: request.row.name,
         kind: "file",
         path: destination.path
@@ -396,5 +420,12 @@ nonisolated final class UploadCompletionBox: @unchecked Sendable {
     _ error: (any Error)?
   ) {
     store(item, fields, shouldFetchContent, error)
+  }
+}
+
+private func uploadParent(_ destination: ItemDestination) -> String? {
+  switch destination {
+  case .trash: return FinderContainer.trashIdentifier
+  case .parent(let identifier): return identifier?.hex
   }
 }

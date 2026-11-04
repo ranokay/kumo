@@ -32,8 +32,6 @@ extension AccountUploads {
       } else {
         parentHandle = root
       }
-      let staged = stagingURL.appendingPathComponent(pending.identifier.hex)
-      let stamp = try? sourceStamp(staged)
       let row = try? reader.item(pending.identifier)
       let claim = claims.begin(
         UploadClaims.Claim(
@@ -43,7 +41,7 @@ extension AccountUploads {
           parent: parentHandle,
           name: pending.name,
           kind: pending.kind,
-          size: pending.kind == .file ? stamp?.size : nil,
+          size: pending.kind == .file ? pending.stamp?.size : nil,
           tracksReload: false
         ))
       primed[pending.identifier] = claim
@@ -65,13 +63,30 @@ extension AccountUploads {
     try ItemStoreWriter(url: storeURL).clearEditMarkers(keeping: Set(running.keys))
   }
 
+  /// Waits until `.started` registers the SDK transfer at the item's path, so a
+  /// call that reaches the app first joins it instead of starting a duplicate.
+  func waitForResumedStart(_ item: ItemIdentifier) async {
+    await withCheckedContinuation { continuation in
+      resumedStartWaiters[item] = continuation
+      let clock = self.clock
+      Task { [weak self] in
+        try? await clock.sleep(for: 5)
+        await self?.expireResumedStart(item)
+      }
+    }
+  }
+
+  private func expireResumedStart(_ item: ItemIdentifier) {
+    resumedStartWaiters.removeValue(forKey: item)?.resume()
+  }
+
   private func handleResumed(
     _ event: MegaUploadResumption,
     mega: any MegaProtocol
-  ) {
+  ) async {
     switch event {
     case .started(let upload):
-      resumedStarted(upload, mega: mega)
+      await resumedStarted(upload, mega: mega)
     case .progress(let path, let transferred, let total):
       guard let item = itemIdentifier(from: path) else { return }
       noteProgress(
@@ -81,17 +96,18 @@ extension AccountUploads {
       )
     case .finished(let path, let node, let cancelled, let failure):
       guard let item = itemIdentifier(from: path) else { return }
-      resumedFinished(
+      await resumedFinished(
         item: item, node: node, cancelled: cancelled, failure: failure, mega: mega)
     }
   }
 
   // A resumed start builds the run and its claim without suspending.
   // swiftlint:disable:next function_body_length
-  private func resumedStarted(_ upload: MegaActiveUpload, mega: any MegaProtocol) {
+  private func resumedStarted(_ upload: MegaActiveUpload, mega: any MegaProtocol) async {
     guard let item = itemIdentifier(from: upload.path) else { return }
-    // A call that reached the app first already has a run; the adapter's join
-    // gives it the transfer and this event is only byte evidence.
+    resumedStartWaiters.removeValue(forKey: item)?.resume()
+    // A call that reached the app first already has a run; this event is only
+    // byte evidence for it.
     if running[item] != nil {
       resumedInfo[item] = ResumedInfo(
         name: upload.name,
@@ -103,17 +119,22 @@ extension AccountUploads {
       return
     }
     let reader = ItemStoreReader(url: storeURL)
-    let pending = try? reader.pendingUpload(identifier: item)
+    let pendingRow = try? reader.pendingUpload(identifier: item)
     let row = try? reader.item(item)
-    let parent: ItemIdentifier?
-    if let storedParent = pending?.parent ?? row?.parent {
-      parent = storedParent
+    let name = pendingRow?.name ?? upload.name
+    let kind = pendingRow?.kind ?? .file
+    // The stamp is the content the transfer started from, written when that
+    // call began. A newer save has already replaced the clone by now, and an
+    // older store has no stamp at all; neither may match it.
+    let stamp = kind == .file ? (pendingRow?.stamp ?? .unknown) : .folder
+    let destination: ItemDestination
+    if row?.inTrash == true {
+      destination = .trash
+    } else if let parent = pendingRow?.parent ?? row?.parent {
+      destination = .parent(parent)
     } else {
-      parent = (try? reader.item(handle: upload.parent))?.identifier
+      destination = .parent((try? reader.item(handle: upload.parent))?.identifier)
     }
-    let name = pending?.name ?? upload.name
-    let kind = pending?.kind ?? .file
-    let stamp = kind == .file ? (try? sourceStamp(upload.path)) ?? .folder : .folder
     let oldHandle = row?.handle
     let claim = claims.begin(
       UploadClaims.Claim(
@@ -123,30 +144,34 @@ extension AccountUploads {
         parent: upload.parent,
         name: name,
         kind: kind,
-        size: kind == .file ? stamp.size : nil
+        size: kind == .file ? pendingRow?.stamp?.size : nil
       ))
     if kind == .file {
       sleepPrevention.uploadStarted()
     }
     let call = Call(
       item: item,
-      template: pending?.templateIdentifier,
-      targetParent: parent,
+      template: pendingRow?.templateIdentifier,
+      targetDestination: destination,
       parentHandle: upload.parent,
       targetName: name,
+      baseName: row?.name ?? name,
+      baseDestination: row.map(AccountEdits.currentDestination) ?? destination,
       kind: kind,
       stagedPath: kind == .file ? upload.path : nil,
       stamp: stamp,
       oldHandle: oldHandle,
       mega: mega
     )
+    await pending.begin()
     let id = UUID()
-    let task = Task { [weak self] in
-      guard let self else {
-        return Result<StoredItem?, any Error>.failure(UploadFailure.superseded)
-      }
-      return await self.performResumed(run: id, claim: claim, call: call)
+    let (finishSignal, finishContinuation) = AsyncStream.makeStream(of: Void.self)
+    let task = Task {
+      for await _ in finishSignal {}
+      return Result<StoredItem?, any Error>.failure(UploadFailure.superseded)
     }
+    resumedRuns[upload.path.path] = ResumedRun(
+      id: id, claim: claim, call: call, signal: finishContinuation)
     running[item] = Run(
       id: id,
       name: name,
@@ -175,13 +200,14 @@ extension AccountUploads {
     )
   }
 
+  // swiftlint:disable:next function_body_length
   private func resumedFinished(
     item: ItemIdentifier,
     node: MegaNode?,
     cancelled: Bool,
     failure: MegaError?,
     mega: any MegaProtocol
-  ) {
+  ) async {
     if let info = resumedInfo[item] {
       resumedInfo[item] = ResumedInfo(
         name: info.name,
@@ -191,35 +217,40 @@ extension AccountUploads {
         running: false
       )
     }
-    if let waiter = resumedWaiters.removeValue(forKey: item) {
-      if let node, !cancelled {
-        waiter.resume(returning: .success(node))
-      } else {
-        waiter.resume(returning: .failure(failure ?? .cancelled))
-      }
+    resumedStartWaiters.removeValue(forKey: item)?.resume()
+    let path = stagingURL.appendingPathComponent(item.hex)
+    if let run = resumedRuns.removeValue(forKey: path.path) {
+      let error: (any Error)? = cancelled ? (failure ?? MegaError.cancelled) : failure
+      _ = await finish(
+        run: run.id,
+        claim: run.claim,
+        call: run.call,
+        node: cancelled ? nil : node,
+        error: error
+      )
+      run.signal.finish()
       return
     }
     // A finish whose start was missed still leaves the finished node unclaimed.
     guard running[item] == nil, let node, !cancelled else { return }
     let reader = ItemStoreReader(url: storeURL)
-    let pending = try? reader.pendingUpload(identifier: item)
+    let pendingRow = try? reader.pendingUpload(identifier: item)
     let row = try? reader.item(item)
-    let parent = pending?.parent ?? row?.parent
-    let kind = pending?.kind ?? node.kind
-    let staged = stagingURL.appendingPathComponent(item.hex)
-    let stamp = kind == .file ? (try? sourceStamp(staged)) ?? .folder : .folder
+    let parent = pendingRow?.parent ?? row?.parent
+    let kind = pendingRow?.kind ?? node.kind
+    let stamp = kind == .file ? (pendingRow?.stamp ?? .unknown) : .folder
     do {
       try ItemStoreWriter(url: storeURL).recordUnclaimed(
         identifier: item,
-        templateIdentifier: pending?.templateIdentifier,
+        templateIdentifier: pendingRow?.templateIdentifier,
         parent: parent,
         node: node,
         oldHandle: row?.handle,
-        stampSize: kind == .file ? stamp.size : nil,
-        stampModified: kind == .file ? stamp.modified : nil,
+        stamp: kind == .file ? stamp : nil,
+        inTrash: row?.inTrash ?? false,
         now: clock.now
       )
-      if pending?.templateIdentifier != nil {
+      if pendingRow?.templateIdentifier != nil {
         scheduleStraySweep(item: item, mega: mega)
       }
       logger?.info(
@@ -229,24 +260,6 @@ extension AccountUploads {
       )
     } catch {
       logger?.error("app failed to record a resumed upload", .error(error))
-    }
-  }
-
-  func performResumed(
-    run id: UUID,
-    claim: UUID,
-    call: Call
-  ) async -> Result<StoredItem?, any Error> {
-    await pending.begin()
-    let result = await withCheckedContinuation {
-      (continuation: CheckedContinuation<Result<MegaNode, MegaError>, Never>) in
-      resumedWaiters[call.item] = continuation
-    }
-    switch result {
-    case .success(let node):
-      return await finish(run: id, claim: claim, call: call, node: node, error: nil)
-    case .failure(let error):
-      return await finish(run: id, claim: claim, call: call, node: nil, error: error)
     }
   }
 

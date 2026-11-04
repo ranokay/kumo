@@ -105,6 +105,9 @@ extension FakeMegaServer {
       account: &account
     )
     let oldChange = applyVersioning(existing: existing, node: node, account: &account)
+    if parent == account.rubbishHandle {
+      account.rubbishBin.insert(node.handle)
+    }
     state.accounts[email] = account
     return PreparedUpload(
       node: node,

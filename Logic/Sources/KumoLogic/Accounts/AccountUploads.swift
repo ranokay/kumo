@@ -74,40 +74,22 @@ public struct UploadState: Sendable, Equatable {
 /// register here as runs too, so a retry, a newer save and `deleteItem` all see
 /// them.
 actor AccountUploads {  // swiftlint:disable:this type_body_length
-  /// What the staged clone was when the call arrived. An APFS clone keeps the
-  /// source's modification time; replacing it changes the inode but keeps the
-  /// date, so the date and size tell a replay from a newer save.
-  struct SourceStamp: Sendable, Equatable {
-    let size: Int64
-    let modified: Date?
-
-    static let folder = SourceStamp(size: -1, modified: nil)
-
-    /// A clone of the same source keeps its modification date. Filesystem
-    /// timestamp rounding differs from the reported attribute's precision, so
-    /// a replay matches within one second; a new save is past that.
-    static func == (lhs: SourceStamp, rhs: SourceStamp) -> Bool {
-      guard lhs.size == rhs.size else { return false }
-      switch (lhs.modified, rhs.modified) {
-      case (nil, nil): return true
-      case (let left?, let right?): return abs(left.timeIntervalSince(right)) <= 1
-      default: return false
-      }
-    }
-  }
-
   /// Everything one run needs. It also carries the MEGA client, so a run never
   /// reads an engine field after its caller returns.
   struct Call: Sendable {
     let item: ItemIdentifier
     let template: String?
     /// The folder the content uploads into, and the name it uploads under.
-    let targetParent: ItemIdentifier?
+    let targetDestination: ItemDestination
     let parentHandle: MegaHandle
     let targetName: String
+    /// Where this upload started from, so a call that asks for no change keeps
+    /// a newer state MEGA already holds.
+    let baseName: String
+    let baseDestination: ItemDestination
     let kind: MegaNodeKind
     let stagedPath: URL?
-    let stamp: SourceStamp
+    let stamp: UploadStamp
     let oldHandle: MegaHandle?
     let mega: any MegaProtocol
   }
@@ -116,11 +98,15 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     let item: ItemIdentifier
     let template: String?
     /// What the call asks the item to be after the upload.
-    let parent: ItemIdentifier?
+    let destination: ItemDestination
     let name: String
+    /// True only when the call itself asked for the name or the parent to
+    /// change. A retry that carries the row's values asks for neither.
+    let renames: Bool
+    let moves: Bool
     /// Where the content goes. A saved edit uploads over the row's own name and
     /// parent, so a rename never becomes a new file.
-    let targetParent: ItemIdentifier?
+    let targetDestination: ItemDestination
     let targetName: String
     let kind: MegaNodeKind
     let stagedPath: URL?
@@ -131,7 +117,11 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       template: String?,
       parent: ItemIdentifier?,
       name: String,
+      destination: ItemDestination? = nil,
+      renames: Bool = true,
+      moves: Bool = true,
       targetParent: ItemIdentifier? = nil,
+      targetDestination: ItemDestination? = nil,
       targetName: String? = nil,
       kind: MegaNodeKind,
       stagedPath: URL?,
@@ -139,14 +129,27 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     ) {
       self.item = item
       self.template = template
-      self.parent = parent
+      self.destination = destination ?? .parent(parent)
       self.name = name
-      self.targetParent = targetParent ?? parent
+      self.renames = renames
+      self.moves = moves
+      self.targetDestination = targetDestination ?? .parent(targetParent ?? parent)
       self.targetName = targetName ?? name
       self.kind = kind
       self.stagedPath = stagedPath
       self.call = call
     }
+
+    /// The content folder when the request names one.
+    var targetParent: ItemIdentifier? { targetDestination.parentIdentifier }
+  }
+
+  /// What `upload` answered and where the call started, so the engine applies
+  /// only a name or parent the call asked to change.
+  struct UploadOutcome: Sendable {
+    let row: StoredItem
+    let baseName: String
+    let baseDestination: ItemDestination
   }
 
   struct Waiter {
@@ -157,7 +160,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   struct Run {
     let id: UUID
     let name: String
-    let stamp: SourceStamp
+    let stamp: UploadStamp
     let task: Task<Result<StoredItem?, any Error>, Never>
     let token: MegaUploadToken?
     let path: URL?
@@ -168,6 +171,15 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     var lastTransferred: Int64
     var total: Int64
     let resumedFrom: Int64?
+  }
+
+  /// The transfer a resumed run waits on, kept beside the run so an SDK finish
+  /// still ends it after a newer save has taken the item's slot.
+  struct ResumedRun {
+    let id: UUID
+    let claim: UUID
+    let call: Call
+    let signal: AsyncStream<Void>.Continuation
   }
 
   /// What the debug socket reports about one upload, for UPLOAD-18's byte
@@ -206,8 +218,8 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   /// Claims started from a store marker before the SDK says whether it resumed
   /// the transfer. Their held changes are released once resume settles.
   var primed: [ItemIdentifier: UUID] = [:]
-  var resumedWaiters: [ItemIdentifier: CheckedContinuation<Result<MegaNode, MegaError>, Never>] =
-    [:]
+  var resumedStartWaiters: [ItemIdentifier: CheckedContinuation<Void, Never>] = [:]
+  var resumedRuns: [String: ResumedRun] = [:]
   var resumedInfo: [ItemIdentifier: ResumedInfo] = [:]
   var resumedObserver: Task<Void, Never>?
   var strayTasks: [ItemIdentifier: Task<Void, Never>] = [:]
@@ -288,6 +300,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     )
   }
 
+  // swiftlint:disable cyclomatic_complexity function_body_length
   /// Uploads one item and completes only once MEGA has the node and the row is
   /// written. A retry of the same content attaches to a running upload; a call
   /// whose clone changed supersedes it, so a stale clone never wins.
@@ -295,66 +308,124 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     _ request: UploadRequest,
     mega: any MegaProtocol,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
-  ) async throws -> StoredItem {
+  ) async throws -> UploadOutcome {
     let claim = try await claimUnclaimedIfSameContent(request, mega: mega)
-    if claim == .same {
+    var staleMarker: UnclaimedUpload?
+    switch claim {
+    case .same(let marker):
       if let row = completed[request.item] {
-        return row
+        return UploadOutcome(
+          row: row,
+          baseName: marker.node.name,
+          baseDestination: marker.inTrash ? .trash : .parent(marker.parent)
+        )
       }
+    case .stale(let marker):
+      staleMarker = marker
+    case .none:
+      break
     }
-    if claim != .stale,
+    if case .none = claim,
       let committed = try committedCreation(
         item: request.item, template: request.template, stagedPath: request.stagedPath)
     {
-      return committed
+      return UploadOutcome(
+        row: committed,
+        baseName: committed.name,
+        baseDestination: AccountEdits.currentDestination(committed)
+      )
     }
-    let plan = try makeCall(request, mega: mega)
-    if let adopted = try adoptCreationMEGAAlreadyHad(
-      item: request.item,
-      template: request.template,
-      name: request.targetName,
-      parent: request.targetParent,
-      kind: request.kind,
-      stagedPath: request.stagedPath
-    ) {
-      return adopted
+
+    let reader = ItemStoreReader(url: storeURL)
+    let priorStamp = try reader.pendingUpload(identifier: request.item)?.stamp
+    let plan = try makeCall(request, marker: staleMarker, mega: mega)
+    if staleMarker == nil,
+      let adopted = try adoptCreationMEGAAlreadyHad(
+        item: request.item,
+        template: request.template,
+        name: request.targetName,
+        parent: request.targetParent,
+        kind: request.kind,
+        stagedPath: request.stagedPath
+      )
+    {
+      return UploadOutcome(
+        row: adopted,
+        baseName: adopted.name,
+        baseDestination: AccountEdits.currentDestination(adopted)
+      )
     }
+
+    // The SDK may carry a transfer this process has not registered yet. Its
+    // last durable stamp says what content it holds: the same bytes join it,
+    // newer bytes stop it before this call starts another.
+    if let path = plan.stagedPath, running[plan.item] == nil,
+      mega.activeUploads().contains(where: { $0.path.path == path.path })
+    {
+      if priorStamp != plan.stamp {
+        await mega.cancelActiveUpload(at: path)
+      } else {
+        await waitForResumedStart(plan.item)
+        if running[plan.item] == nil {
+          await mega.cancelActiveUpload(at: path)
+        }
+      }
+    }
+
+    // Every upload leaves a durable marker and the content its transfer
+    // started from, so a crash during a new Version also makes resume
+    // reconcile the tree (ADR-0012).
+    try writePending(plan, request: request)
+
     if var run = running[plan.item], run.stamp == plan.stamp {
       run.sinks[request.call] = progress
       running[plan.item] = run
-      return try await wait(
-        item: plan.item, call: request.call, kind: plan.kind, progress: progress)
+      let row = try await wait(
+        item: plan.item, call: request.call, kind: plan.kind, mega: plan.mega,
+        progress: progress)
+      return UploadOutcome(
+        row: row, baseName: run.name, baseDestination: plan.baseDestination)
     }
     let older = running[plan.item]
     // Take the older run out of the slot and install the newer run, whose
     // claim inherits the held changes, before any suspension. A cancelled
     // older task must never find itself current.
     running[plan.item] = nil
-    let run = start(plan, callID: request.call, progress: progress)
-    running[plan.item] = run
     if let older {
       // The older call's continuations now wait on the newer run.
       resume(older.waiters, result: .failure(UploadFailure.superseded))
-      // A newer save replaces the source file while the older transfer is
-      // still reading it. Stop that transfer in the SDK, resumed or not.
-      older.task.cancel()
-      if let token = older.token {
-        await older.mega.cancelUpload(as: token)
-      } else if let path = older.path {
-        await older.mega.cancelActiveUpload(at: path)
+    }
+    // A newer save replaces the source file while the older transfer is still
+    // reading it. The new run starts only once the SDK reports that transfer
+    // finished, so its bytes cannot mix with the old ones.
+    let release = older.map { old in
+      Task {
+        old.task.cancel()
+        if let token = old.token {
+          await old.mega.cancelUpload(as: token)
+        } else if let path = old.path {
+          await old.mega.cancelActiveUpload(at: path)
+        }
+        _ = await old.task.value
       }
     }
-    return try await wait(
-      item: plan.item, call: request.call, kind: plan.kind, progress: progress)
+    let run = start(plan, callID: request.call, progress: progress, after: release)
+    running[plan.item] = run
+    let row = try await wait(
+      item: plan.item, call: request.call, kind: plan.kind, mega: plan.mega,
+      progress: progress)
+    return UploadOutcome(
+      row: row, baseName: plan.baseName, baseDestination: plan.baseDestination)
   }
+  // swiftlint:enable cyclomatic_complexity function_body_length
 
   /// A marker whose staged clone is the same content is the call's own finished
   /// upload. Claim it and answer the row. A marker with other content is the
-  /// previous save: claim it so the new upload has a base, then upload over it.
+  /// previous save: it stays hidden while the new Version uploads over it.
   private enum MarkerClaim {
     case none
-    case same
-    case stale
+    case same(UnclaimedUpload)
+    case stale(UnclaimedUpload?)
   }
 
   private func claimUnclaimedIfSameContent(
@@ -370,7 +441,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     }
     let marker = try templateMarker ?? reader.unclaimedUpload(identifier: request.item)
     guard let marker else { return .none }
-    let stamp: SourceStamp?
+    let stamp: UploadStamp?
     if request.kind == .file, let stagedPath = request.stagedPath {
       stamp = try sourceStamp(stagedPath)
     } else {
@@ -378,22 +449,15 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     }
     let same =
       request.kind == .folder
-      || marker.matches(size: stamp?.size, modified: stamp?.modified)
+      || (stamp.map(marker.matches) ?? false)
     guard same else {
-      // Keep the finished save visible before the new Version uploads over it.
-      if let row = try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
-        identifier: marker.identifier, now: clock.now)
-      {
-        completed[marker.identifier] = row
-        await callbacks.storeDidChange()
-      }
-      return .stale
+      return .stale(marker)
     }
     guard
       let row = try await claimWithRequestedFields(
         marker, request: request, mega: mega)
     else {
-      return .none
+      return .stale(marker)
     }
     if let stagedPath = request.stagedPath {
       try? FileManager.default.removeItem(at: stagedPath)
@@ -405,51 +469,87 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       .identifier(marker.identifier.hex),
       .identifier(row.handle.hex)
     )
-    return .same
+    return .same(marker)
   }
 
-  /// A retry can carry a rename or a move the finished upload never saw. Apply
-  /// it on MEGA first, then claim the row once, so the item has one journal
-  /// entry and never names a state MEGA does not have.
+  /// Claims a finished upload with MEGA's current node. A rename or move made
+  /// by another writer while the marker waited is kept, unless this call asked
+  /// for a name or parent of its own. A node MEGA no longer has drops the
+  /// marker, so the call uploads the content again.
   private func claimWithRequestedFields(
     _ marker: UnclaimedUpload,
     request: UploadRequest,
     mega: any MegaProtocol
   ) async throws -> StoredItem? {
-    var node = marker.node
-    if node.name != request.name {
+    let reader = ItemStoreReader(url: storeURL)
+    let row = try reader.item(marker.identifier)
+    let baselineName = row?.name ?? marker.node.name
+    let baselineDestination =
+      row.map(AccountEdits.currentDestination)
+      ?? (marker.inTrash ? .trash : .parent(marker.parent))
+    let currentNode: MegaNode
+    do {
+      currentNode = try await mega.node(marker.node.handle)
+    } catch MegaError.nodeNotFound {
+      try? ItemStoreWriter(url: storeURL).deleteUnclaimedUpload(identifier: marker.identifier)
+      return nil
+    }
+    var node = currentNode
+    var destination = destination(of: currentNode, reader: reader, marker: marker)
+    if request.renames, request.name != baselineName, node.name != request.name {
       node = try await mega.rename(node.handle, to: request.name)
     }
-    if marker.parent != request.parent {
-      let reader = ItemStoreReader(url: storeURL)
-      let handle: MegaHandle
-      if let parent = request.parent {
-        guard let row = try reader.item(parent), row.kind == .folder else {
-          throw UploadFailure.notAFolder
-        }
-        handle = row.handle
-      } else {
-        guard let root = try reader.rootHandle() else { throw UploadFailure.notAFolder }
-        handle = root
-      }
-      node = try await mega.move(node.handle, to: handle)
+    if request.moves, request.destination != baselineDestination {
+      let target = try Self.target(
+        request.destination, reader: reader, storeURL: storeURL)
+      node = try await mega.move(node.handle, to: target.handle)
+      destination = request.destination
     }
     return try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
       identifier: marker.identifier,
       node: node,
-      parent: request.parent,
+      parent: destination.parentIdentifier,
+      inTrash: destination == .trash,
       now: clock.now
     )
   }
 
-  func sourceStamp(_ path: URL) throws -> SourceStamp {
+  /// The destination MEGA's node currently sits in, as the store names it.
+  private func destination(
+    of node: MegaNode,
+    reader: ItemStoreReader,
+    marker: UnclaimedUpload
+  ) -> ItemDestination {
+    if node.parent == (try? reader.rubbishHandle()) {
+      return .trash
+    }
+    if let parent = node.parent, let row = try? reader.item(handle: parent) {
+      return .parent(row.identifier)
+    }
+    return marker.inTrash ? .trash : .parent(marker.parent)
+  }
+
+  /// Resolves one destination to MEGA's folder handle, the store's parent
+  /// identifier and whether the row belongs in the Trash.
+  static func target(
+    _ destination: ItemDestination,
+    reader: ItemStoreReader,
+    storeURL: URL
+  ) throws -> AccountEdits.Target {
+    let root = try reader.rootHandle()
+    let rubbish = try reader.rubbishHandle()
+    return try AccountEdits.target(
+      destination, reader: reader, rootHandle: root, rubbishHandle: rubbish)
+  }
+
+  func sourceStamp(_ path: URL) throws -> UploadStamp {
     guard
       let attributes = try? FileManager.default.attributesOfItem(atPath: path.path),
       let size = (attributes[.size] as? NSNumber)?.int64Value
     else {
       throw UploadFailure.invalidStagingPath
     }
-    return SourceStamp(
+    return UploadStamp(
       size: size,
       modified: attributes[.modificationDate] as? Date
     )
@@ -459,28 +559,42 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   // swiftlint:disable:next function_body_length
   private func makeCall(
     _ request: UploadRequest,
+    marker: UnclaimedUpload?,
     mega: any MegaProtocol
   ) throws -> Call {
     let item = request.item
     let reader = ItemStoreReader(url: storeURL)
-    try validateParent(request.targetParent, reader: reader)
     let existing = try reader.item(item)
     if request.kind == .file, existing == nil,
-      (try reader.pendingUpload(identifier: item)) == nil
+      (try reader.pendingUpload(identifier: item)) == nil,
+      marker == nil
     {
       throw UploadFailure.itemMissing
     }
-    let parentHandle: MegaHandle
-    if let target = request.targetParent {
-      guard let row = try reader.item(target), row.kind == .folder else {
-        throw UploadFailure.notAFolder
-      }
-      parentHandle = row.handle
+    let targetDestination: ItemDestination
+    let targetName: String
+    let baseDestination: ItemDestination
+    let baseName: String
+    if let existing {
+      targetDestination = AccountEdits.currentDestination(existing)
+      targetName = existing.name
+      baseDestination = targetDestination
+      baseName = existing.name
+    } else if let marker {
+      targetDestination = marker.inTrash ? .trash : .parent(marker.parent)
+      targetName = marker.node.name
+      baseDestination = targetDestination
+      baseName = marker.node.name
     } else {
-      guard let root = try reader.rootHandle() else { throw UploadFailure.notAFolder }
-      parentHandle = root
+      try validateTarget(request.targetDestination, reader: reader)
+      targetDestination = request.targetDestination
+      targetName = request.targetName
+      baseDestination = request.targetDestination
+      baseName = request.targetName
     }
-    let stamp: SourceStamp
+    let target = try Self.target(
+      targetDestination, reader: reader, storeURL: storeURL)
+    let stamp: UploadStamp
     if request.kind == .file {
       guard let stagedPath = request.stagedPath else { throw UploadFailure.invalidStagingPath }
       guard
@@ -494,27 +608,63 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     } else {
       stamp = .folder
     }
-    // Every upload leaves a durable marker, so a crash during a new Version
-    // also makes resume reconcile the tree (ADR-0012).
-    _ = try ItemStoreWriter(url: storeURL).beginUpload(
-      identifier: item,
-      templateIdentifier: request.template,
-      parent: request.targetParent,
-      name: request.targetName,
-      kind: request.kind,
-      now: clock.now
-    )
     return Call(
       item: item,
       template: request.template,
-      targetParent: request.targetParent,
-      parentHandle: parentHandle,
-      targetName: request.targetName,
+      targetDestination: targetDestination,
+      parentHandle: target.handle,
+      targetName: targetName,
+      baseName: baseName,
+      baseDestination: baseDestination,
       kind: request.kind,
       stagedPath: request.stagedPath,
       stamp: stamp,
-      oldHandle: existing?.handle,
+      oldHandle: marker?.node.handle ?? existing?.handle,
       mega: mega
     )
+  }
+
+  private func validateTarget(
+    _ destination: ItemDestination,
+    reader: ItemStoreReader
+  ) throws {
+    switch destination {
+    case .trash:
+      guard try reader.rubbishHandle() != nil else {
+        throw UploadFailure.trashUnavailable
+      }
+    case .parent(let parent):
+      try validateParent(parent, reader: reader)
+    }
+  }
+
+  /// Records the pending row with the stamp of the content this transfer is
+  /// about to send. A resumed transfer keeps that stamp even after the
+  /// extension re-clones the file.
+  private func writePending(_ plan: Call, request: UploadRequest) throws {
+    let parent: ItemIdentifier?
+    if case .parent(let value) = plan.targetDestination {
+      parent = value
+    } else {
+      parent = nil
+    }
+    _ = try ItemStoreWriter(url: storeURL).beginUpload(
+      identifier: plan.item,
+      templateIdentifier: request.template,
+      parent: parent,
+      name: plan.targetName,
+      kind: plan.kind,
+      stamp: plan.kind == .file ? plan.stamp : nil,
+      now: clock.now
+    )
+  }
+
+}
+
+extension ItemDestination {
+  /// The stored folder identifier, or nil for the root and the Trash.
+  var parentIdentifier: ItemIdentifier? {
+    if case .parent(let identifier) = self { return identifier }
+    return nil
   }
 }

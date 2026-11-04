@@ -14,8 +14,9 @@ public struct UnclaimedUpload: Sendable, Equatable {
   public let node: MegaNode
   /// The handle the item held when this upload started, for an edit.
   public let oldHandle: MegaHandle?
-  public let stampSize: Int64?
-  public let stampModified: Date?
+  public let stamp: UploadStamp?
+  /// The finished node sits in the Rubbish Bin.
+  public let inTrash: Bool
   public let completedAt: Date
 
   public var isCreation: Bool {
@@ -24,16 +25,8 @@ public struct UnclaimedUpload: Sendable, Equatable {
 
   /// The same content the upload started from. A replay re-clones the source,
   /// which keeps its size and modification date but changes the inode.
-  public func matches(size: Int64?, modified: Date?) -> Bool {
-    guard let stampSize, let size, stampSize == size else { return false }
-    switch (stampModified, modified) {
-    case (nil, nil):
-      return true
-    case (let lhs?, let rhs?):
-      return abs(lhs.timeIntervalSince(rhs)) <= 1
-    default:
-      return false
-    }
+  public func matches(_ stamp: UploadStamp) -> Bool {
+    self.stamp == stamp
   }
 }
 
@@ -59,7 +52,7 @@ enum ItemStoreUnclaimedUploads {
   static let columns = """
     identifier, template_identifier, parent_identifier, handle, name, kind, size,
     creation_date, modification_date, fingerprint, old_handle, stamp_size,
-    stamp_modified, completed_at
+    stamp_modified, in_trash, completed_at
     """
 
   static func record(_ upload: UnclaimedUpload, in handle: OpaquePointer) throws {
@@ -69,8 +62,8 @@ enum ItemStoreUnclaimedUploads {
       INSERT INTO unclaimed_uploads (
         identifier, template_identifier, parent_identifier, handle, name, kind, size,
         creation_date, modification_date, fingerprint, old_handle, stamp_size,
-        stamp_modified, completed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        stamp_modified, in_trash, completed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(identifier) DO UPDATE SET
         template_identifier = excluded.template_identifier,
         parent_identifier = excluded.parent_identifier,
@@ -84,6 +77,7 @@ enum ItemStoreUnclaimedUploads {
         old_handle = excluded.old_handle,
         stamp_size = excluded.stamp_size,
         stamp_modified = excluded.stamp_modified,
+        in_trash = excluded.in_trash,
         completed_at = excluded.completed_at
       """
     )
@@ -160,10 +154,10 @@ enum ItemStoreUnclaimedUploads {
       statement, 9, upload.node.modificationDate.map(ItemStoreWriter.seconds))
     ItemStoreDatabase.bindOptional(statement, 10, upload.node.fingerprint)
     ItemStoreDatabase.bindOptional(statement, 11, upload.oldHandle?.hex)
-    ItemStoreDatabase.bindOptional(statement, 12, upload.stampSize)
-    ItemStoreDatabase.bindOptional(
-      statement, 13, upload.stampModified.map(ItemStoreWriter.seconds))
-    ItemStoreDatabase.bind(statement, 14, ItemStoreWriter.seconds(upload.completedAt))
+    ItemStoreDatabase.bindOptional(statement, 12, upload.stamp?.size)
+    ItemStoreDatabase.bindOptional(statement, 13, upload.stamp?.modifiedMilliseconds)
+    ItemStoreDatabase.bind(statement, 14, Int64(upload.inTrash ? 1 : 0))
+    ItemStoreDatabase.bind(statement, 15, ItemStoreWriter.seconds(upload.completedAt))
   }
 
   private static func row(
@@ -205,12 +199,16 @@ enum ItemStoreUnclaimedUploads {
       parent: ItemStoreDatabase.text(select, 2).flatMap(ItemIdentifier.init(hex:)),
       node: node,
       oldHandle: oldRaw.map(MegaHandle.init(rawValue:)),
-      stampSize: ItemStoreDatabase.isNull(select, 11)
-        ? nil : Int64(ItemStoreDatabase.int64(select, 11)),
-      stampModified: ItemStoreDatabase.isNull(select, 12)
-        ? nil : Date(timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 12))),
+      stamp: ItemStoreDatabase.isNull(select, 11)
+        ? nil
+        : UploadStamp(
+          size: Int64(ItemStoreDatabase.int64(select, 11)),
+          modifiedMilliseconds: ItemStoreDatabase.isNull(select, 12)
+            ? nil : ItemStoreDatabase.int64(select, 12)
+        ),
+      inTrash: ItemStoreDatabase.int64(select, 13) != 0,
       completedAt: Date(
-        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 13)))
+        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 14)))
     )
   }
 }
