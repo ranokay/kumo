@@ -93,20 +93,21 @@ final class LiveApp {
   func launch() throws {
     terminateRunningCopies()
     try DebugToken.write(token, to: tokenURL)
-    let executable = appURL.appendingPathComponent("Contents/MacOS/Kumo")
-    guard FileManager.default.isExecutableFile(atPath: executable.path) else {
-      throw LiveFailure.appMissing(executable.path)
+    // The extension can start a copy of its own while this one starts, and a
+    // copy from another path would answer the shared socket with another
+    // build's state. Keep exactly one copy, from this build.
+    for attempt in 0..<2 {
+      try start()
+      try waitForDebugSocket()
+      if isSoleInstalledCopy() {
+        return
+      }
+      print("live found another Kumo Dev copy beside the installed one")
+      if attempt == 0 {
+        terminateRunningCopies()
+      }
     }
-    let process = Process()
-    process.executableURL = executable
-    process.arguments = []
-    process.environment = ProcessInfo.processInfo.environment
-    if let logHandle {
-      process.standardOutput = logHandle
-      process.standardError = logHandle
-    }
-    try process.run()
-    self.process = process
+    throw LiveFailure.appDidNotStart("more than one Kumo Dev answered the socket")
   }
 
   func waitForDebugSocket(timeout: TimeInterval = 60) throws {
@@ -335,4 +336,34 @@ extension LiveApp {
     print("live forced a reload")
   }
 
+}
+
+extension LiveApp {
+  private func start() throws {
+    let executable = appURL.appendingPathComponent("Contents/MacOS/Kumo")
+    guard FileManager.default.isExecutableFile(atPath: executable.path) else {
+      throw LiveFailure.appMissing(executable.path)
+    }
+    let process = Process()
+    process.executableURL = executable
+    process.arguments = []
+    process.environment = ProcessInfo.processInfo.environment
+    if let logHandle {
+      process.standardOutput = logHandle
+      process.standardError = logHandle
+    }
+    try process.run()
+    self.process = process
+  }
+
+  /// One Kumo Dev is running and it is the installed build. A stale copy at
+  /// another path, or a second copy, can answer the debug socket.
+  func isSoleInstalledCopy() -> Bool {
+    let copies = NSRunningApplication.runningApplications(
+      withBundleIdentifier: Self.bundleIdentifier)
+    guard copies.count == 1, let bundle = copies[0].bundleURL else {
+      return false
+    }
+    return bundle.standardizedFileURL == appURL.standardizedFileURL
+  }
 }

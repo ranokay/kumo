@@ -32,7 +32,8 @@ final class AccountService {
     fileProvider = KumoFileProviderManager(logger: logger)
     megaFactory = MegaSDKFactory(
       directory: variant.megaSDKDirectoryURL,
-      uploadStagingDirectory: variant.uploadStagingURL
+      uploadStagingDirectory: variant.uploadStagingURL,
+      logger: logger
     )
     macEvents = SystemMacEvents(logger: logger)
   }

@@ -73,13 +73,14 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     cacheDirectory: URL,
     accountLabel: String? = nil,
     uploadStagingDirectory: URL? = nil,
-    renderer: GfxRenderer? = nil
+    renderer: GfxRenderer? = nil,
+    logger: KumoLogger? = nil
   ) {
     let gfx: MegaGfxBridge?
     if let renderer {
-      gfx = MegaGfxBridge(renderer: renderer)
+      gfx = MegaGfxBridge(renderer: renderer, logger: logger)
     } else if let uploadStagingDirectory {
-      gfx = MegaGfxBridge(uploadStagingDirectory: uploadStagingDirectory)
+      gfx = MegaGfxBridge(uploadStagingDirectory: uploadStagingDirectory, logger: logger)
     } else {
       // No staging folder means no processor: this client makes no images, so
       // its downloads add none to MEGA either.

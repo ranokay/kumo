@@ -8,6 +8,7 @@ import KumoLogic
 nonisolated struct MegaSDKFactory: MegaFactory {
   let directory: URL
   let uploadStagingDirectory: URL
+  let logger: KumoLogger?
 
   func makeMega(for domainIdentifier: String) -> any MegaProtocol {
     let cacheDirectory = directory.appendingPathComponent(domainIdentifier, isDirectory: true)
@@ -23,7 +24,8 @@ nonisolated struct MegaSDKFactory: MegaFactory {
     return MegaSDKAdapter(
       cacheDirectory: cacheDirectory,
       accountLabel: label,
-      uploadStagingDirectory: staging
+      uploadStagingDirectory: staging,
+      logger: logger
     )
   }
 

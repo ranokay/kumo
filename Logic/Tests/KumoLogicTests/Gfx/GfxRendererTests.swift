@@ -1,88 +1,10 @@
 import CoreGraphics
 import Foundation
-import ImageIO
 import Synchronization
 import Testing
 import UniformTypeIdentifiers
 
 @testable import KumoGfx
-
-/// The size a processor scales an image to and the rectangle it then cuts, as
-/// `IGfxLocalProvider::transform` computes them (`src/gfx.cpp:246-285`).
-struct Crop {
-  let width: Int
-  let height: Int
-  let originX: Int
-  let originY: Int
-  let cropWidth: Int
-  let cropHeight: Int
-}
-
-func sdkCrop(width: Int, height: Int, cropWidth: Int, cropHeight: Int) -> Crop {
-  var scaledWidth = width
-  var scaledHeight = height
-  var cropWidth = cropWidth
-  var cropHeight = cropHeight
-  var originX = 0
-  var originY = 0
-  if cropHeight != 0 {
-    if scaledHeight * cropWidth > scaledWidth * cropHeight {
-      scaledWidth = scaledWidth * cropHeight / scaledHeight
-      scaledHeight = cropHeight
-    } else {
-      scaledHeight = scaledHeight * cropWidth / scaledWidth
-      scaledWidth = cropWidth
-    }
-    cropWidth = scaledWidth
-    cropHeight = scaledHeight
-  } else {
-    if scaledWidth < scaledHeight {
-      scaledHeight = scaledHeight * cropWidth / scaledWidth
-      scaledWidth = cropWidth
-    } else {
-      scaledWidth = scaledWidth * cropWidth / scaledHeight
-      scaledHeight = cropWidth
-    }
-    originX = (scaledWidth - cropWidth) / 2
-    originY = (scaledHeight - cropWidth) / 3
-    cropHeight = cropWidth
-  }
-  return Crop(
-    width: scaledWidth,
-    height: scaledHeight,
-    originX: originX,
-    originY: originY,
-    cropWidth: cropWidth,
-    cropHeight: cropHeight
-  )
-}
-
-/// `isSupportedFormat` (`src/gfx.cpp:433-462`): the extension, lowercased with
-/// its leading dot by `extensionOf` (`src/utils.cpp:4066-4091`), must appear in
-/// the list with a `.` right after it.
-func sdkMatches(_ list: String, fileName: String) -> Bool {
-  let fileExtension = "." + (fileName as NSString).pathExtension.lowercased()
-  guard fileExtension.count > 1, let range = list.range(of: fileExtension) else {
-    return false
-  }
-  return list[range.upperBound...].first == "."
-}
-
-func imageSize(_ data: Data) throws -> (width: Int, height: Int) {
-  let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
-  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-  let width = try #require(properties?[kCGImagePropertyPixelWidth] as? Int)
-  let height = try #require(properties?[kCGImagePropertyPixelHeight] as? Int)
-  return (width, height)
-}
-
-func isJPEG(_ data: Data) -> Bool {
-  data.starts(with: [0xFF, 0xD8, 0xFF])
-}
-
-func isPNG(_ data: Data) -> Bool {
-  data.starts(with: [0x89, 0x50, 0x4E, 0x47])
-}
 
 /// Counts the renders a `GfxRenderer` asks for, so GFX-1 can show one per file.
 final class CountingRendering: GfxRendering, @unchecked Sendable {
@@ -102,6 +24,17 @@ final class CountingRendering: GfxRendering, @unchecked Sendable {
   ) -> any GfxRenderCancellation {
     count.withLock { $0 += 1 }
     return inner.render(fileAt: url, contentType: contentType, completion: completion)
+  }
+}
+
+/// Collects the reasons the renderer gives up, so a test can check them.
+final class FailureRecorder: @unchecked Sendable {
+  private let failures = Mutex<[GfxRenderFailure]>([])
+
+  var recorded: [GfxRenderFailure] { failures.withLock { $0 } }
+
+  func record(_ failure: GfxRenderFailure) {
+    failures.withLock { $0.append(failure) }
   }
 }
 
@@ -146,7 +79,6 @@ struct GfxRendererTests {
     "GFX-1: every listed kind renders once as a 200 px thumbnail and a preview inside 1000 px",
     arguments: GfxSamples.all
   )
-  // swiftlint:disable:next function_body_length
   func rendersEveryListedKind(_ name: String) throws {
     let staging = try GfxSamples.temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: staging) }
@@ -201,13 +133,11 @@ struct GfxRendererTests {
     }
     #expect(isJPEG(previewData), "\(name)'s preview was not JPEG")
 
-    // No metadata: the destination is given only the quality key, and the EXIF
-    // segment ImageIO adds is dropped before the bytes leave the renderer.
-    let source = try #require(CGImageSourceCreateWithData(previewData as CFData, nil))
-    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-    #expect(properties?[kCGImagePropertyExifDictionary] == nil, "\(name) carried EXIF metadata")
-    #expect(properties?[kCGImagePropertyGPSDictionary] == nil)
-    #expect(properties?[kCGImagePropertyOrientation] == nil)
+    // No metadata on either image: the destination is given only the quality
+    // key, and the metadata ImageIO writes is dropped before the bytes leave
+    // the renderer.
+    try expectNoMetadata(thumbnailData, kind: "thumbnail", name: name)
+    try expectNoMetadata(previewData, kind: "preview", name: name)
 
     renderer.free()
     #expect(renderer.width == 0)
@@ -220,7 +150,9 @@ struct GfxRendererTests {
     let staging = root.appendingPathComponent("Uploads", isDirectory: true)
     try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
     let inside = try GfxSamples.stage("photo.jpg", into: staging)
+    let recorder = FailureRecorder()
     let renderer = GfxRenderer(uploadStagingDirectory: staging)
+    renderer.onFailure = recorder.record
 
     #expect(renderer.read(name: "photo.jpg", path: inside.path), "an inside clone was refused")
     #expect(
@@ -251,6 +183,9 @@ struct GfxRendererTests {
     let notes = staging.appendingPathComponent("domain/\(GfxSamples.cloneName())")
     try FileManager.default.copyItem(at: GfxSamples.url("notes.txt"), to: notes)
     #expect(!renderer.read(name: "notes.txt", path: notes.path))
+
+    // Each refusal names its reason for the log, and carries no path.
+    #expect(recorder.recorded == [.outsideStaging, .outsideStaging, .outsideStaging, .notListed])
   }
 
   @Test("GFX-3: a render past the deadline is cancelled, returns false, and isn't retried")
@@ -259,7 +194,9 @@ struct GfxRendererTests {
     defer { try? FileManager.default.removeItem(at: staging) }
     let clone = try GfxSamples.stage("photo.jpg", into: staging)
     let hanging = HangingRendering()
+    let recorder = FailureRecorder()
     let renderer = GfxRenderer(uploadStagingDirectory: staging, deadline: 0.2, rendering: hanging)
+    renderer.onFailure = recorder.record
 
     let start = Date()
     #expect(!renderer.read(name: "photo.jpg", path: clone.path))
@@ -269,6 +206,7 @@ struct GfxRendererTests {
     #expect(hanging.cancels == 1, "the request was not cancelled")
     #expect(hanging.renders == 1, "the render was retried")
     #expect(renderer.width == 0)
+    #expect(recorder.recorded == [.deadline])
   }
 
   @Test("GFX-3: a completion that arrives after the deadline can't wake the next file")
@@ -277,17 +215,59 @@ struct GfxRendererTests {
     defer { try? FileManager.default.removeItem(at: staging) }
     let first = try GfxSamples.stage("photo.jpg", into: staging)
     let second = try GfxSamples.stage("photo.png", into: staging)
+    let recorder = FailureRecorder()
     let renderer = GfxRenderer(
       uploadStagingDirectory: staging,
       deadline: 0.1,
       rendering: LateFirstRendering(lateDelay: 0.3)
     )
+    renderer.onFailure = recorder.record
 
     #expect(!renderer.read(name: "photo.jpg", path: first.path))
+    #expect(recorder.recorded == [.deadline])
     // The late completion lands here, after the first call returned.
     Thread.sleep(forTimeInterval: 0.5)
     #expect(renderer.read(name: "photo.png", path: second.path), "the next file did not render")
     #expect(renderer.width == 1000 && renderer.height == 665)
+  }
+
+  @Test("GFX-1: a thumbnail is PNG only when the pixels in the crop are transparent")
+  func transparencyIsCheckedInTheCrop() throws {
+    let staging = try GfxSamples.temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: staging) }
+    let domain = staging.appendingPathComponent("domain", isDirectory: true)
+    try FileManager.default.createDirectory(at: domain, withIntermediateDirectories: true)
+    // The 200 px thumbnail is cut from x 167 to 833 of the 1000 px sample, so a
+    // strip at the left edge is outside it and a patch in the middle is inside.
+    let outside = try transparentCopy(
+      of: "photo.jpg", clearing: CGRect(x: 0, y: 0, width: 60, height: 665), in: domain)
+    let inside = try transparentCopy(
+      of: "photo.jpg", clearing: CGRect(x: 400, y: 200, width: 100, height: 100), in: domain)
+    let renderer = GfxRenderer(uploadStagingDirectory: staging)
+
+    for (url, expectedPNG) in [(outside, false), (inside, true)] {
+      #expect(renderer.read(name: "transparent.png", path: url.path))
+      let thumbnail = sdkCrop(
+        width: renderer.width, height: renderer.height, cropWidth: 200, cropHeight: 0)
+      let data = try #require(
+        renderer.imageData(
+          width: thumbnail.width,
+          height: thumbnail.height,
+          originX: thumbnail.originX,
+          originY: thumbnail.originY,
+          cropWidth: thumbnail.cropWidth,
+          cropHeight: thumbnail.cropHeight,
+          allowsPNG: true
+        )
+      )
+      #expect(isPNG(data) == expectedPNG, "\(url.lastPathComponent) made the wrong format")
+      renderer.free()
+    }
+  }
+
+  @Test("GFX-3: the default deadline is 10 seconds, under ADR-0012's 30")
+  func defaultDeadlineIsTenSeconds() {
+    #expect(GfxRenderer.defaultDeadline == 10)
   }
 
   @Test("GFX-1: the format lists end in a dot and the SDK accepts every entry")

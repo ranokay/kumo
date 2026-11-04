@@ -21,6 +21,23 @@ public protocol GfxRenderCancellation: Sendable {
   func cancel()
 }
 
+/// Why the processor gave up on a file. It carries no name or path, so a line
+/// built from it is safe to export.
+public enum GfxRenderFailure: Sendable, Equatable {
+  /// The name's extension is not one Kumo renders.
+  case notListed
+  /// The path is outside the upload staging folder.
+  case outsideStaging
+  /// The render passed the deadline and was cancelled.
+  case deadline
+  /// QuickLook answered with an error.
+  case quickLook(domain: String, code: Int)
+  /// QuickLook answered without an image and without an error.
+  case noImage
+  /// The image could not be encoded.
+  case encodeFailed
+}
+
 /// Kumo's graphics processor (ADR-0019). It renders each file once through
 /// `GfxRendering`, which QuickLook serves out of process, and cuts the two
 /// images the SDK asks for from that one render.
@@ -39,6 +56,9 @@ public final class GfxRenderer: @unchecked Sendable {
   private let rendering: any GfxRendering
   private var image: CGImage?
   private var encoded: Data?
+  /// Receives each file the processor gives up on, so the app can log why. It
+  /// runs on the SDK's graphics thread.
+  public var onFailure: (@Sendable (GfxRenderFailure) -> Void)?
 
   /// `uploadStagingDirectory` is the folder every upload's clone lands in. A
   /// path outside it is refused, so the SDK adds no images to files it
@@ -59,14 +79,21 @@ public final class GfxRenderer: @unchecked Sendable {
   /// it.
   public func read(name: String, path: String) -> Bool {
     free()
-    guard GfxFormats.claims(fileName: name), isInsideStaging(path) else { return false }
+    guard GfxFormats.claims(fileName: name) else {
+      onFailure?(.notListed)
+      return false
+    }
+    guard isInsideStaging(path) else {
+      onFailure?(.outsideStaging)
+      return false
+    }
     let box = RenderBox()
     let finished = DispatchSemaphore(value: 0)
     let request = rendering.render(
       fileAt: URL(fileURLWithPath: path),
       contentType: GfxFormats.contentType(forFileName: name)
-    ) { rendered, _ in
-      box.store(rendered)
+    ) { rendered, error in
+      box.store(rendered, error: error)
       finished.signal()
     }
     if finished.wait(timeout: .now() + deadline) == .timedOut {
@@ -76,9 +103,19 @@ public final class GfxRenderer: @unchecked Sendable {
       // next file's wait or memory the caller freed (the defect in
       // `src/gfx/GfxProcCG.mm`).
       box.abandon()
+      onFailure?(.deadline)
       return false
     }
-    guard let rendered = box.take() else { return false }
+    let (rendered, error) = box.take()
+    guard let rendered else {
+      if let error {
+        let bridged = error as NSError
+        onFailure?(.quickLook(domain: bridged.domain, code: bridged.code))
+      } else {
+        onFailure?(.noImage)
+      }
+      return false
+    }
     image = rendered
     return true
   }
@@ -93,7 +130,7 @@ public final class GfxRenderer: @unchecked Sendable {
   /// JPEG at quality 0.85, the SDK's FreeImage quality
   /// (`src/gfx/freeimage.cpp:143`), except a thumbnail the SDK allows PNG for
   /// when some pixel is not fully opaque. The image carries no metadata.
-  public func imageData(  // swiftlint:disable:this function_parameter_count
+  public func imageData(  // swiftlint:disable:this function_parameter_count function_body_length
     width: Int,
     height: Int,
     originX: Int,
@@ -119,16 +156,22 @@ public final class GfxRenderer: @unchecked Sendable {
     }
     rgba.interpolationQuality = .high
     rgba.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-    // QuickLook's image always has an alpha channel, so PNG needs a pixel that
-    // isn't fully opaque, not just the channel.
-    let transparent = hasTransparentPixel(rgba, width: width, height: height)
     guard let scaled = rgba.makeImage() else { return nil }
-    let png = allowsPNG && transparent
-    let composite = png ? scaled : flattenedOverWhite(scaled, width: width, height: height)
-    guard let composite else { return nil }
-    let cropped = composite.cropping(
-      to: CGRect(x: originX, y: originY, width: cropWidth, height: cropHeight))
-    guard let cropped else { return nil }
+    guard
+      let cropped = scaled.cropping(
+        to: CGRect(x: originX, y: originY, width: cropWidth, height: cropHeight))
+    else {
+      return nil
+    }
+    // QuickLook's image always has an alpha channel, so PNG needs a pixel that
+    // isn't fully opaque, not just the channel. Only the pixels that end up in
+    // the output count.
+    let png = allowsPNG && hasTransparentPixel(cropped)
+    let output = png ? cropped : flattenedOverWhite(cropped, width: cropWidth, height: cropHeight)
+    guard let output else {
+      onFailure?(.encodeFailed)
+      return nil
+    }
 
     let data = NSMutableData()
     guard
@@ -147,11 +190,15 @@ public final class GfxRenderer: @unchecked Sendable {
       : [
         kCGImageDestinationLossyCompressionQuality: 0.85
       ] as CFDictionary
-    CGImageDestinationAddImage(destination, cropped, properties)
-    guard CGImageDestinationFinalize(destination) else { return nil }
-    // ImageIO writes an EXIF segment with the colour space and pixel sizes. Kumo
-    // keeps no metadata, so the segment goes.
-    encoded = png ? data as Data : GfxRenderer.withoutMetadata(data as Data)
+    CGImageDestinationAddImage(destination, output, properties)
+    guard CGImageDestinationFinalize(destination) else {
+      onFailure?(.encodeFailed)
+      return nil
+    }
+    // ImageIO writes metadata of its own. Kumo keeps none of it.
+    encoded =
+      png
+      ? GfxRenderer.withoutPNGMetadata(data as Data) : GfxRenderer.withoutJPEGMetadata(data as Data)
     return encoded
   }
 
@@ -163,7 +210,7 @@ public final class GfxRenderer: @unchecked Sendable {
 
   /// Drops the JPEG segments that carry metadata: APP1 (EXIF and XMP) and COM.
   /// Every other segment, the ICC profile included, stays.
-  private static func withoutMetadata(_ data: Data) -> Data {
+  private static func withoutJPEGMetadata(_ data: Data) -> Data {
     let bytes = [UInt8](data)
     guard bytes.count > 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return data }
     var stripped = [UInt8](bytes[0..<2])
@@ -187,6 +234,35 @@ public final class GfxRenderer: @unchecked Sendable {
     return Data(stripped)
   }
 
+  /// Keeps a PNG's critical chunks and its transparency chunk, and drops the
+  /// rest: EXIF, text, time, physical size, and the colour chunks ImageIO
+  /// writes. Chunk CRCs cover only their own chunk, so the kept bytes stay
+  /// valid.
+  private static func withoutPNGMetadata(_ data: Data) -> Data {
+    let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    let bytes = [UInt8](data)
+    guard bytes.count > signature.count, Array(bytes.prefix(signature.count)) == signature else {
+      return data
+    }
+    let kept: Set<String> = ["IHDR", "PLTE", "IDAT", "IEND", "tRNS"]
+    var stripped = signature
+    var index = signature.count
+    while index + 12 <= bytes.count {
+      let length =
+        Int(bytes[index]) << 24 | Int(bytes[index + 1]) << 16 | Int(bytes[index + 2]) << 8
+        | Int(bytes[index + 3])
+      let end = index + 12 + length
+      guard length >= 0, end <= bytes.count else { break }
+      let type = String(bytes: bytes[(index + 4)..<(index + 8)], encoding: .utf8) ?? ""
+      if kept.contains(type) {
+        stripped.append(contentsOf: bytes[index..<end])
+      }
+      index = end
+      if type == "IEND" { break }
+    }
+    return Data(stripped)
+  }
+
   /// A resolved-path comparison at a directory boundary, so a sibling folder
   /// that shares the prefix, a `..` path and a symlink pointing out all fail.
   private func isInsideStaging(_ path: String) -> Bool {
@@ -194,7 +270,23 @@ public final class GfxRenderer: @unchecked Sendable {
     return resolved == stagingRoot || resolved.hasPrefix(stagingRoot + "/")
   }
 
-  private func hasTransparentPixel(_ context: CGContext, width: Int, height: Int) -> Bool {
+  private func hasTransparentPixel(_ image: CGImage) -> Bool {
+    let width = image.width
+    let height = image.height
+    guard
+      let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      )
+    else {
+      return false
+    }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
     guard let pixels = context.data else { return false }
     let bytes = pixels.assumingMemoryBound(to: UInt8.self)
     let stride = context.bytesPerRow
@@ -234,12 +326,14 @@ public final class GfxRenderer: @unchecked Sendable {
 private final class RenderBox: @unchecked Sendable {
   private let lock = NSLock()
   private var image: CGImage?
+  private var error: (any Error)?
   private var abandoned = false
 
-  func store(_ image: CGImage?) {
+  func store(_ image: CGImage?, error: (any Error)?) {
     lock.lock()
     if !abandoned {
       self.image = image
+      self.error = error
     }
     lock.unlock()
   }
@@ -248,14 +342,17 @@ private final class RenderBox: @unchecked Sendable {
     lock.lock()
     abandoned = true
     image = nil
+    error = nil
     lock.unlock()
   }
 
-  func take() -> CGImage? {
+  func take() -> (CGImage?, (any Error)?) {
     lock.lock()
     defer { lock.unlock() }
     let value = image
+    let failure = error
     image = nil
-    return value
+    error = nil
+    return (value, failure)
   }
 }

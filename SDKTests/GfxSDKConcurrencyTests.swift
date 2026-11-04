@@ -164,7 +164,7 @@ struct GfxSDKConcurrencyTests {
     var maybeClient: KumoMegaClient? = KumoMegaClient(
       basePath: try directory.makeCacheDirectory().path,
       accountLabel: nil,
-      gfx: MegaGfxBridge(renderer: renderer)
+      gfx: MegaGfxBridge(renderer: renderer, logger: nil)
     )
     let client = try #require(maybeClient)
     let session = try await signIn(client, credentials)
