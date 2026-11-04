@@ -30,6 +30,10 @@ run on one Mac. What Kumo does is decided in
   `kumo-mega list /Kumo tests` showed the file back under `Kumo tests`;
   `kumo-mega rubbish` no longer listed it. The file's `fileproviderctl
   evaluate` then reported `isTrashed = 0` and the original parent.
+- A first invocation at 02:00 raced Kumo's launch: the file moved locally but
+  fileproviderd reported `Cocoa 3328` and MEGA kept it in the Rubbish Bin. A
+  later invocation with Kumo running applied the move. The capability is what
+  enables the menu; the app must be reachable for the write.
 - Cases 2 and 3 were not run: the stop rule was the first case that enables Put
   Back, and case 1 did.
 
