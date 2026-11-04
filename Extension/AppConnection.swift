@@ -40,7 +40,7 @@ struct WorkspaceAppLauncher: AppLaunching {
 /// creates or uploads an item; the app's progress messages feed the call's
 /// `Progress`. When nothing listens, it starts Kumo once a minute and waits for
 /// its socket.
-struct AppConnection: Sendable {
+struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
   enum Failure: Error, Equatable {
     case serverUnreachable
     case cancelled
@@ -366,6 +366,23 @@ nonisolated final class SendFlag: @unchecked Sendable {
   func mark() {
     lock.lock()
     stored = true
+    lock.unlock()
+  }
+}
+
+nonisolated private final class LaunchResult: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored = false
+
+  var value: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return stored
+  }
+
+  func store(_ launched: Bool) {
+    lock.lock()
+    stored = launched
     lock.unlock()
   }
 }
