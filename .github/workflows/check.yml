@@ -33,3 +33,57 @@ jobs:
 
       - name: Run the platform-independent gates
         run: mise run check
+
+  changes:
+    name: swift changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    outputs:
+      swift: ${{ steps.diff.outputs.swift }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether the Swift job applies
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          printf '%s\n' "$changed"
+          if grep -E '^(.*\.swift|.*Package\.resolved|project\.yml|Config/|mise\.toml|.*\.swiftlint\.yml|.*\.swift-format)$' <<<"$changed" >/dev/null; then
+            echo "swift=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "swift=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  swift:
+    name: swift
+    needs: changes
+    if: github.event_name == 'pull_request' && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.swift == 'true')
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned tools
+        uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
+
+      - name: Run the Swift gates
+        run: mise run check-swift
