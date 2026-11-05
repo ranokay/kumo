@@ -93,6 +93,18 @@ final class AnswerServer: @unchecked Sendable {
 
   nonisolated private static func logAnswer(_ answer: SocketAnswer, logger: KumoLogger) {
     switch answer {
+    case .appDescription, .contents, .cancelled, .thumbnails, .failure:
+      logValueAnswer(answer, logger: logger)
+    case .creationBegun, .uploaded, .modified, .deleted, .uploadFailure:
+      logItemAnswer(answer, logger: logger)
+    }
+  }
+
+  nonisolated private static func logValueAnswer(
+    _ answer: SocketAnswer,
+    logger: KumoLogger
+  ) {
+    switch answer {
     case .appDescription(let id, let text):
       logger.info("app sent answer", .identifier(id.uuidString), .answer(text))
     case .contents(let id, let path, let handle):
@@ -117,6 +129,16 @@ final class AnswerServer: @unchecked Sendable {
         .identifier(id.uuidString),
         .error(domain: "socket", code: 0, description: reason)
       )
+    default:
+      break
+    }
+  }
+
+  nonisolated private static func logItemAnswer(
+    _ answer: SocketAnswer,
+    logger: KumoLogger
+  ) {
+    switch answer {
     case .creationBegun(let id, let item):
       logger.info(
         "app sent creation begun",
@@ -146,6 +168,8 @@ final class AnswerServer: @unchecked Sendable {
         .answer(code.rawValue),
         .error(domain: "socket", code: 0, description: reason)
       )
+    default:
+      break
     }
   }
 }

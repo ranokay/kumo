@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 import KumoLogic
 
 private let noFetchProgress: @Sendable (MegaFetchProgress) -> Void = { _ in
@@ -68,28 +67,44 @@ enum KumoMegaCLI {
   private static func readCommand(_ command: String, _ arguments: [String]) async throws {
     switch command {
     case "list":
-      guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
-      try await list(
-        service: arguments[1],
-        path: arguments[2],
-        recursive: arguments.contains("--recursive")
-      )
+      try await listCommand(arguments)
     case "versions":
-      guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
-      try await versions(service: arguments[1], path: arguments[2])
+      try await versionsCommand(arguments)
     case "sessions":
       try await sessions(service: arguments[1])
     case "images":
-      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
-      try await images(service: arguments[1], path: arguments[2], to: arguments[3])
+      try await imagesCommand(arguments)
+    case "download":
+      try await downloadCommand(arguments)
     case "rubbish":
       try await rubbish(service: arguments[1])
-    case "download":
-      guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
-      try await download(service: arguments[1], path: arguments[2], to: arguments[3])
     default:
       throw KumoMegaCLIError.usage
     }
+  }
+
+  private static func listCommand(_ arguments: [String]) async throws {
+    guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
+    try await list(
+      service: arguments[1],
+      path: arguments[2],
+      recursive: arguments.contains("--recursive")
+    )
+  }
+
+  private static func versionsCommand(_ arguments: [String]) async throws {
+    guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
+    try await versions(service: arguments[1], path: arguments[2])
+  }
+
+  private static func imagesCommand(_ arguments: [String]) async throws {
+    guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+    try await images(service: arguments[1], path: arguments[2], to: arguments[3])
+  }
+
+  private static func downloadCommand(_ arguments: [String]) async throws {
+    guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
+    try await download(service: arguments[1], path: arguments[2], to: arguments[3])
   }
 
   private static func createCommand(_ command: String, _ arguments: [String]) async throws {
@@ -277,121 +292,6 @@ enum KumoMegaCLI {
     }
   }
 
-  /// Signs in as the keychain service's Account and always logs out, whether
-  /// the body passed or threw, so the CLI leaves no Session behind.
-  private static func withSignedInAdapter<T>(
-    service: String,
-    _ body: (MegaSDKAdapter, MegaAccount) async throws -> T
-  ) async throws -> T {
-    let keychainAccount = try TestAccountKeychain.read(service: service)
-    let cache = FileManager.default.temporaryDirectory
-      .appendingPathComponent("kumo-mega-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-    defer {
-      try? FileManager.default.removeItem(at: cache)
-    }
-
-    let mega = MegaSDKAdapter(cacheDirectory: cache)
-    do {
-      let session = try await mega.signIn(
-        email: keychainAccount.email,
-        password: keychainAccount.password
-      )
-      let value = try await body(mega, session.account)
-      try await mega.logout()
-      return value
-    } catch {
-      try? await mega.logout()
-      throw error
-    }
-  }
-
-  private static func hex(_ handle: MegaHandle) -> String {
-    String(format: "0x%016llx", handle.rawValue)
-  }
-
-  private static func epoch(_ date: Date) -> Int64 {
-    Int64(date.timeIntervalSince1970.rounded())
-  }
-}
-
-extension KumoMegaCLI {
-  static func describe(_ node: MegaNode) -> String {
-    let parent = node.parent.map(hex) ?? "-"
-    let kind = node.kind == .folder ? "folder" : "file"
-    let fingerprint = node.fingerprint ?? "-"
-    let size = node.size.map { String($0) } ?? "-"
-    let modified = node.modificationDate.map { String(epoch($0)) } ?? "-"
-    return """
-      NODE handle=\(hex(node.handle)) parent=\(parent) kind=\(kind) size=\(size) \
-      created=\(epoch(node.creationDate)) modified=\(modified) \
-      fingerprint=\(fingerprint) name=\(node.name)
-      """
-  }
-
-  /// Writes MEGA's thumbnail and preview for the file at `path` into
-  /// `directory` and describes each: its format, pixel size and byte count. A
-  /// file MEGA holds no image of that kind for prints `none`.
-  static func images(service: String, path: String, to directory: String) async throws {
-    try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
-      let node = try await resolve(path, in: mega)
-      guard node.kind == .file else { throw KumoMegaCLIError.notAFile(path: path) }
-      let folder = URL(fileURLWithPath: directory, isDirectory: true)
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      for kind in MegaImageKind.allCases {
-        let url = folder.appendingPathComponent("\(node.name)-\(kind.rawValue)")
-        do {
-          try await mega.image(kind, of: node.handle, to: url)
-          print("IMAGE kind=\(kind.rawValue) \(describeImage(url))")
-        } catch MegaError.noImage {
-          print("IMAGE kind=\(kind.rawValue) none")
-        }
-      }
-    }
-  }
-
-  /// The format, pixel size and byte count of an image MEGA stores, read by
-  /// ImageIO. MEGA pads its images, which ImageIO ignores.
-  static func describeImage(_ url: URL) -> String {
-    guard
-      let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-      let type = CGImageSourceGetType(source) as String?,
-      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-      let width = properties[kCGImagePropertyPixelWidth] as? Int,
-      let height = properties[kCGImagePropertyPixelHeight] as? Int
-    else {
-      return "unreadable"
-    }
-    let size =
-      (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
-      .int64Value ?? 0
-    return "format=\(type) width=\(width) height=\(height) bytes=\(size)"
-  }
-
-  /// The file's Version chain, current first: each older Version is a child of
-  /// the next newer node (`docs/research/mega-node-handles.md`).
-  static func versions(service: String, path: String) async throws {
-    try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes(progress: noFetchProgress)
-      let node = try await resolve(path, in: mega)
-      guard node.kind == .file else { throw KumoMegaCLIError.notAFile(path: path) }
-      for version in try await mega.versions(of: node.handle) {
-        print("VERSION \(describe(version))")
-      }
-    }
-  }
-
-  /// The Rubbish Bin's root and its children, read-only. Live scenarios check
-  /// there what Kumo trashed or deleted for good.
-  static func rubbish(service: String) async throws {
-    try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes(progress: noFetchProgress)
-      let bin = try await mega.rubbishNode()
-      print("RUBBISH \(describe(bin))")
-      try await printChildren(of: bin, in: mega, recursive: false)
-    }
-  }
 }
 
 do {
