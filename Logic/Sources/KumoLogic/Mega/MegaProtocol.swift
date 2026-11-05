@@ -237,13 +237,17 @@ extension MegaProtocol {
 
   // The protocol's cancel is async; a client with no resumption has nothing to do.
   // swiftlint:disable:next async_without_await
-  public func cancelActiveUpload(at path: URL) async {}
+  public func cancelActiveUpload(at _: URL) async {
+    // The default client has no resumed transfer to cancel.
+  }
 
-  public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+  public func setUploadSpeedLimit(_: Int64) -> Bool {
     false
   }
 
-  public func shutdown() {}
+  public func shutdown() {
+    // The default client owns no resources.
+  }
 }
 
 /// Every call Kumo makes to MEGA goes through this protocol (ADR-0007). The SDK

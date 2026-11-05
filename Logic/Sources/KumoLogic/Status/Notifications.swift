@@ -33,7 +33,7 @@ public struct NoNotifications: NotificationRecording {
 
   // The protocol's method is async; this recorder has nothing to wait for.
   // swiftlint:disable:next async_without_await
-  public func record(_ notification: KumoNotification) async {
+  public func record(_: KumoNotification) async {
     // A caller that has no Notifications tab still has nothing to record.
   }
 }

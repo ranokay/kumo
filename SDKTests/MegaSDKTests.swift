@@ -19,7 +19,9 @@ struct MegaSDKTests {
       #expect(error == .notSignedIn)
     }
     do {
-      try await adapter.fetchNodes { _ in }
+      try await adapter.fetchNodes { _ in
+        // A shutdown client reports no fetch progress.
+      }
       Issue.record("fetchNodes answered after shutdown")
     } catch let error as MegaError {
       #expect(error == .notSignedIn)
@@ -30,7 +32,9 @@ struct MegaSDKTests {
         named: "x",
         in: MegaHandle(1),
         as: MegaUploadToken(),
-        progress: { _ in }
+        progress: { _ in
+          // A shutdown client reports no upload progress.
+        }
       )
       Issue.record("uploadFile answered after shutdown")
     } catch let error as MegaError {

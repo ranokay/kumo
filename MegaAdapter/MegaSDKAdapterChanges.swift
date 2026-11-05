@@ -94,7 +94,7 @@ extension MegaSDKAdapter {
   func resumedUploadFinished(
     path: String,
     node: MegaHandle,
-    total: Int64,
+    total _: Int64,
     cancelled: Bool,
     failure: KumoMegaFailure?
   ) {

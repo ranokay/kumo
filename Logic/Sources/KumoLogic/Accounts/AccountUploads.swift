@@ -118,7 +118,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     let stagedPath: URL?
     let call: UUID
 
-    init(
+    init(  // NOSONAR: the request's fields travel together.
       item: ItemIdentifier,
       template: String?,
       parent: ItemIdentifier?,
@@ -233,7 +233,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   var resumedObserver: Task<Void, Never>?
   var strayTasks: [ItemIdentifier: Task<Void, Never>] = [:]
 
-  init(
+  init(  // NOSONAR: the engine's collaborators travel together.
     storeURL: URL,
     stagingURL: URL,
     clock: any KumoClock,
@@ -548,7 +548,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   static func target(
     _ destination: ItemDestination,
     reader: ItemStoreReader,
-    storeURL: URL
+    storeURL _: URL
   ) throws -> AccountEdits.Target {
     let root = try reader.rootHandle()
     let rubbish = try reader.rubbishHandle()

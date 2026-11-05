@@ -43,9 +43,10 @@ extension AccountEngine {
     }
   }
 
+  // swiftlint:disable function_parameter_count
   /// Uploads one item through this Account's MEGA client. The answer carries
   /// the committed row, whose handle is the new content version (ADR-0012).
-  public func upload(  // swiftlint:disable:this function_parameter_count
+  public func upload(  // NOSONAR: the upload fields travel together.
     item: ItemIdentifier,
     template: String?,
     parent: ItemIdentifier?,
@@ -97,6 +98,7 @@ extension AccountEngine {
       mega: mega
     )
   }
+  // swiftlint:enable function_parameter_count
 
   /// Applies the changes an upload's claim held, after its row was committed
   /// or its call failed.

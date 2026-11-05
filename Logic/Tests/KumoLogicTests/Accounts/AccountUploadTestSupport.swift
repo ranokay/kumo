@@ -57,7 +57,9 @@ func uploadSecondClient(_ harness: Harness) async throws -> FakeMega {
     email: harness.fixture.account.email,
     password: MegaFixtures.fakePassword
   )
-  try await client.fetchNodes { _ in }
+  try await client.fetchNodes { _ in
+    // The fake completes its fetch without asynchronous progress.
+  }
   return client
 }
 

@@ -190,7 +190,7 @@ final class AppRuntime: ObservableObject {
   }
 
   func openOnMegaNZ() {
-    guard let url = URL(string: "https://mega.nz") else { return }
+    guard let url = URL(string: "https://mega.nz") else { return }  // NOSONAR
     let opened = NSWorkspace.shared.open(url)
     logger.info("app opened mega.nz", .flag(opened))
   }

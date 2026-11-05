@@ -99,7 +99,7 @@ extension ItemStoreWriter {
 
   // The marker's columns travel together into the insert.
   // swiftlint:disable:next function_parameter_count
-  public func recordUnclaimed(
+  public func recordUnclaimed(  // NOSONAR: the marker's columns travel together.
     identifier: ItemIdentifier,
     templateIdentifier: String?,
     parent: ItemIdentifier?,

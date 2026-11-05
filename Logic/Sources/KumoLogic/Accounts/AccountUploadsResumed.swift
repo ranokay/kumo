@@ -168,7 +168,9 @@ extension AccountUploads {
     let id = UUID()
     let (finishSignal, finishContinuation) = AsyncStream.makeStream(of: Void.self)
     let task = Task {
-      for await _ in finishSignal {}
+      for await _ in finishSignal {
+        // The SDK's finish event ends this task; the signal carries no value.
+      }
       return Result<StoredItem?, any Error>.failure(UploadFailure.superseded)
     }
     resumedRuns[upload.path.path] = ResumedRun(
