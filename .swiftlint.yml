@@ -29,7 +29,7 @@ opt_in_rules:
   - fatal_error_message
   - async_without_await
 
-# swiftlint analyze, from the pre-push build's compiler log.
+# swiftlint analyze, from the gate-full build's compiler log.
 analyzer_rules:
   - unused_import
   - unused_declaration

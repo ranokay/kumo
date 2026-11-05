@@ -124,8 +124,8 @@ set -euo pipefail
 exec scripts/run-live-tests.sh "$@"
 """
 
-[tasks.pre-push]
-description = "Debug build of every target, the CLI, the SDK suite, logic tests and swiftlint analyze"
+[tasks.gate-full]
+description = "The clean build matrix, both test bundles, the logic suite and swiftlint analyze"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
@@ -165,4 +165,39 @@ swiftlint analyze --compiler-log-path build/logs/xcodebuild-sdk-tests.log --stri
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-extension-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-live-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/swiftpm.log --strict
+mise run lint-swift
+"""
+
+[tasks.pre-push]
+description = "Fast gate: incremental builds, logic tests, swift-format and SwiftLint"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+# Link the cached SDK so the layer, the CLI and the SDK suite can build.
+scripts/build-mega-sdk.sh
+mkdir -p build/logs
+xcodegen generate
+# No clean: a warm DerivedData makes this the fast lane.
+: > build/logs/xcodebuild-kumo.log
+xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Debug \
+  -derivedDataPath build/DerivedData/Kumo build 2>&1 | tee -a build/logs/xcodebuild-kumo.log
+: > build/logs/xcodebuild-kumo-dev.log
+xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
+  -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
+: > build/logs/xcodebuild-cli.log
+xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
+  -derivedDataPath build/DerivedData/CLI build 2>&1 | tee -a build/logs/xcodebuild-cli.log
+: > build/logs/xcodebuild-sdk-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoSDKTests -configuration Debug \
+  -derivedDataPath build/DerivedData/SDKTests -destination 'platform=macOS' \
+  build-for-testing 2>&1 | tee -a build/logs/xcodebuild-sdk-tests.log
+: > build/logs/xcodebuild-extension-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoExtensionTests -configuration Debug \
+  -derivedDataPath build/DerivedData/ExtensionTests -destination 'platform=macOS' \
+  build-for-testing 2>&1 | tee -a build/logs/xcodebuild-extension-tests.log
+: > build/logs/xcodebuild-live-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
+  -derivedDataPath build/DerivedData/LiveTests -destination 'platform=macOS' \
+  build-for-testing 2>&1 | tee -a build/logs/xcodebuild-live-tests.log
+mise run check-swift
 """
