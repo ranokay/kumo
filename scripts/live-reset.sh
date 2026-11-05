@@ -165,7 +165,9 @@ if ! pgrep -f "$executable" >/dev/null; then
   echo "live-reset: Kumo Dev did not relaunch" >&2
   exit 1
 fi
-if ! wait_for_drives "$start" "$account_count"; then
+if wait_for_drives "$start" "$account_count"; then
+  :
+else
   result=$?
   if ((result == 1)); then
     echo "live-reset: an Account resume failed; its Drive did not return" >&2
