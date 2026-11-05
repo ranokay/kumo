@@ -1,9 +1,47 @@
 import Foundation
+import KumoLogic
 import KumoMega
 import Testing
 
 @Suite("SDK MEGA")
 struct MegaSDKTests {
+  @Test func callsAfterShutdownFailWithoutCrashing() async throws {
+    let directory = try TemporaryDirectory()
+    defer { directory.remove() }
+    let adapter = MegaSDKAdapter(cacheDirectory: try directory.makeCacheDirectory())
+    adapter.shutdown()
+    adapter.shutdown()
+
+    do {
+      _ = try await adapter.account()
+      Issue.record("account answered after shutdown")
+    } catch let error as MegaError {
+      #expect(error == .notSignedIn)
+    }
+    do {
+      try await adapter.fetchNodes { _ in
+        // A shutdown client reports no fetch progress.
+      }
+      Issue.record("fetchNodes answered after shutdown")
+    } catch let error as MegaError {
+      #expect(error == .notSignedIn)
+    }
+    do {
+      _ = try await adapter.uploadFile(
+        at: directory.url.appendingPathComponent("x"),
+        named: "x",
+        in: MegaHandle(1),
+        as: MegaUploadToken(),
+        progress: { _ in
+          // A shutdown client reports no upload progress.
+        }
+      )
+      Issue.record("uploadFile answered after shutdown")
+    } catch let error as MegaError {
+      #expect(error == .notSignedIn)
+    }
+  }
+
   /// ADR-0010's string, read back from MEGA's own session list.
   @Test(arguments: TestAccount.all)
   func sessionUserAgentNamesKumoAndMacOS(account: TestAccount) async throws {

@@ -207,6 +207,8 @@ enum ItemStoreDatabase {
       parent_identifier TEXT,
       name TEXT NOT NULL,
       kind TEXT NOT NULL,
+      stamp_size INTEGER,
+      stamp_modified INTEGER,
       created_at INTEGER NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS pending_uploads_template
@@ -219,6 +221,29 @@ enum ItemStoreDatabase {
       identifier TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS unclaimed_uploads (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      template_identifier TEXT,
+      parent_identifier TEXT,
+      handle TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      size INTEGER,
+      creation_date INTEGER NOT NULL,
+      modification_date INTEGER,
+      fingerprint TEXT,
+      old_handle TEXT,
+      stamp_size INTEGER,
+      stamp_modified INTEGER,
+      in_trash INTEGER NOT NULL DEFAULT 0,
+      completed_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS unclaimed_uploads_template
+      ON unclaimed_uploads (template_identifier);
+    CREATE INDEX IF NOT EXISTS unclaimed_uploads_handle
+      ON unclaimed_uploads (handle);
+    CREATE INDEX IF NOT EXISTS unclaimed_uploads_old_handle
+      ON unclaimed_uploads (old_handle);
     """
 
   /// Indexes that depend on the change-journal column, so they run after the

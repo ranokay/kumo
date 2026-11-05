@@ -1,3 +1,5 @@
+// The upload scenarios share one app and one set of wait helpers.
+// swiftlint:disable file_length
 import Foundation
 import KumoLogic
 import Testing
@@ -7,7 +9,7 @@ import Testing
 /// the item's identifier, and Finder shows the upload until the call ends
 /// (ADR-0012).
 @Suite("Uploads live", .serialized)
-struct UploadLiveTests {
+struct UploadLiveTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-8: a file and a folder created in the Drive upload to MEGA",
     .scenario("UPLOAD-8")
@@ -169,6 +171,170 @@ struct UploadLiveTests {
     }
   }
 
+  @Test(
+    "UPLOAD-3: saving a file again during its upload",
+    .scenario("UPLOAD-3")
+  )
+  func savingAgainDuringAnUpload() async throws {
+    try await withLiveApp { app, email, run, _ in
+      try app.setUploadSpeed(account: email, bytesPerSecond: 1_048_576)
+      defer { try? app.setUploadSpeed(account: email, bytesPerSecond: 0) }
+      let drive = try app.driveFolder(for: email)
+      let runPath = "/Kumo tests/\(run.name)"
+      _ = try await waitForUploadRow(app, account: email, path: runPath)
+      let runURL = uploadDriveURL(drive, runPath)
+      try await waitForVisiblePath(runURL)
+
+      let name = "save-during-\(UUID().uuidString.prefix(8)).txt"
+      let first = Data(repeating: 0x41, count: 64 * 1_048_576)
+      let firstSource = try app.placeSource(first, name: name)
+      defer { try? FileManager.default.removeItem(at: firstSource.deletingLastPathComponent()) }
+      try app.placeItem(
+        account: email, path: "\(runPath)/\(name)", source: firstSource, kind: "file")
+      let url = runURL.appendingPathComponent(name)
+      _ = try await waitForUploadedItem(app, url: url, uploaded: false, timeout: 60)
+      try app.setUploadSpeed(account: email, bytesPerSecond: 1_048_576)
+      _ = try await waitForUploadState(app, account: email, name: name, timeout: 60)
+      let started = Date()
+
+      let second = Data("the second save, made while the first was uploading".utf8)
+      let secondSource = try app.placeSource(second, name: name)
+      defer { try? FileManager.default.removeItem(at: secondSource.deletingLastPathComponent()) }
+      var refused: String?
+      do {
+        try app.placeItem(
+          account: email, path: "\(runPath)/\(name)", source: secondSource, kind: "file")
+      } catch {
+        refused = String(describing: error)
+      }
+
+      let observed: String
+      if refused != nil {
+        let row = try #require(try app.row(account: email, path: "\(runPath)/\(name)"))
+        _ = try await waitForUploadedItem(
+          app, url: url, identifier: row.identifier, uploaded: true, timeout: 300)
+        observed = "the second save was refused while the call was open: \(refused ?? "")"
+        #expect(row.size == Int64(first.count))
+      } else {
+        let row = try await waitForUploadRow(
+          app, account: email, path: "\(runPath)/\(name)", timeout: 300
+        ) { $0.size == Int64(second.count) }
+        _ = try await waitForUploadedItem(
+          app, url: url, identifier: row.identifier, uploaded: true, timeout: 300)
+        observed = "the second save replaced the content after the first call ended"
+      }
+      let elapsed = Date().timeIntervalSince(started)
+      let cli = try MegaCLI(service: LiveConfig.load().accountService)
+      #expect(try cli.run(["list", runPath]).contains(name))
+      print("UPLOAD-3: \(name) after \(String(format: "%.1f", elapsed))s: \(observed)")
+    }
+  }
+
+  @Test(
+    "UPLOAD-4: a slow upload that reports progress",
+    .tags(.large),
+    .enabled(if: LiveConfig.releaseGate),
+    .scenario("UPLOAD-4")
+  )
+  func aSlowUploadThatReportsProgress() async throws {
+    try await withLiveApp { app, email, run, _ in
+      // 128 KB/s keeps each SDK progress tick well inside Kumo's 30-second
+      // stall rule, so this measures fileproviderd's own patience.
+      try app.setUploadSpeed(account: email, bytesPerSecond: 128 * 1024)
+      defer { try? app.setUploadSpeed(account: email, bytesPerSecond: 0) }
+      let drive = try app.driveFolder(for: email)
+      let runPath = "/Kumo tests/\(run.name)"
+      _ = try await waitForUploadRow(app, account: email, path: runPath)
+      let runURL = uploadDriveURL(drive, runPath)
+      try await waitForVisiblePath(runURL)
+
+      let name = "slow-\(UUID().uuidString.prefix(8)).bin"
+      let source = try app.placeLargeSource(named: name, megabytes: 256)
+      defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+      let started = Date()
+      try app.placeItem(
+        account: email, path: "\(runPath)/\(name)", source: source, kind: "file")
+      let url = runURL.appendingPathComponent(name)
+      _ = try await waitForUploadedItem(app, url: url, uploaded: false, timeout: 60)
+      try app.setUploadSpeed(account: email, bytesPerSecond: 128 * 1024)
+      let row = try await waitForUploadRow(
+        app, account: email, path: "\(runPath)/\(name)", timeout: 3600)
+      let elapsed = Date().timeIntervalSince(started)
+      _ = try await waitForUploadedItem(
+        app, url: url, identifier: row.identifier, uploaded: true, timeout: 600)
+      let cli = try MegaCLI(service: LiveConfig.load().accountService)
+      #expect(try cli.run(["list", runPath]).contains(name))
+      print(
+        "UPLOAD-4: 256 MB at 131072 B/s finished in \(String(format: "%.1f", elapsed))s without an interruption"
+      )
+    }
+  }
+
+  @Test(
+    "UPLOAD-18: quitting during an upload restarts Kumo and the SDK resumes it",
+    .scenario("UPLOAD-18")
+  )
+  func quittingDuringAnUploadResumesIt() async throws {
+    try await withLiveApp { app, email, run, _ in
+      try app.setUploadSpeed(account: email, bytesPerSecond: 1_048_576)
+      defer { try? app.setUploadSpeed(account: email, bytesPerSecond: 0) }
+      let drive = try app.driveFolder(for: email)
+      let runPath = "/Kumo tests/\(run.name)"
+      _ = try await waitForUploadRow(app, account: email, path: runPath)
+      let runURL = uploadDriveURL(drive, runPath)
+      try await waitForVisiblePath(runURL)
+
+      let name = "restarted-\(UUID().uuidString.prefix(8)).bin"
+      let source = try app.placeLargeSource(named: name, megabytes: 128)
+      defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+      try app.placeItem(
+        account: email, path: "\(runPath)/\(name)", source: source, kind: "file")
+      let url = runURL.appendingPathComponent(name)
+      _ = try await waitForUploadedItem(app, url: url, uploaded: false, timeout: 60)
+      // The WS upload engine can be created by the first transfer; apply the
+      // cap again now that it exists.
+      try app.setUploadSpeed(account: email, bytesPerSecond: 1_048_576)
+      // Quit only after the SDK has bytes in its transfer cache; a quit at
+      // zero leaves nothing to resume.
+      let progressed = try await waitForUploadState(
+        app, account: email, name: name, minimumTransferred: 1_048_576, timeout: 120)
+      #expect(progressed.transferred > 0)
+      let lastSeen = progressed.transferred
+
+      let oldPID = app.runningPID()
+      let quitAt = Date()
+      try app.terminateForRestart(oldPID: oldPID)
+      // The extension, not this runner, starts Kumo again.
+      let newPID = try app.waitForRelaunch(after: oldPID, timeout: 15)
+      #expect(newPID != oldPID)
+      print(
+        "UPLOAD-18: Kumo Dev restarted as pid \(newPID) \(String(format: "%.1f", Date().timeIntervalSince(quitAt)))s after quitting"
+      )
+
+      let resumed = try await waitForUploadState(
+        app, account: email, name: name, minimumResumed: 1, timeout: 120)
+      let resumedFrom = resumed.resumedFrom ?? 0
+      print(
+        "UPLOAD-18: last saw \(lastSeen) bytes before quitting; resumed at \(resumedFrom) of \(resumed.total) bytes"
+      )
+      #expect(resumedFrom > 0, "the SDK started the upload again from zero")
+      // The SDK commits cached transfer bytes in chunks; allow one megabyte
+      // that the last progress tick had not reached the cache yet.
+      #expect(
+        resumedFrom >= lastSeen - 1_048_576,
+        "the SDK resumed at \(resumedFrom), behind the \(lastSeen) bytes already seen"
+      )
+
+      let row = try await waitForUploadRow(
+        app, account: email, path: "\(runPath)/\(name)", timeout: 600)
+      _ = try await waitForUploadedItem(
+        app, url: url, identifier: row.identifier, uploaded: true, timeout: 600)
+      let cli = try MegaCLI(service: LiveConfig.load().accountService)
+      #expect(try cli.run(["list", runPath]).contains(name))
+      print("UPLOAD-18: \(name) resumed and committed handle \(row.handle)")
+    }
+  }
+
 }
 
 extension UploadLiveTests {
@@ -178,6 +344,27 @@ extension UploadLiveTests {
       url.appendPathComponent(String(component))
     }
     return url
+  }
+
+  func waitForUploadState(
+    _ app: LiveApp,
+    account: String,
+    name: String,
+    minimumResumed: Int64 = 0,
+    minimumTransferred: Int64 = 0,
+    timeout: TimeInterval = 120
+  ) async throws -> DebugUpload {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if let state = try? app.uploadStates(account: account).first(where: { $0.name == name }),
+        (state.resumedFrom ?? 0) >= minimumResumed,
+        state.transferred >= minimumTransferred
+      {
+        return state
+      }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+    throw LiveFailure.unexpected("no upload state for \(name) resuming at \(minimumResumed) bytes")
   }
 
   func waitForUploadRow(

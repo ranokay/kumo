@@ -374,6 +374,7 @@ extension AccountEdits {
     try await run.task.value
   }
 
+  // swiftlint:disable cyclomatic_complexity function_body_length
   /// Deletes the item once no change for it is in flight. The task stays in
   /// `deleting` until this finishes, timeout or not, so a retry joins it and a
   /// change waits for it.
@@ -393,6 +394,49 @@ extension AccountEdits {
       _ = await run.task.value
     }
     let reader = ItemStoreReader(url: storeURL)
+    // A finished upload no call claimed has no item row, but its node is the
+    // user's last save. The delete waits for it above and trashes that node.
+    if let marker = await uploads.unclaimedUpload(item) {
+      guard let rubbish = try reader.rubbishHandle() else {
+        throw UploadFailure.trashUnavailable
+      }
+      let moved: MegaNode
+      do {
+        moved = try await mega.move(marker.node.handle, to: rubbish)
+      } catch MegaError.nodeNotFound {
+        // The move reports the same error for a stale Rubbish Bin handle and
+        // for a source MEGA no longer has. A stale bin keeps the marker; a
+        // missing source must not leave its row behind, because the change
+        // feed filtered that removal while the marker existed.
+        let sourceExists: Bool
+        do {
+          _ = try await mega.node(marker.node.handle)
+          sourceExists = true
+        } catch MegaError.nodeNotFound {
+          sourceExists = false
+        }
+        guard !sourceExists else { throw UploadFailure.trashUnavailable }
+        try? ItemStoreWriter(url: storeURL).deleteItemRows(
+          identifier: item, now: clock.now)
+        try? ItemStoreWriter(url: storeURL).deleteUnclaimedUpload(identifier: item)
+        await callbacks.storeDidChange()
+        return
+      }
+      guard
+        let stored = try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
+          identifier: item, node: moved, inTrash: true, now: clock.now)
+      else {
+        throw UploadFailure.itemMissing
+      }
+      await callbacks.storeDidChange()
+      await uploads.removeStaged(item)
+      logger?.info(
+        "app moved a finished upload to the Rubbish Bin",
+        .identifier(item.hex),
+        .identifier(stored.handle.hex)
+      )
+      return
+    }
     guard let row = try reader.item(item) else {
       // The change feed already removed it, so the deletion holds.
       return
@@ -424,5 +468,6 @@ extension AccountEdits {
     }
     try await performDelete(item: item, row: row, mega: mega)
   }
+  // swiftlint:enable cyclomatic_complexity function_body_length
 }
 // swiftlint:enable file_length

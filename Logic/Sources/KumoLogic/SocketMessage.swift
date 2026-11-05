@@ -33,7 +33,10 @@ public enum SocketRequest: Sendable, Equatable {
     kind: String
   )
   /// The extension cloned the system's content into the upload staging folder
-  /// and asks the app to upload it. The call completes once MEGA has the node
+  /// and asks the app to upload it. `parent` and `name` are what the call asks
+  /// the item to be after the save; `targetParent` and `targetName` are where
+  /// the content goes, so a save that also renames still uploads a Version of
+  /// the item rather than a new file. The call completes once MEGA has the node
   /// and the app wrote its row (ADR-0012).
   case upload(
     id: UUID,
@@ -42,6 +45,10 @@ public enum SocketRequest: Sendable, Equatable {
     template: String?,
     parent: String?,
     name: String,
+    renames: Bool,
+    moves: Bool,
+    targetParent: String?,
+    targetName: String,
     kind: String,
     path: String?
   )
@@ -266,7 +273,7 @@ extension SocketRequest {
       .fetchThumbnails(let id, _, _),
       .cancelThumbnails(let id, _),
       .beginCreation(let id, _, _, _, _, _),
-      .upload(let id, _, _, _, _, _, _, _),
+      .upload(let id, _, _, _, _, _, _, _, _, _, _, _),
       .modify(let id, _, _, _, _),
       .delete(let id, _, _, _, _):
       return id

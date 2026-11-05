@@ -362,6 +362,37 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Whether the SDK is already downloading the node outside this run's calls.
 - (BOOL)hasActiveDownloadOfNode:(uint64_t)handle;
 
+/// Reports uploads the SDK resumed from its cache after a restart: their start
+/// with the bytes already sent, their progress, and their finish. They have no
+/// per-transfer listener, so the app learns of them here.
+- (void)setResumedUploadHandler:
+            (void (^)(NSString *path, NSString *name, uint64_t parent,
+                      long long transferred, long long total))start
+                         progress:
+                             (void (^)(NSString *path, long long transferred,
+                                       long long total))progress
+                           finish:
+                               (void (^)(NSString *path, uint64_t node,
+                                         long long total, BOOL cancelled,
+                                         KumoMegaFailure *_Nullable failure))finish;
+
+/// Whether the SDK is uploading `path` outside a call in this process.
+- (BOOL)hasActiveUploadAtPath:(NSString *)path;
+
+/// Cancels that upload. It does nothing when none runs.
+- (void)cancelActiveUploadAtPath:(NSString *)path;
+
+/// Caps upload speed in bytes per second; <= 0 means unlimited.
+- (BOOL)setUploadSpeedLimit:(long long)bytesPerSecond;
+
+/// Pauses or resumes every upload. Kumo Dev's UPLOAD-4 throttle uses it when
+/// the SDK's own speed limit does not pace the native transfer.
+- (void)setUploadsPaused:(BOOL)paused;
+
+/// Destroys the SDK client, which commits its transfer cache before the app
+/// exits.
+- (void)shutdown;
+
 /// Cancels that active download. It does nothing when none runs.
 - (BOOL)cancelActiveDownloadOfNode:(uint64_t)handle;
 

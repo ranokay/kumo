@@ -12,6 +12,7 @@ extension ItemStoreWriter {
     parent: ItemIdentifier?,
     name: String,
     kind: MegaNodeKind,
+    stamp: UploadStamp? = nil,
     now: Date
   ) throws -> PendingUpload {
     let upload = PendingUpload(
@@ -20,6 +21,7 @@ extension ItemStoreWriter {
       parent: parent,
       name: name,
       kind: kind,
+      stamp: stamp,
       createdAt: now
     )
     return try inTransaction { handle in
@@ -37,9 +39,13 @@ extension ItemStoreWriter {
     templateIdentifier: String?,
     node: MegaNode,
     parent: ItemIdentifier?,
+    inTrash: Bool = false,
     now: Date
   ) throws -> StoredItem {
     try inTransaction { handle in
+      let hadUnclaimed =
+        (try? ItemStoreUnclaimedUploads.find(identifier: identifier, in: handle)) != nil
+      try ItemStoreUnclaimedUploads.delete(identifier: identifier, in: handle)
       try ItemStorePendingUploads.delete(identifier: identifier, in: handle)
       if let templateIdentifier {
         try ItemStorePendingUploads.recordCreated(
@@ -57,9 +63,13 @@ extension ItemStoreWriter {
       _ = try ItemStoreDatabase.step(used, in: handle)
 
       if let existing = try selectRow(handle, identifier: identifier) {
-        if !ItemStoreChangeApplication.matches(node, parent: parent, existing: existing) {
+        if hadUnclaimed
+          || !ItemStoreChangeApplication.matches(node, parent: parent, existing: existing)
+        {
           sequence += 1
-          try writeRow(node, parent: parent, identifier: identifier, sequence: sequence, in: handle)
+          try writeRow(
+            node, parent: parent, inTrash: inTrash, identifier: identifier,
+            sequence: sequence, in: handle)
           try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
         }
         guard let stored = try selectRow(handle, identifier: identifier) else {
@@ -76,7 +86,9 @@ extension ItemStoreWriter {
       }
 
       sequence += 1
-      try insertRow(node, parent: parent, identifier: identifier, sequence: sequence, in: handle)
+      try insertRow(
+        node, parent: parent, inTrash: inTrash, identifier: identifier,
+        sequence: sequence, in: handle)
       try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
       guard let stored = try selectRow(handle, identifier: identifier) else {
         throw ItemStoreError.corruptedRow("uploaded row \(identifier.hex) vanished")
@@ -85,11 +97,107 @@ extension ItemStoreWriter {
     }
   }
 
-  /// Drops the markers a new Version's upload leaves. Resume calls it once the
-  /// reconcile has recovered everything they held.
-  public func clearEditMarkers() throws {
+  // The marker's columns travel together into the insert.
+  // swiftlint:disable:next function_parameter_count
+  public func recordUnclaimed(  // NOSONAR: the marker's columns travel together.
+    identifier: ItemIdentifier,
+    templateIdentifier: String?,
+    parent: ItemIdentifier?,
+    node: MegaNode,
+    oldHandle: MegaHandle?,
+    stamp: UploadStamp?,
+    inTrash: Bool = false,
+    now: Date
+  ) throws {
     try inTransaction { handle in
-      try ItemStorePendingUploads.deleteEdits(in: handle)
+      try ItemStorePendingUploads.delete(identifier: identifier, in: handle)
+      try ItemStoreUnclaimedUploads.record(
+        UnclaimedUpload(
+          identifier: identifier,
+          templateIdentifier: templateIdentifier,
+          parent: parent,
+          node: node,
+          oldHandle: oldHandle,
+          stamp: stamp,
+          inTrash: inTrash,
+          completedAt: now
+        ),
+        in: handle
+      )
+    }
+  }
+
+  /// Turns a finished upload into an item and gives it one journal entry. The
+  /// call that picked it up gets the row; nil means the marker was already
+  /// claimed or removed. `inTrash` writes the row as a direct child of the
+  /// Rubbish Bin, for a delete or the 24-hour sweep.
+  @discardableResult
+  public func claimUnclaimedUpload(
+    identifier: ItemIdentifier,
+    node overrideNode: MegaNode? = nil,
+    parent overrideParent: ItemIdentifier? = nil,
+    inTrash: Bool = false,
+    now: Date
+  ) throws -> StoredItem? {
+    try inTransaction { handle in
+      guard
+        let upload = try ItemStoreUnclaimedUploads.find(identifier: identifier, in: handle)
+      else {
+        return nil
+      }
+      var sequence = try sequence(handle)
+      let used = try ItemStoreDatabase.prepare(
+        handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+      defer { sqlite3_finalize(used) }
+      ItemStoreDatabase.bind(used, 1, identifier.hex)
+      _ = try ItemStoreDatabase.step(used, in: handle)
+      if let template = upload.templateIdentifier {
+        try ItemStorePendingUploads.recordCreated(
+          template: template, identifier: identifier, now: now, in: handle)
+      }
+      let node = overrideNode ?? upload.node
+      let parent = inTrash ? nil : (overrideParent ?? upload.parent)
+      if try selectRow(handle, identifier: identifier) != nil {
+        sequence += 1
+        try writeRow(
+          node, parent: parent, inTrash: inTrash, identifier: identifier,
+          sequence: sequence, in: handle)
+      } else {
+        if let claimed = try selectRow(handle, handle: node.handle) {
+          sequence += 1
+          try removeRow(claimed.identifier, sequence: sequence, now: now, in: handle)
+        }
+        sequence += 1
+        try insertRow(
+          node, parent: parent, inTrash: inTrash, identifier: identifier,
+          sequence: sequence, in: handle)
+      }
+      try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+      try ItemStoreUnclaimedUploads.delete(identifier: identifier, in: handle)
+      guard let stored = try selectRow(handle, identifier: identifier) else {
+        throw ItemStoreError.corruptedRow("claimed upload \(identifier.hex) vanished")
+      }
+      return stored
+    }
+  }
+
+  /// Drops a marker whose node no longer exists.
+  public func deleteUnclaimedUpload(identifier: ItemIdentifier) throws {
+    try inTransaction { handle in
+      try ItemStoreUnclaimedUploads.delete(identifier: identifier, in: handle)
+      try ItemStorePendingUploads.delete(identifier: identifier, in: handle)
+    }
+  }
+
+  /// Drops the markers a new Version's upload leaves. Resume calls it once the
+  /// reconcile has recovered everything they held, keeping the markers of
+  /// uploads the SDK is still resuming.
+  public func clearEditMarkers(keeping: Set<ItemIdentifier> = []) throws {
+    try inTransaction { handle in
+      for upload in try ItemStorePendingUploads.all(in: handle)
+      where upload.templateIdentifier == nil && !keeping.contains(upload.identifier) {
+        try ItemStorePendingUploads.delete(identifier: upload.identifier, in: handle)
+      }
     }
   }
 
@@ -135,6 +243,7 @@ extension ItemStoreWriter {
   private func insertRow(
     _ node: MegaNode,
     parent: ItemIdentifier?,
+    inTrash: Bool = false,
     identifier: ItemIdentifier,
     sequence: UInt64,
     in handle: OpaquePointer
@@ -144,8 +253,8 @@ extension ItemStoreWriter {
       """
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
-        creation_date, modification_date, fingerprint, sequence
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        creation_date, modification_date, fingerprint, sequence, in_trash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """
     )
     defer { sqlite3_finalize(insert) }
@@ -163,12 +272,14 @@ extension ItemStoreWriter {
     ItemStoreDatabase.bindOptional(insert, 8, node.modificationDate.map(Self.seconds))
     ItemStoreDatabase.bindOptional(insert, 9, node.fingerprint)
     ItemStoreDatabase.bind(insert, 10, Int64(sequence))
+    ItemStoreDatabase.bind(insert, 11, Int64(inTrash ? 1 : 0))
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
   private func writeRow(
     _ node: MegaNode,
     parent: ItemIdentifier?,
+    inTrash: Bool = false,
     identifier: ItemIdentifier,
     sequence: UInt64,
     in handle: OpaquePointer
@@ -178,7 +289,8 @@ extension ItemStoreWriter {
       """
       UPDATE items SET
         handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
-        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?
+        creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?,
+        in_trash = ?
       WHERE identifier = ?
       """
     )
@@ -196,7 +308,8 @@ extension ItemStoreWriter {
     ItemStoreDatabase.bindOptional(update, 7, node.modificationDate.map(Self.seconds))
     ItemStoreDatabase.bindOptional(update, 8, node.fingerprint)
     ItemStoreDatabase.bind(update, 9, Int64(sequence))
-    ItemStoreDatabase.bind(update, 10, identifier.hex)
+    ItemStoreDatabase.bind(update, 10, Int64(inTrash ? 1 : 0))
+    ItemStoreDatabase.bind(update, 11, identifier.hex)
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 

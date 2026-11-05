@@ -22,37 +22,57 @@ extension AccountEngine {
 
   public struct UploadOptions: Sendable {
     public let call: UUID
+    /// True only when the call itself asked for the name or the parent to
+    /// change. A retry that carries the row's values asks for neither.
+    public let renames: Bool
+    public let moves: Bool
     public let progress: @Sendable (MegaTransferProgress) -> Void
 
     public init(
       call: UUID = UUID(),
+      renames: Bool = true,
+      moves: Bool = true,
       progress: @escaping @Sendable (MegaTransferProgress) -> Void = { _ in
         // The caller does not need this upload's byte counts.
       }
     ) {
       self.call = call
+      self.renames = renames
+      self.moves = moves
       self.progress = progress
     }
   }
 
+  // swiftlint:disable function_parameter_count
   /// Uploads one item through this Account's MEGA client. The answer carries
   /// the committed row, whose handle is the new content version (ADR-0012).
-  public func upload(  // swiftlint:disable:this function_parameter_count
+  public func upload(  // NOSONAR: the upload fields travel together.
     item: ItemIdentifier,
     template: String?,
     parent: ItemIdentifier?,
     name: String,
+    destination: ItemDestination? = nil,
+    targetParent: ItemIdentifier? = nil,
+    targetDestination: ItemDestination? = nil,
+    targetName: String? = nil,
     kind: MegaNodeKind,
     stagedPath: URL?,
     options: UploadOptions = UploadOptions()
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    return try await uploads.upload(
+    let requestedDestination = destination ?? .parent(parent)
+    let outcome = try await uploads.upload(
       AccountUploads.UploadRequest(
         item: item,
         template: template,
         parent: parent,
         name: name,
+        destination: requestedDestination,
+        renames: options.renames,
+        moves: options.moves,
+        targetParent: targetParent,
+        targetDestination: targetDestination,
+        targetName: targetName,
         kind: kind,
         stagedPath: stagedPath,
         call: options.call
@@ -60,11 +80,52 @@ extension AccountEngine {
       mega: mega,
       progress: options.progress
     )
+    let row = outcome.row
+    // The call changes a name or parent only when it asked for one relative to
+    // where it started. A retry that carries row values therefore keeps a
+    // newer state another writer made while the upload waited.
+    let finalName =
+      options.renames && name != outcome.baseName ? name : row.name
+    let currentDestination = AccountEdits.currentDestination(row)
+    let finalDestination =
+      options.moves && requestedDestination != outcome.baseDestination
+      ? requestedDestination : currentDestination
+    guard finalName != row.name || finalDestination != currentDestination else { return row }
+    return try await edits.change(
+      item: row.identifier,
+      name: finalName,
+      destination: finalDestination,
+      mega: mega
+    )
   }
+  // swiftlint:enable function_parameter_count
 
   /// Applies the changes an upload's claim held, after its row was committed
   /// or its call failed.
   func releaseHeldUploadChanges(_ changes: [MegaNodeChange]) {
     changeApplier?.releaseHeld(changes)
+  }
+
+  /// The uploads this Account is running, including the bytes an SDK resumed
+  /// transfer started from. Kumo Dev's debug socket reads it.
+  public func uploadStates() async -> [UploadState] {
+    await uploads.uploadStates()
+  }
+
+  /// Caps the SDK's upload speed for UPLOAD-4 and UPLOAD-18.
+  public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+    mega?.setUploadSpeedLimit(bytesPerSecond) ?? false
+  }
+
+  public func sweepStrayUploads() async {
+    guard let mega else { return }
+    await uploads.sweepStrays(mega: mega)
+  }
+
+  /// Stops the SDK clients and commits their transfer caches before the app
+  /// exits, so an unfinished upload resumes on the next start.
+  public func shutdown() async {
+    await uploads.stopObserving()
+    mega?.shutdown()
   }
 }

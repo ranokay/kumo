@@ -3,10 +3,11 @@ import Foundation
 /// One run's MEGA call, commit and claim release.
 extension AccountUploads {
   func start(
-    _ call: Call, callID: UUID, progress: @escaping @Sendable (MegaTransferProgress) -> Void
-  )
-    -> Run
-  {
+    _ call: Call,
+    callID: UUID,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void,
+    after release: Task<Void, Never>? = nil
+  ) -> Run {
     let id = UUID()
     completed[call.item] = nil
     let token: MegaUploadToken? = call.kind == .file ? MegaUploadToken() : nil
@@ -16,17 +17,35 @@ extension AccountUploads {
         generation: UUID(),
         oldHandle: call.oldHandle,
         parent: call.parentHandle,
-        name: call.name,
+        name: call.targetName,
         kind: call.kind,
         size: call.kind == .file ? call.stamp.size : nil
       ))
+    if call.kind == .file {
+      sleepPrevention.uploadStarted()
+    }
     let task = Task { [weak self] in
-      guard let self else { return Result<StoredItem, any Error>.failure(UploadFailure.superseded) }
-      return await self.perform(run: id, claim: claim, call: call, token: token)
+      guard let self else {
+        return Result<StoredItem?, any Error>.failure(UploadFailure.superseded)
+      }
+      return await self.perform(
+        run: id, claim: claim, call: call, token: token, after: release)
     }
     return Run(
-      id: id, stamp: call.stamp, task: task, token: token, mega: call.mega,
-      sinks: [callID: progress])
+      id: id,
+      name: call.targetName,
+      stamp: call.stamp,
+      isResumed: false,
+      task: task,
+      token: token,
+      path: call.stagedPath,
+      mega: call.mega,
+      sinks: [callID: progress],
+      lastProgress: clock.now,
+      lastTransferred: 0,
+      total: call.kind == .file ? call.stamp.size : 0,
+      resumedFrom: nil
+    )
   }
 
   func uploadNode(
@@ -35,13 +54,13 @@ extension AccountUploads {
     token: MegaUploadToken?
   ) async throws -> MegaNode {
     if call.kind == .folder {
-      return try await call.mega.createFolder(named: call.name, in: call.parentHandle)
+      return try await call.mega.createFolder(named: call.targetName, in: call.parentHandle)
     }
     guard let stagedPath = call.stagedPath else {
       throw UploadFailure.invalidStagingPath
     }
     let node = try await call.mega.uploadFile(
-      at: stagedPath, named: call.name, in: call.parentHandle,
+      at: stagedPath, named: call.targetName, in: call.parentHandle,
       as: token ?? MegaUploadToken()
     ) { [weak self] value in
       Task { await self?.noteProgress(item: call.item, run: id, value: value) }
@@ -63,31 +82,110 @@ extension AccountUploads {
     run id: UUID,
     claim: UUID,
     call: Call,
-    token: MegaUploadToken?
-  ) async -> Result<StoredItem, any Error> {
+    token: MegaUploadToken?,
+    after release: Task<Void, Never>?
+  ) async -> Result<StoredItem?, any Error> {
     await pending.begin()
+    await release?.value
     do {
       let node = try await uploadNode(run: id, call: call, token: token)
-      guard running[call.item]?.id == id else {
-        await pending.end()
-        return .failure(UploadFailure.superseded)
-      }
-      running[call.item] = nil
-      let row = try ItemStoreWriter(url: storeURL).commitUpload(
-        identifier: call.item,
-        templateIdentifier: call.template,
-        node: node,
-        parent: call.parent,
-        now: clock.now
-      )
-      if let stagedPath = call.stagedPath {
-        try? FileManager.default.removeItem(at: stagedPath)
-      }
-      completed[call.item] = row
-      await callbacks.storeDidChange()
-      let held = claims.end(call.item, generation: claim)
+      return await finish(
+        run: id, claim: claim, call: call, node: node, error: nil)
+    } catch {
+      return await finish(run: id, claim: claim, call: call, node: nil, error: error)
+    }
+  }
+
+  // swiftlint:disable cyclomatic_complexity function_body_length
+  /// Commits a finished run: a call waiting gets the row and one journal entry;
+  /// no call waiting leaves a marker and no item. The run, claim and sleep
+  /// assertion end either way.
+  func finish(
+    run id: UUID,
+    claim: UUID,
+    call: Call,
+    node: MegaNode?,
+    error: (any Error)?
+  ) async -> Result<StoredItem?, any Error> {
+    guard let current = running[call.item], current.id == id else {
+      // A newer run replaced this one. Its waiters already moved to the newer
+      // run, so this attempt only releases its own pending work and the claim
+      // generation that run may have passed on.
       await pending.end()
+      if call.kind == .file {
+        sleepPrevention.uploadFinished()
+      }
+      let held = claims.end(call.item, generation: claim)
       callbacks.releaseHeld(held)
+      return .failure(UploadFailure.superseded)
+    }
+    let hasWaiters = !current.waiters.isEmpty
+    let waiters = current.waiters
+    running[call.item] = nil
+    let held = claims.end(call.item, generation: claim)
+    if let error {
+      await pending.end()
+      if call.kind == .file {
+        sleepPrevention.uploadFinished()
+      }
+      callbacks.releaseHeld(held)
+      resume(waiters, result: .failure(error))
+      logger?.error("app upload failed", .identifier(call.item.hex), .error(error))
+      return .failure(error)
+    }
+    guard let node else {
+      await pending.end()
+      if call.kind == .file {
+        sleepPrevention.uploadFinished()
+      }
+      callbacks.releaseHeld(held)
+      resume(waiters, result: .failure(UploadFailure.superseded))
+      return .failure(UploadFailure.superseded)
+    }
+    do {
+      var row: StoredItem?
+      if hasWaiters {
+        let committed = try ItemStoreWriter(url: storeURL).commitUpload(
+          identifier: call.item,
+          templateIdentifier: call.template,
+          node: node,
+          parent: call.targetDestination.parentIdentifier,
+          inTrash: call.targetDestination == .trash,
+          now: clock.now
+        )
+        row = committed
+        if let stagedPath = call.stagedPath {
+          try? FileManager.default.removeItem(at: stagedPath)
+        }
+        completed[call.item] = committed
+        await callbacks.storeDidChange()
+      } else {
+        try ItemStoreWriter(url: storeURL).recordUnclaimed(
+          identifier: call.item,
+          templateIdentifier: call.template,
+          parent: call.targetDestination.parentIdentifier,
+          node: node,
+          oldHandle: call.rowHandle,
+          stamp: call.kind == .file ? call.stamp : nil,
+          inTrash: call.targetDestination == .trash,
+          now: clock.now
+        )
+        if call.template != nil {
+          scheduleStraySweep(item: call.item, mega: call.mega)
+        }
+      }
+      await pending.end()
+      if call.kind == .file {
+        sleepPrevention.uploadFinished()
+      }
+      // The upload's own node is already in the row, or in the marker a sweep
+      // will claim. Replaying its feed change after a sweep would move the row
+      // back out of the Trash.
+      let owned = Set([node.handle, call.oldHandle, call.rowHandle].compactMap { $0 })
+      callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
+      if hasWaiters, let row {
+        resume(waiters, result: .success(row))
+      }
       logger?.info(
         "app uploaded an item",
         .identifier(call.item.hex),
@@ -96,20 +194,21 @@ extension AccountUploads {
       )
       return .success(row)
     } catch {
-      guard running[call.item]?.id == id else {
-        await pending.end()
-        return .failure(UploadFailure.superseded)
-      }
-      running[call.item] = nil
-      let held = claims.end(call.item, generation: claim)
       await pending.end()
+      if call.kind == .file {
+        sleepPrevention.uploadFinished()
+      }
       callbacks.releaseHeld(held)
-      logger?.error(
-        "app upload failed",
-        .identifier(call.item.hex),
-        .error(error)
-      )
+      resume(waiters, result: .failure(error))
+      logger?.error("app upload failed", .identifier(call.item.hex), .error(error))
       return .failure(error)
+    }
+  }
+  // swiftlint:enable cyclomatic_complexity function_body_length
+
+  func resume(_ waiters: [UUID: Waiter], result: Result<StoredItem, any Error>) {
+    for waiter in waiters.values {
+      waiter.continuation.resume(with: result)
     }
   }
 }

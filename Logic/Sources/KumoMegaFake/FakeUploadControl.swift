@@ -14,6 +14,9 @@ public final class FakeUploadControl: Sendable {
     var cancelledUploads: Set<MegaUploadToken> = []
     var cancelCount = 0
     var uploadRequests: [String: Int] = [:]
+    /// The progress block of each running upload, by name, so a test can
+    /// report a slow transfer without moving a file.
+    var progress: [String: @Sendable (MegaTransferProgress) -> Void] = [:]
     /// Folder names whose creation parks until the test releases them.
     var heldFolders: Set<String> = []
     var folderWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -97,6 +100,23 @@ public final class FakeUploadControl: Sendable {
 
   func recordUpload(named name: String) {
     state.withLock { $0.uploadRequests[name, default: 0] += 1 }
+  }
+
+  func recordProgress(
+    named name: String,
+    _ handler: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) {
+    state.withLock { $0.progress[name] = handler }
+  }
+
+  /// Reports bytes as a slow SDK transfer would.
+  public func reportProgress(named name: String, transferred: Int64, total: Int64) {
+    let handler = state.withLock { $0.progress[name] }
+    handler?(MegaTransferProgress(transferred: transferred, total: total))
+  }
+
+  func clearProgress(named name: String) {
+    state.withLock { _ = $0.progress.removeValue(forKey: name) }
   }
 
   /// Parks a creation of `name` in `parent` until the test releases folder

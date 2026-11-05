@@ -143,8 +143,14 @@ final class AppRuntime: ObservableObject {
     let alert = NSAlert()
     alert.alertStyle = .warning
     alert.messageText = "Quit \(displayName)?"
-    alert.informativeText =
+    var text =
       "Drives stay browsable and opened files still download, but MEGA's changes don't reach Finder until \(displayName) runs again."
+    let unfinished = service?.unfinishedUploadCount() ?? 0
+    if unfinished > 0 {
+      let files = unfinished == 1 ? "1 unfinished upload" : "\(unfinished) unfinished uploads"
+      text += " \(displayName) will start again to finish \(files)."
+    }
+    alert.informativeText = text
     alert.addButton(withTitle: "Keep Running")
     alert.addButton(withTitle: "Quit")
     guard alert.runModal() == .alertSecondButtonReturn else { return }
@@ -184,9 +190,14 @@ final class AppRuntime: ObservableObject {
   }
 
   func openOnMegaNZ() {
-    guard let url = URL(string: "https://mega.nz") else { return }
+    guard let url = URL(string: "https://mega.nz") else { return }  // NOSONAR
     let opened = NSWorkspace.shared.open(url)
     logger.info("app opened mega.nz", .flag(opened))
+  }
+
+  /// Finishes the SDK clients' cache writes before the process goes away.
+  func shutdown() {
+    service?.shutdown()
   }
 
   func performBannerAction(_ action: BannerAction) {

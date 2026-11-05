@@ -22,10 +22,21 @@ extension AccountUploads {
       }
       let pending = (try? reader.pendingUpload(identifier: item)) ?? nil
       let row = (try? reader.item(item)) ?? nil
-      if pending == nil, row == nil {
+      let unclaimed = (try? reader.unclaimedUpload(identifier: item)) ?? nil
+      if pending == nil, row == nil, unclaimed == nil {
         try? manager.removeItem(at: file)
       }
     }
+  }
+
+  /// A finished upload whose call timed out or never came. `deleteItem` uses it
+  /// so the Rubbish Bin holds the last save.
+  func unclaimedUpload(_ item: ItemIdentifier) -> UnclaimedUpload? {
+    try? ItemStoreReader(url: storeURL).unclaimedUpload(identifier: item)
+  }
+
+  func removeStaged(_ item: ItemIdentifier) {
+    try? FileManager.default.removeItem(at: stagingURL.appendingPathComponent(item.hex))
   }
 
   func validateParent(_ parent: ItemIdentifier?, reader: ItemStoreReader) throws {
@@ -126,19 +137,5 @@ extension AccountUploads {
       return false
     }
     return abs(stagedDate.timeIntervalSince(rowDate)) <= 2
-  }
-
-  func sourceStamp(for url: URL) throws -> SourceStamp {
-    guard
-      let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-      let size = (attributes[.size] as? NSNumber)?.int64Value
-    else {
-      throw UploadFailure.invalidStagingPath
-    }
-    return SourceStamp(
-      size: size,
-      modified: attributes[.modificationDate] as? Date,
-      inode: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value
-    )
   }
 }

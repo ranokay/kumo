@@ -55,6 +55,26 @@ extension FakeMegaServer {
     return prepared.node
   }
 
+  /// Gives a test the node an SDK-resumed upload produced without going
+  /// through `FakeMega.uploadFile`, which would join the resumed transfer.
+  public func createNodeForResumedUpload(
+    path: URL,
+    name: String,
+    in parent: MegaHandle
+  ) throws -> MegaNode {
+    let contents = try Data(contentsOf: path)
+    let token = state.withLock { $0.sessions.keys.first }
+    guard let token else {
+      throw MegaError.sessionExpired
+    }
+    let prepared = try state.withLock { state in
+      try prepareUpload(
+        contents: contents, name: name, parent: parent, token: token, state: &state)
+    }
+    emitUpload(prepared)
+    return prepared.node
+  }
+
   private func prepareUpload(
     contents: Data,
     name: String,
@@ -85,6 +105,9 @@ extension FakeMegaServer {
       account: &account
     )
     let oldChange = applyVersioning(existing: existing, node: node, account: &account)
+    if parent == account.rubbishHandle {
+      account.rubbishBin.insert(node.handle)
+    }
     state.accounts[email] = account
     return PreparedUpload(
       node: node,

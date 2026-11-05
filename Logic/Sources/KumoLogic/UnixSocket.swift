@@ -113,8 +113,6 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
   private let handler: Handler
   private let sent: SentHandler
   private let queue = DispatchQueue(label: "dev.ranokay.kumo.socket-server")
-  private let connections = DispatchQueue(
-    label: "dev.ranokay.kumo.socket-connections", attributes: .concurrent)
   private let lock = NSLock()
   private let descriptor: Int32
   private let wakeRead: Int32
@@ -200,9 +198,15 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
     return stopped
   }
 
+  private var activeConnections: Set<Int32> = []
+
   private func closeAllLocked() {
     guard !closed else { return }
     closed = true
+    for connection in activeConnections {
+      shutdown(connection, Int32(SHUT_RDWR))
+    }
+    activeConnections.removeAll()
     close(descriptor)
     unlink(path)
     close(wakeRead)
@@ -235,7 +239,17 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
         usleep(50_000)
         continue
       }
-      connections.async { [self] in handle(connection) }
+      // A client must be answered within its timeout even while the process's
+      // libdispatch pool is busy. A dedicated thread per connection is not
+      // queued behind other work, as `DispatchQueue.async` can be: a parallel
+      // test run delayed these handlers by up to 1.95 s. This is required for
+      // #66's live merge gate, which this flake blocked.
+      let thread = Thread { [self] in
+        autoreleasepool {
+          handle(connection)
+        }
+      }
+      thread.start()
     }
 
     lock.lock()
@@ -245,7 +259,22 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
 
   private func handle(_ connection: Int32) {
     let peer = Peer(descriptor: connection)
-    defer { peer.close() }
+    lock.lock()
+    let admitted = !closed
+    if admitted {
+      activeConnections.insert(connection)
+    }
+    lock.unlock()
+    guard admitted else {
+      peer.close()
+      return
+    }
+    defer {
+      lock.lock()
+      activeConnections.remove(connection)
+      lock.unlock()
+      peer.close()
+    }
     // A peer that disconnects during the reply must fail the write, not the
     // process.
     guard (try? setNoSigPipe(connection)) != nil else { return }
@@ -283,4 +312,5 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
   }
 
   private static var readPollInterval: TimeInterval { 0.1 }
+
 }

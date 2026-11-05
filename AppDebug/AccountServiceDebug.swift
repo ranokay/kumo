@@ -92,6 +92,16 @@
       accounts().first { $0.email == email }
     }
 
+    func uploadStates(email: String) async -> [UploadState] {
+      guard let record = account(email: email) else { return [] }
+      return await engine(for: record).uploadStates()
+    }
+
+    func setUploadSpeedLimit(email: String, bytesPerSecond: Int64) async -> Bool? {
+      guard let record = account(email: email) else { return nil }
+      return await engine(for: record).setUploadSpeedLimit(bytesPerSecond)
+    }
+
     func isSignedIn(email: String) async -> Bool {
       guard let record = account(email: email) else { return false }
       return await engine(for: record).isSignedIn

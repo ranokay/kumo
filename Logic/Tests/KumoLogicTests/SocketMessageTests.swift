@@ -91,6 +91,10 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
         template: "7C0F1D2A-0000-4000-8000-000000000001",
         parent: nil,
         name: "notes.txt",
+        renames: true,
+        moves: true,
+        targetParent: nil,
+        targetName: "notes.txt",
         kind: "file",
         path: uploadPath
       )
@@ -102,6 +106,27 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
       .upload(id: id, transferred: 38, total: 76))
     let progressData = try JSONEncoder().encode(progress)
     #expect(try JSONDecoder().decode(SocketMessage.self, from: progressData) == progress)
+  }
+
+  @Test func uploadKeepsANilTargetParentWhenTheRequestNamesTheParent() throws {
+    let request = SocketMessage.request(
+      .upload(
+        id: id,
+        domain: "domain",
+        item: "0123456789abcdef",
+        template: nil,
+        parent: "fedcba9876543210",
+        name: "notes.txt",
+        renames: false,
+        moves: false,
+        targetParent: nil,
+        targetName: "notes.txt",
+        kind: "file",
+        path: "/Uploads/domain/0123456789abcdef"
+      )
+    )
+    let data = try JSONEncoder().encode(request)
+    #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == request)
   }
 
   @Test func uploadAnswersRoundTrip() throws {
@@ -152,6 +177,10 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
             template: nil,
             parent: nil,
             name: "a.txt",
+            renames: true,
+            moves: true,
+            targetParent: nil,
+            targetName: "a.txt",
             kind: "file",
             path: nil
           )
