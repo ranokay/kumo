@@ -21,7 +21,7 @@ extension KumoMegaCLI {
   /// file MEGA holds no image of that kind for prints `none`.
   static func images(service: String, path: String, to directory: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       guard node.kind == .file else { throw KumoMegaCLIError.notAFile(path: path) }
       let folder = URL(fileURLWithPath: directory, isDirectory: true)
@@ -60,7 +60,7 @@ extension KumoMegaCLI {
   /// the next newer node (`docs/research/mega-node-handles.md`).
   static func versions(service: String, path: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let node = try await resolve(path, in: mega)
       guard node.kind == .file else { throw KumoMegaCLIError.notAFile(path: path) }
       for version in try await mega.versions(of: node.handle) {
@@ -73,7 +73,7 @@ extension KumoMegaCLI {
   /// there what Kumo trashed or deleted for good.
   static func rubbish(service: String) async throws {
     try await withSignedInAdapter(service: service) { mega, _ in
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes(progress: noFetchProgress)
       let bin = try await mega.rubbishNode()
       print("RUBBISH \(describe(bin))")
       try await printChildren(of: bin, in: mega, recursive: false)

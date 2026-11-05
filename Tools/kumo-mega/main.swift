@@ -1,7 +1,7 @@
 import Foundation
 import KumoLogic
 
-private let noFetchProgress: @Sendable (MegaFetchProgress) -> Void = { _ in
+let noFetchProgress: @Sendable (MegaFetchProgress) -> Void = { _ in
   // The CLI prints the rows it needs after the fetch.
 }
 
