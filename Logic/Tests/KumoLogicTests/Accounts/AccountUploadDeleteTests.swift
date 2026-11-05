@@ -60,6 +60,50 @@ struct AccountUploadDeleteTests {
         .contains(marker.node.handle))
   }
 
+  @Test("UPLOAD-16: a delete whose source MEGA already removed drops its row")
+  func aDeleteDropsARowWhoseSourceIsGone() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let original = try #require(try reader.item(at: ["Documents", "budget.csv"]))
+    let staged = try stageUpload(
+      Data("the edit whose node MEGA lost".utf8), for: original.identifier, in: harness)
+    let marker = try await finishWithNoCall(
+      harness, item: original.identifier, template: nil, parent: original.parent,
+      name: original.name, staged: staged)
+    harness.server.forgetNode(marker.node.handle, for: harness.fixture.account.email)
+
+    try await harness.engine.deleteItem(item: original.identifier, recursive: false)
+
+    #expect(try reader.item(original.identifier) == nil)
+    #expect(try reader.unclaimedUpload(identifier: original.identifier) == nil)
+  }
+
+  @Test("UPLOAD-16: a stale Rubbish Bin keeps the marker and its row")
+  func aStaleRubbishBinKeepsTheMarker() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let reader = context.reader
+    let original = try #require(try reader.item(at: ["Documents", "budget.csv"]))
+    let staged = try stageUpload(
+      Data("the edit a stale bin cannot trash".utf8), for: original.identifier, in: harness)
+    let marker = try await finishWithNoCall(
+      harness, item: original.identifier, template: nil, parent: original.parent,
+      name: original.name, staged: staged)
+    harness.server.forgetNode(
+      harness.fixture.rubbishNode.handle, for: harness.fixture.account.email)
+
+    await #expect(throws: UploadFailure.trashUnavailable) {
+      try await harness.engine.deleteItem(item: original.identifier, recursive: false)
+    }
+    #expect(try reader.item(original.identifier) != nil)
+    #expect(
+      try reader.unclaimedUpload(identifier: original.identifier)?.node.handle == marker.node.handle
+    )
+  }
+
   @Test("UPLOAD-11: a save whose parent is the Trash uploads and stays in the Rubbish Bin")
   func aSaveInTheTrashStaysThere() async throws {
     let harness = try makeHarness()

@@ -175,6 +175,15 @@ public final class FakeMegaServer: Sendable {  // swiftlint:disable:this type_bo
     }
   }
 
+  /// Removes a node without a change event, as another client's deletion does
+  /// before the feed reaches Kumo.
+  public func forgetNode(_ handle: MegaHandle, for email: String) {
+    state.withLock { state in
+      state.accounts[email]?.nodes.removeValue(forKey: handle)
+      state.accounts[email]?.contents.removeValue(forKey: handle)
+    }
+  }
+
   /// Splits each later new Version's change into two callbacks. `newFirst`
   /// delivers the added node first; the default delivers the old node's change
   /// first, as MEGA's `d` packet does (`docs/research/mega-node-handles.md`).
