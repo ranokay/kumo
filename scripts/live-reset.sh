@@ -32,12 +32,14 @@ fi
 unique=()
 for identifier in "${identifiers[@]}"; do
   duplicate=0
-  for seen in "${unique[@]}"; do
-    if [[ $identifier == "$seen" ]]; then
-      duplicate=1
-      break
-    fi
-  done
+  if ((${#unique[@]} > 0)); then
+    for seen in "${unique[@]}"; do
+      if [[ $identifier == "$seen" ]]; then
+        duplicate=1
+        break
+      fi
+    done
+  fi
   if ((duplicate == 0)); then
     unique+=("$identifier")
   fi
