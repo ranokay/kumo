@@ -49,9 +49,9 @@ struct CompletionRaceTests {
 }
 
 private final class LateCompletion: @unchecked Sendable {
-  private let completion = Mutex<(@Sendable (any Error?) -> Void)?>(nil)
+  private let completion = Mutex<(@Sendable ((any Error)?) -> Void)?>(nil)
 
-  func store(_ completion: @escaping @Sendable (any Error?) -> Void) {
+  func store(_ completion: @escaping @Sendable ((any Error)?) -> Void) {
     self.completion.withLock { $0 = completion }
   }
 

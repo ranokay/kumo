@@ -39,6 +39,25 @@ extension AccountEngine {
     case systemWaitFailed(String)
     case timedOut
 
+    private static let systemWaitTimeoutMessagePrefix =
+      "waitForStabilization did not answer for "
+
+    /// The app's manager uses this text when a system wait times out. The
+    /// debug socket carries it inside `systemWaitFailed`.
+    public static func systemWaitTimeoutMessage(identifier: String) -> String {
+      "\(systemWaitTimeoutMessagePrefix)\(identifier) before its timeout"
+    }
+
+    /// True for a `StabilityError` description of the system-wait timeout,
+    /// false for another `systemWaitFailed` reason.
+    public static func isSystemWaitTimeout(_ description: String) -> Bool {
+      description.hasPrefix(systemWaitFailedDescription(systemWaitTimeoutMessagePrefix))
+    }
+
+    private static func systemWaitFailedDescription(_ reason: String) -> String {
+      "waitForStabilization failed: \(reason)"
+    }
+
     public var description: String {
       switch self {
       case .driveTurnedOff(let displayName, let finderPath):
@@ -46,7 +65,7 @@ extension AccountEngine {
         return
           "The Drive \"\(displayName)\" is turned off. Click Enable in its Finder window: \(folder)"
       case .systemWaitFailed(let reason):
-        return "waitForStabilization failed: \(reason)"
+        return Self.systemWaitFailedDescription(reason)
       case .timedOut:
         return "Kumo's pending work did not finish before the timeout"
       }

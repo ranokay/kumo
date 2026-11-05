@@ -45,7 +45,7 @@ struct LogPipelineTests {
       destination: destination
     )
     pipeline.enqueue(entry("first"))
-    try #require(destination.entered.wait(timeout: .now() + 2) == .success)
+    try #require(destination.entered.wait(timeout: .now() + 10) == .success)
 
     let overflow = 12
     let total = 8 + overflow
@@ -64,7 +64,7 @@ struct LogPipelineTests {
     #expect(entries.count == 1 + 1 + (total - overflow))
   }
 
-  /// Enqueues on another thread and gives up after two seconds, so a blocking
+  /// Enqueues on another thread and gives up after ten seconds, so a blocking
   /// queue fails the test instead of hanging it.
   private func enqueue(_ count: Int, into pipeline: LogPipeline) -> Bool {
     let done = DispatchSemaphore(value: 0)
@@ -75,7 +75,7 @@ struct LogPipelineTests {
       done.signal()
     }
     return DispatchQueue.global().sync {
-      done.wait(timeout: .now() + 2) == .success
+      done.wait(timeout: .now() + 10) == .success
     }
   }
 

@@ -10,7 +10,7 @@ public enum CompletionRace {
 
   public static func wait(
     timeout: TimeInterval,
-    _ start: @escaping @Sendable (@escaping @Sendable (any Error?) -> Void) -> Void
+    _ start: @escaping @Sendable (@escaping @Sendable ((any Error)?) -> Void) -> Void
   ) async throws {
     try await withCheckedThrowingContinuation { continuation in
       let box = ContinuationBox(continuation)

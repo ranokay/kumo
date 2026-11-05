@@ -208,7 +208,9 @@ struct IgnoreParserTests {
   }
 
   @Test func aMalformedRegexIsAnInvalidLine() {
-    let file = IgnoreFile(text: "-:before\n-r:(\n-R:[z-a]\n-:after")
+    // libc++ on the macOS 26 runner accepts [z-a]; the macOS 27 libc++ rejects
+    // it. An unterminated class is malformed in both.
+    let file = IgnoreFile(text: "-:before\n-r:(\n-R:[\n-:after")
     #expect(file.invalidLines.map(\.number) == [2, 3])
     #expect(file.invalidLines.map(\.reason) == [.syntax, .syntax])
     #expect(file.rules.count == 2)

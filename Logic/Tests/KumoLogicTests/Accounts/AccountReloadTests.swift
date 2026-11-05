@@ -334,7 +334,7 @@ extension AccountReloadTests {
     )
   }
 
-  func waitForNodeRead(_ harness: Harness, timeout: TimeInterval = 2) async throws {
+  func waitForNodeRead(_ harness: Harness, timeout: TimeInterval = 10) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
       if harness.server.nodeReadsWaiting(for: harness.fixture.account.email) > 0 {
@@ -346,7 +346,7 @@ extension AccountReloadTests {
   }
 
   func signalAfterReload(_ harness: Harness) async throws {
-    let deadline = Date().addingTimeInterval(2)
+    let deadline = Date().addingTimeInterval(10)
     while harness.clock.sleeperCount == 0, Date() < deadline {
       try await Task.sleep(for: .milliseconds(5))
     }

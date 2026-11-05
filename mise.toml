@@ -1,8 +1,8 @@
-# Pinned tools for the gates in hk.pkl. `mise install`, then `hk install`
-# once per clone to add the hooks.
+# Pinned tools for the gates in hk.pkl and the Check workflow. `mise run setup`
+# installs them and the git hooks in a new clone.
 #
-# Tools with `os = ["macos"]` build and test the app; the Check workflow on
-# ubuntu never installs them.
+# Tools with `os = ["macos"]` build and test the app. The Check workflow's Linux
+# job never installs them; its `swift` job on macOS does.
 
 [tools]
 cmake = { version = "4.4.4", os = ["macos"] }
@@ -16,9 +16,36 @@ typos = "1.51.1"
 xcodegen = { version = "2.46.0", os = ["macos"] }
 swiftlint = { version = "0.65.1", os = ["macos"] }
 
+[tasks.setup]
+description = "Install the pinned tools and the git hooks in this clone"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+mise install
+hk install
+"""
+
 [tasks.check]
 description = "Run every platform-independent check over the whole tree, as CI does"
 run = "hk check --all"
+
+[tasks.lint-swift]
+description = "Lint every tracked Swift file outside spikes with swift-format and SwiftLint"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+git ls-files -z '*.swift' ':(exclude)spikes/**' | xargs -0 xcrun swift-format lint --strict
+swiftlint lint --strict
+"""
+
+[tasks.check-swift]
+description = "Run the Swift checks from the macOS pull request job"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+mise run lint-swift
+xcrun swift test --package-path Logic
+"""
 
 [tasks.generate]
 description = "Generate Kumo.xcodeproj from project.yml"
@@ -47,6 +74,17 @@ run = "scripts/build-mega-sdk.sh"
 [tasks.test]
 description = "Run the logic package tests, with no MEGA SDK and no File Provider"
 run = "xcrun swift test --package-path Logic"
+
+[tasks.test-stress]
+description = "Run the logic suite 20 times and stop at the first failure"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+for run in $(seq 1 20); do
+  echo "test-stress: run $run of 20"
+  xcrun swift test --package-path Logic
+done
+"""
 
 [tasks.sdk-tests]
 description = "Run the SDK suite against both test accounts"
@@ -95,8 +133,12 @@ set -euo pipefail
 exec scripts/run-live-tests.sh "$@"
 """
 
-[tasks.pre-push]
-description = "Debug build of every target, the CLI, the SDK suite, logic tests and swiftlint analyze"
+[tasks.live-reset]
+description = "Quit Kumo Dev, remove its Drives, and relaunch it for the next live run"
+run = "scripts/live-reset.sh"
+
+[tasks.gate-full]
+description = "The clean build matrix, both test bundles, the logic suite and swiftlint analyze"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
@@ -136,4 +178,39 @@ swiftlint analyze --compiler-log-path build/logs/xcodebuild-sdk-tests.log --stri
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-extension-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-live-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/swiftpm.log --strict
+mise run lint-swift
+"""
+
+[tasks.pre-push]
+description = "Fast gate: incremental builds, logic tests, swift-format and SwiftLint"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+# Link the cached SDK so the layer, the CLI and the SDK suite can build.
+scripts/build-mega-sdk.sh
+mkdir -p build/logs
+xcodegen generate
+# No clean: a warm DerivedData makes this the fast lane.
+: > build/logs/xcodebuild-kumo.log
+xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Debug \
+  -derivedDataPath build/DerivedData/Kumo build 2>&1 | tee -a build/logs/xcodebuild-kumo.log
+: > build/logs/xcodebuild-kumo-dev.log
+xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
+  -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
+: > build/logs/xcodebuild-cli.log
+xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
+  -derivedDataPath build/DerivedData/CLI build 2>&1 | tee -a build/logs/xcodebuild-cli.log
+: > build/logs/xcodebuild-sdk-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoSDKTests -configuration Debug \
+  -derivedDataPath build/DerivedData/SDKTests -destination 'platform=macOS' \
+  build-for-testing 2>&1 | tee -a build/logs/xcodebuild-sdk-tests.log
+: > build/logs/xcodebuild-extension-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoExtensionTests -configuration Debug \
+  -derivedDataPath build/DerivedData/ExtensionTests -destination 'platform=macOS' \
+  build-for-testing 2>&1 | tee -a build/logs/xcodebuild-extension-tests.log
+: > build/logs/xcodebuild-live-tests.log
+xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
+  -derivedDataPath build/DerivedData/LiveTests -destination 'platform=macOS' \
+  build-for-testing 2>&1 | tee -a build/logs/xcodebuild-live-tests.log
+mise run check-swift
 """

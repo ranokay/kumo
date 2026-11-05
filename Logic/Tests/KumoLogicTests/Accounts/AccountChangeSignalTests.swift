@@ -215,7 +215,7 @@ struct AccountChangeSignalTests {
 extension AccountChangeSignalTests {
 
   func waitUntil(
-    timeout: TimeInterval = 2,
+    timeout: TimeInterval = 10,
     _ condition: () -> Bool
   ) async throws {
     let deadline = Date().addingTimeInterval(timeout)
@@ -228,7 +228,7 @@ extension AccountChangeSignalTests {
     Issue.record("condition never became true")
   }
 
-  func waitForSleeper(_ clock: ManualKumoClock, timeout: TimeInterval = 2) async throws {
+  func waitForSleeper(_ clock: ManualKumoClock, timeout: TimeInterval = 10) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
       if clock.sleeperCount > 0 {

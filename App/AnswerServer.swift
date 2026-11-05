@@ -96,57 +96,99 @@ final class AnswerServer: @unchecked Sendable {
     case .appDescription(let id, let text):
       logger.info("app sent answer", .identifier(id.uuidString), .answer(text))
     case .contents(let id, let path, let handle):
-      logger.info(
-        "app sent contents",
-        .identifier(id.uuidString),
-        .path(path),
-        .identifier(handle)
-      )
+      logContents(id: id, path: path, handle: handle, logger: logger)
     case .cancelled(let id):
       logger.info("app sent cancelled", .identifier(id.uuidString))
     case .thumbnails(let id, let images):
-      logger.info(
-        "app sent thumbnails",
-        .identifier(id.uuidString),
-        .count(images.count),
-        .count(images.compactMap(\.data).reduce(0) { $0 + $1.count })
-      )
+      logThumbnails(id: id, images: images, logger: logger)
     case .failure(let id, let reason):
-      logger.info(
-        "app sent failure",
-        .identifier(id.uuidString),
-        .error(domain: "socket", code: 0, description: reason)
-      )
+      logFailure(id: id, reason: reason, logger: logger)
     case .creationBegun(let id, let item):
-      logger.info(
-        "app sent creation begun",
-        .identifier(id.uuidString),
-        .identifier(item)
-      )
+      logCreationBegun(id: id, item: item, logger: logger)
     case .uploaded(let id, let item):
-      logger.info(
-        "app sent uploaded item",
-        .identifier(id.uuidString),
-        .identifier(item.identifier),
-        .identifier(item.handle)
-      )
+      logItem("app sent uploaded item", id: id, item: item, logger: logger)
     case .modified(let id, let item):
-      logger.info(
-        "app sent modified item",
-        .identifier(id.uuidString),
-        .identifier(item.identifier),
-        .identifier(item.handle)
-      )
+      logItem("app sent modified item", id: id, item: item, logger: logger)
     case .deleted(let id):
       logger.info("app sent deleted item", .identifier(id.uuidString))
     case .uploadFailure(let id, let reason, let code):
-      logger.info(
-        "app sent upload failure",
-        .identifier(id.uuidString),
-        .answer(code.rawValue),
-        .error(domain: "socket", code: 0, description: reason)
-      )
+      logUploadFailure(id: id, reason: reason, code: code, logger: logger)
     }
+  }
+
+  nonisolated private static func logContents(
+    id: UUID,
+    path: String,
+    handle: String,
+    logger: KumoLogger
+  ) {
+    logger.info(
+      "app sent contents",
+      .identifier(id.uuidString),
+      .path(path),
+      .identifier(handle)
+    )
+  }
+
+  nonisolated private static func logThumbnails(
+    id: UUID,
+    images: [SocketThumbnail],
+    logger: KumoLogger
+  ) {
+    logger.info(
+      "app sent thumbnails",
+      .identifier(id.uuidString),
+      .count(images.count),
+      .count(images.compactMap(\.data).reduce(0) { $0 + $1.count })
+    )
+  }
+
+  nonisolated private static func logFailure(id: UUID, reason: String, logger: KumoLogger) {
+    logger.info(
+      "app sent failure",
+      .identifier(id.uuidString),
+      .error(domain: "socket", code: 0, description: reason)
+    )
+  }
+
+  nonisolated private static func logCreationBegun(
+    id: UUID,
+    item: String,
+    logger: KumoLogger
+  ) {
+    logger.info(
+      "app sent creation begun",
+      .identifier(id.uuidString),
+      .identifier(item)
+    )
+  }
+
+  nonisolated private static func logItem(
+    _ message: LogMessage,
+    id: UUID,
+    item: SocketItem,
+    logger: KumoLogger
+  ) {
+    logger.info(
+      message,
+      .identifier(id.uuidString),
+      .identifier(item.identifier),
+      .identifier(item.handle)
+    )
+  }
+
+  nonisolated private static func logUploadFailure(
+    id: UUID,
+    reason: String,
+    code: SocketUploadFailureCode,
+    logger: KumoLogger
+  ) {
+    logger.info(
+      "app sent upload failure",
+      .identifier(id.uuidString),
+      .answer(code.rawValue),
+      .error(domain: "socket", code: 0, description: reason)
+    )
   }
 }
 

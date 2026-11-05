@@ -1,4 +1,5 @@
 import Foundation
+import KumoLogic
 
 /// One Kumo Dev for the whole live run, launched and signed in once. The live
 /// suites run one test at a time, so every test borrows the same app. A test
@@ -76,10 +77,28 @@ final class LiveSession: @unchecked Sendable {
       )
     } catch {
       unanswered = String(describing: error)
+      if Self.isUnanswered(error) {
+        // run-live-tests.sh reads this marker and prints the recovery command.
+        try? Data(String(describing: error).utf8).write(
+          to: config.resultsURL.appendingPathComponent("wait-unanswered")
+        )
+      }
       throw error
     }
     settled = true
     return (app, email)
+  }
+
+  /// A turn off, a failed system wait or a dead socket is not an unanswered
+  /// wait, so only these errors earn the recovery command.
+  private static func isUnanswered(_ error: Error) -> Bool {
+    if let failure = error as? LiveFailure, case .unanswered = failure {
+      return true
+    }
+    if let socketError = error as? UnixSocketError {
+      return socketError == .timedOut
+    }
+    return false
   }
 
   func stop() {

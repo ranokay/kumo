@@ -10,6 +10,7 @@ enum LiveFailure: Error, CustomStringConvertible {
   case appDidNotStart(String)
   case driveTurnedOff([String])
   case unexpected(String)
+  case unanswered(String)
   case commandFailed(String)
 
   var description: String {
@@ -25,6 +26,8 @@ enum LiveFailure: Error, CustomStringConvertible {
         .joined(separator: "\n")
     case .unexpected(let reason):
       return reason
+    case .unanswered(let reason):
+      return "waiting until stable failed: \(reason)"
     case .commandFailed(let reason):
       return reason
     }
@@ -220,6 +223,9 @@ final class LiveApp {  // swiftlint:disable:this type_body_length
       print("live waitForStabilization: answered in \(elapsed)s")
       return elapsed
     case .failure(_, let reason):
+      if AccountEngine.StabilityError.isSystemWaitTimeout(reason) {
+        throw LiveFailure.unanswered(reason)
+      }
       throw LiveFailure.unexpected("waiting until stable failed: \(reason)")
     default:
       throw LiveFailure.unexpected("unexpected stable answer \(answer)")
