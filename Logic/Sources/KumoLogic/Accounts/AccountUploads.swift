@@ -227,10 +227,11 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   /// Claims started from a store marker before the SDK says whether it resumed
   /// the transfer. Their held changes are released once resume settles.
   var primed: [ItemIdentifier: UUID] = [:]
-  var resumedStartWaiters: [ItemIdentifier: CheckedContinuation<Void, Never>] = [:]
+  var resumedStartWaiters: [ItemIdentifier: [CheckedContinuation<Void, Never>]] = [:]
   var resumedRuns: [String: ResumedRun] = [:]
   var resumedInfo: [ItemIdentifier: ResumedInfo] = [:]
   var resumedObserver: Task<Void, Never>?
+  var observedMega: ObjectIdentifier?
   var strayTasks: [ItemIdentifier: Task<Void, Never>] = [:]
 
   init(  // NOSONAR: the engine's collaborators travel together.
@@ -529,7 +530,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   }
 
   /// The destination MEGA's node currently sits in, as the store names it.
-  private func destination(
+  func destination(
     of node: MegaNode,
     reader: ItemStoreReader,
     marker: UnclaimedUpload

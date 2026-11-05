@@ -66,8 +66,7 @@ extension AccountUploads {
       try? ItemStoreWriter(url: storeURL).deleteUnclaimedUpload(identifier: item)
       return nil
     }
-    let destination: ItemDestination =
-      node.parent == (try? reader.rubbishHandle()) ? .trash : .parent(marker.parent)
+    let destination = destination(of: node, reader: reader, marker: marker)
     guard
       let row = try ItemStoreWriter(url: storeURL).claimUnclaimedUpload(
         identifier: item,

@@ -100,6 +100,38 @@ struct AccountUploadResumedTests {
     #expect(setup.restarted.sleepPreventionActive == 0)
   }
 
+  @Test("UPLOAD-18: a second observer on the same client keeps the resumed-upload stream")
+  func aSecondObserverKeepsTheStream() async throws {
+    let setup = try await makeResumedSetup(name: "kept-observer.txt", announceStart: false)
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    // A second resume uses the same client; it must not cancel the observer
+    // that is already reading that client's stream.
+    try await setup.restarted.engine.resume(setup.record)
+
+    setup.harness.server.announceResumedUpload(path: setup.staged)
+    #expect(await waitForResumedRun(setup.restarted, item: setup.pending.identifier))
+  }
+
+  @Test("UPLOAD-18: every call waiting for a resumed start is released")
+  func everyResumedStartWaiterIsReleased() async throws {
+    let setup = try await makeResumedSetup(name: "waiters.txt", announceStart: false)
+    defer { try? FileManager.default.removeItem(at: setup.harness.directory) }
+    let counter = ResumedWaitCounter()
+    _ = Task {
+      await setup.restarted.engine.uploads.waitForResumedStart(setup.pending.identifier)
+      await counter.increment()
+    }
+    _ = Task {
+      await setup.restarted.engine.uploads.waitForResumedStart(setup.pending.identifier)
+      await counter.increment()
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    setup.harness.server.announceResumedUpload(path: setup.staged)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(await counter.value == 2, "a waiter was overwritten and never resumed")
+    setup.harness.clock.advance(by: 6)
+  }
+
   @Test("UPLOAD-16: a delete waits for the resumed run and trashes its last save")
   func aDeleteWaitsForTheResumedRun() async throws {
     let setup = try await makeResumedSetup(name: "deleted-later.txt")
@@ -260,6 +292,7 @@ struct AccountUploadResumedTests {
 struct ResumedSetup {
   let harness: Harness
   let restarted: Harness
+  let record: AccountRecord
   let pending: PendingUpload
   let documents: StoredItem
   let staged: URL
@@ -311,6 +344,7 @@ func makeResumedSetup(name: String, announceStart: Bool = true) async throws -> 
   return ResumedSetup(
     harness: harness,
     restarted: restarted,
+    record: context.record,
     pending: pending,
     documents: context.documents,
     staged: staged,
@@ -333,4 +367,14 @@ func waitForResumedRun(
     try? await Task.sleep(for: .milliseconds(10))
   }
   return false
+}
+
+private actor ResumedWaitCounter {
+  private var count = 0
+
+  func increment() {
+    count += 1
+  }
+
+  var value: Int { count }
 }

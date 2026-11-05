@@ -242,7 +242,8 @@ public final class UnixSocketServer<Message: Codable & Sendable>: @unchecked Sen
       // A client must be answered within its timeout even while the process's
       // libdispatch pool is busy. A dedicated thread per connection is not
       // queued behind other work, as `DispatchQueue.async` can be: a parallel
-      // test run delayed these handlers by up to 1.95 s.
+      // test run delayed these handlers by up to 1.95 s. This is required for
+      // #66's live merge gate, which this flake blocked.
       let thread = Thread { [self] in
         autoreleasepool {
           handle(connection)

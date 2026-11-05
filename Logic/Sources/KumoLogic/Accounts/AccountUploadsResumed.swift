@@ -6,7 +6,10 @@ import Foundation
 /// unclaimed marker (ADR-0012).
 extension AccountUploads {
   func observeResumedUploads(_ mega: any MegaProtocol) {
+    let identifier = ObjectIdentifier(mega as AnyObject)
+    if resumedObserver != nil, observedMega == identifier { return }
     resumedObserver?.cancel()
+    observedMega = identifier
     resumedObserver = Task { [weak self] in
       for await event in mega.resumedUploads() {
         guard let self else { return }
@@ -18,6 +21,7 @@ extension AccountUploads {
   func stopObserving() {
     resumedObserver?.cancel()
     resumedObserver = nil
+    observedMega = nil
   }
 
   /// Holds the node feed for every pending upload before the SDK says whether
@@ -67,7 +71,7 @@ extension AccountUploads {
   /// call that reaches the app first joins it instead of starting a duplicate.
   func waitForResumedStart(_ item: ItemIdentifier) async {
     await withCheckedContinuation { continuation in
-      resumedStartWaiters[item] = continuation
+      resumedStartWaiters[item, default: []].append(continuation)
       let clock = self.clock
       Task { [weak self] in
         try? await clock.sleep(for: 5)
@@ -77,7 +81,13 @@ extension AccountUploads {
   }
 
   private func expireResumedStart(_ item: ItemIdentifier) {
-    resumedStartWaiters.removeValue(forKey: item)?.resume()
+    resumeResumedStartWaiters(item)
+  }
+
+  private func resumeResumedStartWaiters(_ item: ItemIdentifier) {
+    for waiter in resumedStartWaiters.removeValue(forKey: item) ?? [] {
+      waiter.resume()
+    }
   }
 
   private func handleResumed(
@@ -105,7 +115,7 @@ extension AccountUploads {
   // swiftlint:disable:next function_body_length
   private func resumedStarted(_ upload: MegaActiveUpload, mega: any MegaProtocol) async {
     guard let item = itemIdentifier(from: upload.path) else { return }
-    resumedStartWaiters.removeValue(forKey: item)?.resume()
+    resumeResumedStartWaiters(item)
     // A call that reached the app first already has a run; this event is only
     // byte evidence for it.
     if running[item] != nil {
@@ -165,6 +175,12 @@ extension AccountUploads {
       mega: mega
     )
     await pending.begin()
+    // A call can take the item's slot while `pending` suspends. Keep its run
+    // instead of replacing it with this SDK transfer.
+    if running[item] != nil {
+      await pending.end()
+      return
+    }
     let id = UUID()
     let (finishSignal, finishContinuation) = AsyncStream.makeStream(of: Void.self)
     let task = Task {
@@ -221,7 +237,7 @@ extension AccountUploads {
         running: false
       )
     }
-    resumedStartWaiters.removeValue(forKey: item)?.resume()
+    resumeResumedStartWaiters(item)
     let path = stagingURL.appendingPathComponent(item.hex)
     if let run = resumedRuns.removeValue(forKey: path.path) {
       let error: (any Error)? = cancelled ? (failure ?? MegaError.cancelled) : failure

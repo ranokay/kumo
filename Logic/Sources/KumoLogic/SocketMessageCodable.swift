@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import Foundation
 
 // The socket's wire format: one JSON shape per message kind.
@@ -85,8 +86,9 @@ extension SocketRequest: Codable {
         name: name,
         renames: try container.decodeIfPresent(Bool.self, forKey: .renames) ?? true,
         moves: try container.decodeIfPresent(Bool.self, forKey: .moves) ?? true,
-        targetParent: try container.decodeIfPresent(String.self, forKey: .targetParent)
-          ?? parent,
+        targetParent: try container.contains(.targetParent)
+          ? container.decodeIfPresent(String.self, forKey: .targetParent)
+          : parent,
         targetName: try container.decodeIfPresent(String.self, forKey: .targetName)
           ?? name,
         kind: try container.decode(String.self, forKey: .itemKind),
@@ -157,7 +159,7 @@ extension SocketRequest: Codable {
       try container.encode(name, forKey: .name)
       try container.encode(renames, forKey: .renames)
       try container.encode(moves, forKey: .moves)
-      try container.encodeIfPresent(targetParent, forKey: .targetParent)
+      try container.encode(targetParent, forKey: .targetParent)
       try container.encode(targetName, forKey: .targetName)
       try container.encode(kind, forKey: .itemKind)
       try container.encodeIfPresent(path, forKey: .path)

@@ -108,6 +108,27 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
     #expect(try JSONDecoder().decode(SocketMessage.self, from: progressData) == progress)
   }
 
+  @Test func uploadKeepsANilTargetParentWhenTheRequestNamesTheParent() throws {
+    let request = SocketMessage.request(
+      .upload(
+        id: id,
+        domain: "domain",
+        item: "0123456789abcdef",
+        template: nil,
+        parent: "fedcba9876543210",
+        name: "notes.txt",
+        renames: false,
+        moves: false,
+        targetParent: nil,
+        targetName: "notes.txt",
+        kind: "file",
+        path: "/Uploads/domain/0123456789abcdef"
+      )
+    )
+    let data = try JSONEncoder().encode(request)
+    #expect(try JSONDecoder().decode(SocketMessage.self, from: data) == request)
+  }
+
   @Test func uploadAnswersRoundTrip() throws {
     let item = SocketItem(
       identifier: "0123456789abcdef",
