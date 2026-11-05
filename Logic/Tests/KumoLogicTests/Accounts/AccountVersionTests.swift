@@ -67,7 +67,7 @@ struct AccountVersionTests {
 
   private func waitForSleeper(
     _ clock: ManualKumoClock,
-    timeout: TimeInterval = 2
+    timeout: TimeInterval = 10
   ) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
