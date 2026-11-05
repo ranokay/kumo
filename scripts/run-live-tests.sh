@@ -122,6 +122,10 @@ xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
   test 2>&1 | tee -a build/logs/xcodebuild-live-tests.log || status=$?
 end_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
 
+if [[ -e "$results/wait-unanswered" ]]; then
+  echo "live tests: the first wait until stable went unanswered; run \`mise run live-reset\`, then repeat the live run" >&2
+fi
+
 log_file="$results/kumo-window.log"
 # Kumo Dev is selected by its subsystem, not its process name: the user's Kumo
 # runs under the same name and must never appear in a test's results.

@@ -133,6 +133,10 @@ set -euo pipefail
 exec scripts/run-live-tests.sh "$@"
 """
 
+[tasks.live-reset]
+description = "Quit Kumo Dev, remove its Drives, and relaunch it for the next live run"
+run = "scripts/live-reset.sh"
+
 [tasks.gate-full]
 description = "The clean build matrix, both test bundles, the logic suite and swiftlint analyze"
 run = """

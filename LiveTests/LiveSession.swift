@@ -76,6 +76,10 @@ final class LiveSession: @unchecked Sendable {
       )
     } catch {
       unanswered = String(describing: error)
+      // run-live-tests.sh reads this marker and prints the recovery command.
+      try? Data(String(describing: error).utf8).write(
+        to: config.resultsURL.appendingPathComponent("wait-unanswered")
+      )
       throw error
     }
     settled = true
