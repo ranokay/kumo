@@ -115,7 +115,6 @@ extension AccountUploads {
   // swiftlint:disable:next function_body_length
   private func resumedStarted(_ upload: MegaActiveUpload, mega: any MegaProtocol) async {
     guard let item = itemIdentifier(from: upload.path) else { return }
-    resumeResumedStartWaiters(item)
     // A call that reached the app first already has a run; this event is only
     // byte evidence for it.
     if running[item] != nil {
@@ -126,6 +125,7 @@ extension AccountUploads {
         initialBytes: upload.transferred,
         running: true
       )
+      resumeResumedStartWaiters(item)
       return
     }
     let reader = ItemStoreReader(url: storeURL)
@@ -178,7 +178,11 @@ extension AccountUploads {
     // A call can take the item's slot while `pending` suspends. Keep its run
     // instead of replacing it with this SDK transfer.
     if running[item] != nil {
+      resumeResumedStartWaiters(item)
       await pending.end()
+      if kind == .file {
+        sleepPrevention.uploadFinished()
+      }
       return
     }
     let id = UUID()
@@ -205,6 +209,7 @@ extension AccountUploads {
       total: upload.total,
       resumedFrom: upload.transferred
     )
+    resumeResumedStartWaiters(item)
     resumedInfo[item] = ResumedInfo(
       name: name,
       transferred: upload.transferred,

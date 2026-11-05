@@ -9,7 +9,7 @@ import Testing
 /// call stays unclaimed. These tests use the fake's resumed-upload controls;
 /// the live scenario proves the real SDK cache does the same.
 @Suite("Account upload resumption")
-struct AccountUploadResumedTests {
+struct AccountUploadResumedTests {  // swiftlint:disable:this type_body_length
   @Test("UPLOAD-18: a same-content retry joins the resumed transfer without uploading")
   func aRetryJoinsTheResumedRun() async throws {
     let setup = try await makeResumedSetup(name: "resumed.txt")
@@ -125,7 +125,15 @@ struct AccountUploadResumedTests {
       await setup.restarted.engine.uploads.waitForResumedStart(setup.pending.identifier)
       await counter.increment()
     }
-    try await Task.sleep(for: .milliseconds(100))
+    let deadline = Date().addingTimeInterval(3)
+    while await setup.restarted.engine.uploads.resumedStartWaiters[
+      setup.pending.identifier
+    ]?.count != 2, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(
+      await setup.restarted.engine.uploads.resumedStartWaiters[setup.pending.identifier]?.count
+        == 2)
     setup.harness.server.announceResumedUpload(path: setup.staged)
     try await Task.sleep(for: .milliseconds(100))
     #expect(await counter.value == 2, "a waiter was overwritten and never resumed")
