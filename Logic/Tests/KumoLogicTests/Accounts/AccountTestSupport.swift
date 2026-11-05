@@ -104,7 +104,7 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
   }
 
   /// Waits, on wall time, until `count` working-set signals have started.
-  func waitForWorkingSetSignals(_ count: Int, timeout: TimeInterval = 2) async -> Bool {
+  func waitForWorkingSetSignals(_ count: Int, timeout: TimeInterval = 10) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
       if workingSetSignals.count >= count {

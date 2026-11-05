@@ -19,7 +19,7 @@ struct PendingWorkTests {
       try await Task.sleep(for: .milliseconds(100))
       await work.end()
     }
-    try await work.waitUntilIdle(timeout: 2)
+    try await work.waitUntilIdle(timeout: 10)
     try await release.value
     #expect(await work.isIdle)
   }

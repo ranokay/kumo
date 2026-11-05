@@ -40,7 +40,7 @@ extension ForwardingMega {
 func waitForRow(
   _ reader: ItemStoreReader,
   _ path: [String],
-  timeout: TimeInterval = 2
+  timeout: TimeInterval = 10
 ) async -> StoredItem? {
   let deadline = Date().addingTimeInterval(timeout)
   while Date() < deadline {

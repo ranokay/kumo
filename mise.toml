@@ -66,6 +66,17 @@ run = "scripts/build-mega-sdk.sh"
 description = "Run the logic package tests, with no MEGA SDK and no File Provider"
 run = "xcrun swift test --package-path Logic"
 
+[tasks.test-stress]
+description = "Run the logic suite 20 times and stop at the first failure"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+for run in $(seq 1 20); do
+  echo "test-stress: run $run of 20"
+  xcrun swift test --package-path Logic
+done
+"""
+
 [tasks.sdk-tests]
 description = "Run the SDK suite against both test accounts"
 run = """
