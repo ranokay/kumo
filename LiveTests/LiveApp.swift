@@ -223,7 +223,7 @@ final class LiveApp {  // swiftlint:disable:this type_body_length
       print("live waitForStabilization: answered in \(elapsed)s")
       return elapsed
     case .failure(_, let reason):
-      if reason == String(describing: AccountEngine.StabilityError.timedOut) {
+      if AccountEngine.StabilityError.isSystemWaitTimeout(reason) {
         throw LiveFailure.unanswered(reason)
       }
       throw LiveFailure.unexpected("waiting until stable failed: \(reason)")

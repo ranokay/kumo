@@ -105,6 +105,39 @@ struct AccountStabilityTests {
     }
   }
 
+  @Test func onlyTheSystemWaitTimeoutIsRecognised() {
+    let timeout = String(
+      describing: AccountEngine.StabilityError.systemWaitFailed(
+        AccountEngine.StabilityError.systemWaitTimeoutMessage(identifier: "domain")
+      )
+    )
+    #expect(AccountEngine.StabilityError.isSystemWaitTimeout(timeout))
+    #expect(
+      !AccountEngine.StabilityError.isSystemWaitTimeout(
+        String(describing: AccountEngine.StabilityError.timedOut)
+      )
+    )
+    #expect(
+      !AccountEngine.StabilityError.isSystemWaitTimeout(
+        String(
+          describing: AccountEngine.StabilityError.systemWaitFailed(
+            "Kumo Dev has no Drive with identifier domain"
+          )
+        )
+      )
+    )
+    #expect(
+      !AccountEngine.StabilityError.isSystemWaitTimeout(
+        String(
+          describing: AccountEngine.StabilityError.driveTurnedOff(
+            displayName: "kumo@example.com",
+            finderPath: nil
+          )
+        )
+      )
+    )
+  }
+
   @Test func readingARowByPathUsesTheAccountStore() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

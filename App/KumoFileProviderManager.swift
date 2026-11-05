@@ -11,7 +11,7 @@ enum KumoFileProviderManagerError: Error, CustomStringConvertible {
     case .domainMissing(let identifier):
       return "Kumo Dev has no Drive with identifier \(identifier)"
     case .stabilizationTimedOut(let identifier):
-      return "waitForStabilization did not answer for \(identifier) before its timeout"
+      return AccountEngine.StabilityError.systemWaitTimeoutMessage(identifier: identifier)
     }
   }
 }
