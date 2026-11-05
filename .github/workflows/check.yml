@@ -59,9 +59,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
           printf '%s\n' "$changed"
-          if grep -E '^(.*\.swift|.*Package\.resolved|project\.yml|Config/|mise\.toml|.*\.swiftlint\.yml|.*\.swift-format)$' <<<"$changed" >/dev/null; then
+          if grep -E '^(.*\.swift|.*Package\.resolved|project\.yml|Config/.*|mise\.toml|.*\.swiftlint\.yml|.*\.swift-format)$' <<<"$changed" >/dev/null; then
             echo "swift=true" >>"$GITHUB_OUTPUT"
           else
             echo "swift=false" >>"$GITHUB_OUTPUT"
