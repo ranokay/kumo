@@ -382,6 +382,12 @@ private func fileSize(of url: URL) -> Int64 {
 /// The File Provider error an app failure maps to (ADR-0012).
 func uploadError(_ error: any Error) -> any Error {
   switch error {
+  case AppConnection.Failure.collision(let item):
+    // The header says a path collision uses `fileProviderErrorForCollisionWithItem:`,
+    // and the system then bounces one of the items (renaming it). Carrying the
+    // existing item is what tells the system which item it met.
+    return NSError.fileProviderErrorForCollision(
+      with: FileProviderItem(ItemPresentation.present(item.stored)))
   case AppConnection.Failure.uploadFailed(let code):
     switch code {
     case .serverUnreachable:

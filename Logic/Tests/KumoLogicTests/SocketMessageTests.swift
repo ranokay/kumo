@@ -145,6 +145,7 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
     let answers: [SocketMessage] = [
       .answer(.creationBegun(id: id, item: "0123456789abcdef")),
       .answer(.uploaded(id: id, item: item)),
+      .answer(.collision(id: id, item: item)),
       .answer(.uploadFailure(id: id, reason: "MEGA did not answer", code: .serverUnreachable)),
     ]
     for message in answers {

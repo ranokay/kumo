@@ -102,6 +102,11 @@ struct FakeMegaContractTests {
   }
 
   @Test(arguments: MegaFixtures.all)
+  func listsNamesThatClashOnTheMac(fixture: MegaFixture) async {
+    await MegaContract.listsNamesThatClashOnTheMac(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func downloadsBytesAndProgress(fixture: MegaFixture) async {
     await MegaContract.downloadsBytesAndProgress(context(for: fixture))
   }

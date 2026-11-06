@@ -127,15 +127,215 @@ extension AccountUploads {
   /// modification time. A same-name file the user just met on MEGA does not
   /// pass, so its bytes are uploaded instead of silently adopted (ADR-0005).
   func fileMatches(_ row: StoredItem, stagedPath: URL?) -> Bool {
+    Self.fileMatches(size: row.size, date: row.modificationDate, stagedPath: stagedPath)
+  }
+
+  /// The same test against a node read from MEGA, for a creation whose store
+  /// row the change feed has not written yet.
+  static func fileMatches(size: Int64?, date: Date?, stagedPath: URL?) -> Bool {
     guard let stagedPath,
       let attributes = try? FileManager.default.attributesOfItem(atPath: stagedPath.path),
-      let size = (attributes[.size] as? NSNumber)?.int64Value,
-      row.size == size,
+      let stagedSize = (attributes[.size] as? NSNumber)?.int64Value,
       let stagedDate = attributes[.modificationDate] as? Date,
-      let rowDate = row.modificationDate
+      let date
     else {
       return false
     }
-    return abs(stagedDate.timeIntervalSince(rowDate)) <= 2
+    return stagedSize == size && abs(stagedDate.timeIntervalSince(date)) <= 2
+  }
+
+  /// The item MEGA already has under a name the Mac treats as `name` in one
+  /// folder. It reads MEGA's children rather than the store, so a node the
+  /// change feed has not delivered still counts (CONF-10). It never reports the
+  /// caller's own node, a running upload's node, or a finished upload no call
+  /// has claimed (UPLOAD-15), so a caller can adopt or refuse safely.
+  func clashingItem(
+    named name: String,
+    in folder: MegaHandle,
+    parent: ItemIdentifier?,
+    excluding item: ItemIdentifier?,
+    isOwn: @Sendable (MegaNode) -> Bool = { _ in false },
+    mega: any MegaProtocol
+  ) async throws -> NameClashLookup {
+    let reader = ItemStoreReader(url: storeURL)
+    let own = ownHandles(of: item, reader: reader)
+    let children = try await mega.children(of: folder)
+    guard
+      let node = children.first(where: {
+        !own.contains($0.handle)
+          && !isOwnClaim($0, item: item)
+          && MacName.isSame($0.name, name)
+      })
+    else {
+      return .none
+    }
+    if isOwn(node) {
+      return .own(node)
+    }
+    if claims.matches(node: node) {
+      return .settling
+    }
+    let unclaimed =
+      (try? reader.unclaimedUploadHandles())
+      ?? UnclaimedUploadHandles(finished: [], old: [])
+    if unclaimed.finished.contains(node.handle) || unclaimed.old.contains(node.handle) {
+      return .settling
+    }
+    if let row = try reader.item(handle: node.handle) {
+      return .taken(NameClashMatch(item: row, node: node, adopted: false))
+    }
+    let row = try ItemStoreWriter(url: storeURL).adoptNode(node, parent: parent)
+    return .taken(NameClashMatch(item: row, node: node, adopted: true))
+  }
+
+  /// The handles the item being written already owns: its row's current handle,
+  /// and a finished upload's node and replaced handle when one waits.
+  private func ownHandles(
+    of item: ItemIdentifier?,
+    reader: ItemStoreReader
+  ) -> Set<MegaHandle> {
+    guard let item else { return [] }
+    var handles: Set<MegaHandle> = []
+    if let row = try? reader.item(item) {
+      handles.insert(row.handle)
+    }
+    if let marker = (try? reader.unclaimedUpload(identifier: item)) ?? nil {
+      handles.insert(marker.node.handle)
+      if let old = marker.oldHandle {
+        handles.insert(old)
+      }
+    }
+    return handles
+  }
+
+  /// Whether the node is the running upload this item owns. A newer save that
+  /// supersedes its own older run must not treat that run's node as a clash.
+  private func isOwnClaim(_ node: MegaNode, item: ItemIdentifier?) -> Bool {
+    guard let item else { return false }
+    return claims.matches(node: node, item: item)
+  }
+
+  /// A creation whose name MEGA already has: a folder meeting a folder merges
+  /// under the existing folder's identifier (`NSFileProviderReplicatedExtension.h:442-444`),
+  /// and every other meeting is a collision. nil means nothing clashed.
+  func resolveCreationClash(  // swiftlint:disable:this function_body_length
+    plan: Call,
+    request: UploadRequest,
+    marker: UnclaimedUpload?,
+    mega: any MegaProtocol
+  ) async throws -> UploadOutcome? {
+    guard marker == nil, request.template != nil else { return nil }
+    let reader = ItemStoreReader(url: storeURL)
+    guard try reader.item(request.item) == nil else { return nil }
+    let pending = try reader.pendingUpload(identifier: request.item)
+    let lookup = try await clashingItem(
+      named: plan.targetName,
+      in: plan.parentHandle,
+      parent: plan.targetDestination.parentIdentifier,
+      excluding: request.item,
+      isOwn: { node in
+        Self.isOwnCreation(
+          node, request: request, pending: pending, stagedPath: request.stagedPath)
+      },
+      mega: mega
+    )
+    switch lookup {
+    case .none:
+      return nil
+    case .settling:
+      throw UploadFailure.busy
+    case .own(let node):
+      let row = try ItemStoreWriter(url: storeURL).commitUpload(
+        identifier: request.item,
+        templateIdentifier: request.template,
+        node: node,
+        parent: plan.targetDestination.parentIdentifier,
+        now: clock.now
+      )
+      completed[request.item] = row
+      logger?.info(
+        "app adopted a creation MEGA already had",
+        .identifier(request.item.hex),
+        .identifier(row.handle.hex)
+      )
+      return UploadOutcome(
+        row: row, baseName: request.name, baseDestination: request.targetDestination)
+    case .taken(let match):
+      if match.adopted {
+        await callbacks.storeDidChange()
+      }
+      guard request.kind == .folder, match.item.kind == .folder else {
+        throw UploadFailure.collision(match.item)
+      }
+      let writer = try ItemStoreWriter(url: storeURL)
+      try writer.discardPendingUpload(identifier: request.item)
+      let merged = try writer.commitUpload(
+        identifier: match.item.identifier,
+        templateIdentifier: request.template,
+        node: match.node,
+        parent: match.item.parent,
+        inTrash: match.item.inTrash,
+        now: clock.now
+      )
+      logger?.info(
+        "app merged a folder MEGA already had",
+        .identifier(request.item.hex),
+        .identifier(merged.identifier.hex)
+      )
+      return UploadOutcome(
+        row: merged, baseName: request.name, baseDestination: request.targetDestination)
+    }
+  }
+
+  /// The node a crashed creation of this pending row made, read from MEGA
+  /// instead of the store. It is the creation's own node, not a clash.
+  static func isOwnCreation(
+    _ node: MegaNode,
+    request: UploadRequest,
+    pending: PendingUpload?,
+    stagedPath: URL?
+  ) -> Bool {
+    guard let pending, node.kind == request.kind, node.creationDate >= pending.createdAt
+    else {
+      return false
+    }
+    if request.kind == .folder { return true }
+    return fileMatches(size: node.size, date: node.modificationDate, stagedPath: stagedPath)
+  }
+
+  /// Refuses a saved edit that also renames or moves onto a name the Mac treats
+  /// as taken. A plain save of the item's own file is a Version, not a
+  /// creation, and is never checked (UPLOAD-11). The Trash is not a folder, so
+  /// a move to the Rubbish Bin is never refused (MOVE-2, MOVE-3).
+  func validateChangeClash(
+    request: UploadRequest,
+    row: StoredItem,
+    mega: any MegaProtocol
+  ) async throws {
+    guard case .parent = request.destination else { return }
+    let wantsRename = request.renames && request.name != row.name
+    let wantsMove = request.moves && request.destination != AccountEdits.currentDestination(row)
+    guard wantsRename || wantsMove else { return }
+    let reader = ItemStoreReader(url: storeURL)
+    let target = try Self.target(
+      request.destination, reader: reader, storeURL: storeURL)
+    let lookup = try await clashingItem(
+      named: request.name,
+      in: target.handle,
+      parent: target.parent,
+      excluding: request.item,
+      mega: mega
+    )
+    switch lookup {
+    case .none, .own:
+      return
+    case .settling:
+      throw UploadFailure.busy
+    case .taken(let match):
+      if match.adopted {
+        await callbacks.storeDidChange()
+      }
+      throw UploadFailure.collision(match.item)
+    }
   }
 }

@@ -97,6 +97,16 @@ final class UploadClaims: Sendable {
     }
   }
 
+  /// Whether `node` is the running upload `item` owns, rather than another
+  /// item's. The name check excludes an item's own upload before it decides a
+  /// name is taken.
+  func matches(node: MegaNode, item: ItemIdentifier) -> Bool {
+    state.withLock { claims in
+      guard let claim = claims[item] else { return false }
+      return matches(MegaNodeChange(node: node, isRemoved: false), claim)
+    }
+  }
+
   /// Ends the claim `generation` owns and returns everything it held, in
   /// arrival order. A superseded generation ends nothing.
   func end(_ item: ItemIdentifier, generation: UUID) -> [MegaNodeChange] {

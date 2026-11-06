@@ -327,10 +327,49 @@ extension AccountEdits {
       if current.name == name, destination == Self.currentDestination(current) {
         return current
       }
+      try await refuseNameClash(
+        item: item, name: name, destination: destination, mega: mega)
       let run = start(
         item: item, row: current, name: name, destination: destination, mega: mega)
       running[item] = run
       return try await Self.stored(from: await run.task.value)
+    }
+  }
+
+  /// The same-name check a content-less rename, move or Put Back runs before it
+  /// changes MEGA (ADR-0005). The Trash is not a folder, so trashing and `rm`
+  /// are never refused because the Rubbish Bin holds the name (MOVE-2, MOVE-3).
+  private func refuseNameClash(
+    item: ItemIdentifier,
+    name: String,
+    destination: ItemDestination,
+    mega: any MegaProtocol
+  ) async throws {
+    guard case .parent = destination else { return }
+    let reader = ItemStoreReader(url: storeURL)
+    let target = try Self.target(
+      destination,
+      reader: reader,
+      rootHandle: try reader.rootHandle(),
+      rubbishHandle: try reader.rubbishHandle()
+    )
+    let lookup = try await uploads.clashingItem(
+      named: name,
+      in: target.handle,
+      parent: target.parent,
+      excluding: item,
+      mega: mega
+    )
+    switch lookup {
+    case .none, .own:
+      return
+    case .settling:
+      throw UploadFailure.busy
+    case .taken(let match):
+      if match.adopted {
+        await callbacks.storeDidChange()
+      }
+      throw UploadFailure.collision(match.item)
     }
   }
 

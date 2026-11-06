@@ -248,6 +248,10 @@ public enum SocketAnswer: Sendable, Equatable {
   case modified(id: UUID, item: SocketItem)
   /// The item left MEGA for good, or moved to the Rubbish Bin.
   case deleted(id: UUID)
+  /// The name is taken in the target folder. `item` is the item already there,
+  /// so the extension can build the system's collision error
+  /// (`NSFileProviderError.h:25-30`, `195`).
+  case collision(id: UUID, item: SocketItem)
   case uploadFailure(id: UUID, reason: String, code: SocketUploadFailureCode)
 }
 

@@ -21,6 +21,12 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   case trashUnavailable
   /// A folder with children was deleted without the system's recursive option.
   case directoryNotEmpty
+  /// The name is taken by an item MEGA already has (ADR-0005, CONF-10).
+  case collision(StoredItem)
+  /// Another change owns the item the name lookup found: a running upload's
+  /// claim or a finished upload no call has claimed. The system retries later
+  /// (UPLOAD-15).
+  case busy
 
   public var description: String {
     switch self {
@@ -32,6 +38,8 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
     case .superseded: return "a newer save replaced this upload"
     case .trashUnavailable: return "the Rubbish Bin is not in the store yet"
     case .directoryNotEmpty: return "the folder still holds items"
+    case .collision(let item): return "the name is taken by \(item.name)"
+    case .busy: return "another change to MEGA is still settling"
     }
   }
 }
@@ -364,6 +372,15 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
         baseName: adopted.name,
         baseDestination: AccountEdits.currentDestination(adopted)
       )
+    }
+
+    if let merged = try await resolveCreationClash(
+      plan: plan, request: request, marker: staleMarker, mega: mega)
+    {
+      return merged
+    }
+    if let existingRow = try ItemStoreReader(url: storeURL).item(request.item) {
+      try await validateChangeClash(request: request, row: existingRow, mega: mega)
     }
 
     // The SDK may carry a transfer this process has not registered yet. Its

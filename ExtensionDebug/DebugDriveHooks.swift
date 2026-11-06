@@ -190,7 +190,7 @@ struct DebugDriveExchange {
     )
   }
 
-  // swiftlint:disable:next function_body_length
+  // swiftlint:disable:next cyclomatic_complexity function_body_length
   private func handle(
     _ answer: SocketAnswer,
     pid: Int32,
@@ -253,6 +253,13 @@ struct DebugDriveExchange {
     case .deleted(let answerID):
       logger.info("extension received a deleted item", .identifier(answerID.uuidString))
       return .unreachable(reason: "the debug Drive does not delete items")
+    case .collision(let answerID, let item):
+      logger.info(
+        "extension received a collision",
+        .identifier(answerID.uuidString),
+        .identifier(item.identifier)
+      )
+      return .unreachable(reason: "the debug Drive does not create items")
     }
   }
 

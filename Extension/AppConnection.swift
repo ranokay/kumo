@@ -49,6 +49,9 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
     case malformedAnswer
     /// The app answered with the File Provider error this failure maps to.
     case uploadFailed(SocketUploadFailureCode)
+    /// The name is taken by an item MEGA already has. The extension turns this
+    /// into the system's collision error (`NSFileProviderError.h:25-30`).
+    case collision(SocketItem)
   }
 
   /// How long a launched Kumo has to put its socket up. The app's socket comes
@@ -151,7 +154,7 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
     case .cancelled:
       throw Failure.cancelled
     case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .modified,
-      .deleted, .uploadFailure:
+      .deleted, .uploadFailure, .collision:
       throw Failure.serverUnreachable
     }
   }
@@ -214,6 +217,8 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
       return item
     case .cancelled:
       throw Failure.cancelled
+    case .collision(_, let item):
+      throw Failure.collision(item)
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
     case .failure, .appDescription, .contents, .creationBegun, .thumbnails, .modified,
@@ -240,6 +245,8 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
     case .modified(let answerID, let item):
       guard answerID == id else { throw Failure.malformedAnswer }
       return item
+    case .collision(_, let item):
+      throw Failure.collision(item)
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
     case .failure:

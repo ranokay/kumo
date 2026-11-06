@@ -248,7 +248,9 @@ public struct ExtensionRequestRouter: Sendable {
 
   private static func uploadFailure(id: UUID, error: any Error) -> SocketAnswer {
     switch error {
-    case UploadFailure.serverUnreachable:
+    case UploadFailure.collision(let existing):
+      return .collision(id: id, item: SocketItem(existing))
+    case UploadFailure.serverUnreachable, UploadFailure.busy:
       return .uploadFailure(id: id, reason: String(describing: error), code: .serverUnreachable)
     case UploadFailure.notSignedIn, MegaError.notSignedIn, MegaError.sessionExpired:
       return .uploadFailure(id: id, reason: String(describing: error), code: .notAuthenticated)

@@ -8,6 +8,8 @@ struct FakeExtensionOptions: Sendable {
   var holdsUpload = false
   var answersUploadFailure: SocketUploadFailureCode?
   var answersDeleteFailure: SocketUploadFailureCode?
+  /// The item a create or modify call answers with as the existing name clash.
+  var answersCollision: SocketItem?
 }
 
 struct FakeThumbnailOptions: Sendable {

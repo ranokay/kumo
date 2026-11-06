@@ -122,6 +122,48 @@ From [How does Kumo detect conflicts and create Conflicted copies?](https://gith
 | CONF-10 | A new file whose name MEGA already has | Logic, Live |
 | CONF-11 | Two MEGA items whose names differ only in case or Unicode normalization | Logic, Live |
 | CONF-12 | Re-import of a stale file and of an edited one | Logic, Live |
+| CONF-13 | A new folder whose name MEGA already has merges under the existing folder's identifier; children land inside it, an exact replay answers the same folder, and a folder meeting a file of the same name, either way, is a collision | Logic, Live |
+| CONF-14 | A rename or move onto a name the Mac treats as taken is refused with the collision error, including a save that also carries content; a case-only rename of the item itself and a move to the Trash are not refused | Logic |
+
+CONF-10 and CONF-13's file checks ask MEGA for the folder's children, not only the
+item store, so an item the change feed has not delivered still counts. A node
+another item's running upload or unclaimed marker owns is left alone: the call
+answers `serverUnreachable` and the system retries once that item has settled.
+Kumo's rule folds names the way the volume does, which
+[apfs-name-folding](research/apfs-name-folding.md) measured; it is stricter than
+MEGA's own byte-exact comparison, so a Mac file that differs from a MEGA item
+only in case or normalization is a collision and Finder renames it.
+
+CONF-10 and CONF-13 ran live on 2026-11-06 (`build/live/2026-11-06T18-09-20Z-live`):
+
+- CONF-10: the working-set signal was held while `kumo-mega add` put
+  `conflict-E70EA6C8.txt` on MEGA and the store held it as `02a7f71ca4ebcfa5`.
+  The Mac's copy was then written into the Drive, and the system renamed
+  **MEGA's item** to `conflict-E70EA6C8 2.txt` before the Mac's file uploaded
+  under the original name. `kumo-mega list` held both files, and `versions` on
+  each printed one Version. Both files survive and neither became a Version of
+  the other, but the item the system renamed was the provider item, not the
+  Mac's file: the collision error named the only item fileproviderd had not
+  enumerated yet, and it bounced that one. The same run's UPLOAD-8, UPLOAD-11,
+  MOVE-1 and MOVE-2 scenarios passed beside it.
+- CONF-13: `merged-117616F3` merged under the MEGA folder's identifier
+  `bff1e9bea5a997d2`; MEGA held `mega.txt` with its original handle and one
+  Version, and `local.txt` beside it. The system's merge calls (`createItem`
+  for the local folder, then the local file) are in the run's
+  `kumo-window.log`.
+
+CONF-11's live run is not green. On 2026-11-06 the case pair reached the store
+and both items showed in Finder under MEGA's exact names, with
+`fileproviderctl evaluate` reporting identifiers `7462ac9df5649e44` and
+`791e9cf1cb177736`; fileproviderd renamed neither
+(`build/live/2026-11-06T16-43-10Z-live`). The normalization pair's store row
+then never arrived. In later runs (`build/live/2026-11-06T17-20-10Z-live` and the final
+`build/live/2026-11-06T18-09-20Z-live`) the app's SDK never received the second
+writer's file creation at all: a forced catch-up reported nothing pending and a
+forced reload reconciled 40 nodes with no change, while every `reqstat` request
+logged `Invalid public key?` and `CURLcode: 90`. The CLI itself listed and wrote
+the nodes. Whether fileproviderd renames one of a case or normalization pair,
+and how an exact-name pair behaves, is still unobserved.
 
 ### SHARE: Shared folders and Access levels
 
@@ -372,6 +414,7 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-16 | `getPreview` and `getThumbnail` write MEGA's image for a file with both, and `API_ENOENT` is the answer for a file with neither | Logic, SDK |
 | MEGA-17 | A rename and a move keep the node's handle and change its name or parent | Logic, SDK |
 | MEGA-18 | The Rubbish Bin is a root beside the Cloud Drive; a move into it and back keeps the handle | Logic, SDK |
+| MEGA-19 | Two files in one folder whose names differ only in case, and a second pair that differ only in Unicode normalization, are both listed by `children` with their exact names | Logic, SDK |
 
 ## Measured once
 
@@ -383,11 +426,19 @@ Each runs once, in the build ticket for its feature, and its result goes into a 
 | MEASURE-2 | On macOS 27, whether `.downloadEagerlyAndKeepDownloaded` downloads a folder's tree without Kumo's requests | [#17](https://github.com/ranokay/kumo/issues/17) |
 | MEASURE-3 | Whether `requestDownloadForItem` on a file brings in parent folders that haven't been enumerated | [#17](https://github.com/ranokay/kumo/issues/17) |
 | MEASURE-4 | Whether a sandboxed extension reaches the sandboxed app over a Unix-domain socket in the app group under Personal Team signing | [#13](https://github.com/ranokay/kumo/issues/13), ADR-0002 |
+| MEASURE-5 | How APFS on the Drive's volume folds names, including case, normalization and the pairs in [apfs-name-folding](research/apfs-name-folding.md) | [#67](https://github.com/ranokay/kumo/issues/67), ADR-0005 |
 
 MEASURE-1 ran on 2026-11-01: 40 new Versions, 20 in each versioning mode, all
 arrived in one callback and none more than 1 second apart. The method, the
 harness and the raw output are in
 [mega-version-batches](research/mega-version-batches.md).
+
+MEASURE-5 ran on 2026-11-06 on the boot data volume (`Macintosh HD - Data`, APFS,
+case-insensitive, macOS 27.2). The volume treats `café`/`cafe\u{0301}`,
+`ß`/`ss`, `ς`/`σ`, `K`/`k` and `ﬁ`/`fi` as one name, and `ı`/`i` as two, which
+is Unicode full case folding plus canonical normalization. The table and method
+are in [apfs-name-folding](research/apfs-name-folding.md), and `MacName`'s test
+carries the pairs.
 
 ## Manual checklist
 

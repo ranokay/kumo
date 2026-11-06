@@ -138,6 +138,63 @@ extension MegaContract {
     }
   }
 
+  /// MEGA holds two files in one folder whose names differ only in case, and a
+  /// second pair that differ only in Unicode normalization; `children` reports
+  /// both of each with their exact names. MEGA-19.
+  public static func listsNamesThatClashOnTheMac(_ context: MegaContractContext) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not progress.
+      }
+      let root = try await mega.rootNode()
+      let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
+      try await MegaTestRun.withRun(
+        mega,
+        testsFolder: tests,
+        runID: MegaTestRun.runID(at: Date(), suffix: "names")
+      ) { run in
+        let suffix = UUID().uuidString.prefix(6)
+        // Uploads go through `getovnode`, which folds names to NFC, so an NFC
+        // upload after an NFD one would become its Version. A rename sends NFC
+        // without that lookup, which is how MEGA ends up holding both.
+        let caseFirst = try await upload(
+          mega, name: "Case-\(suffix).txt", in: run)
+        let caseSecond = try await upload(
+          mega, name: "case-\(suffix).txt", in: run)
+        let nfdName = "cafe\u{0301}-\(suffix).txt"
+        let nfcName = "café-\(suffix).txt"
+        let nfd = try await upload(mega, name: nfdName, in: run)
+        let renamed = try await upload(
+          mega, name: "renamed-\(suffix).txt", in: run)
+        let nfc = try await mega.rename(renamed.handle, to: nfcName)
+        #expect(nfc.name == nfcName, "MEGA kept another spelling of the new name")
+
+        let nodes = [caseFirst, caseSecond, nfd, nfc]
+        let children = try await mega.children(of: run.handle)
+        for node in nodes {
+          #expect(
+            children.contains { $0.handle == node.handle && $0.name == node.name },
+            "children lost \(node.name)")
+        }
+        #expect(Set(nodes.map(\.handle)).count == nodes.count)
+      }
+    }
+  }
+
+  static func upload(
+    _ mega: any MegaProtocol,
+    name: String,
+    in folder: MegaNode
+  ) async throws -> MegaNode {
+    let local = try writeUploadFile(Data("the bytes of \(name)".utf8))
+    defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+    return try await mega.uploadFile(at: local, named: name, in: folder.handle)
+  }
+
   static func writeUploadFile(_ contents: Data) throws -> URL {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("kumo-upload-\(UUID().uuidString)", isDirectory: true)

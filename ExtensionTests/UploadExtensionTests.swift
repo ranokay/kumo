@@ -419,6 +419,108 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     #expect(progress.completedUnitCount == 76)
   }
 
+  @Test("CONF-10: a collision answer becomes the system's collision error")
+  func aCreateCollisionCarriesTheExistingItem() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let existing = collisionItem(fixture)
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: .init(answersCollision: existing)
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: existing.name)
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: existing.name,
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+
+    #expect(completion.wait())
+    #expect(completion.item == nil)
+    let error = try #require(completion.error as? NSFileProviderError)
+    #expect(error.code == .filenameCollision)
+    let nsError = try #require(completion.error as? NSError)
+    let carried = try #require(
+      nsError.userInfo[NSFileProviderErrorItemKey] as? any NSFileProviderItem)
+    #expect(carried.itemIdentifier.rawValue == existing.identifier)
+    #expect(carried.filename == existing.name)
+  }
+
+  @Test("CONF-14: a save's collision answer becomes the system's collision error")
+  func aSaveCollisionCarriesTheExistingItem() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let existing = collisionItem(fixture)
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: .init(answersCollision: existing)
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: existing.name)
+    let item = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: existing.name,
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().modifyItem(
+      item,
+      baseVersion: NSFileProviderItemVersion(
+        contentVersion: Data("000000000000c100".utf8),
+        metadataVersion: Data()
+      ),
+      changedFields: [.contents, .filename],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+
+    #expect(completion.wait())
+    let error = try #require(completion.error as? NSFileProviderError)
+    #expect(error.code == .filenameCollision)
+    let nsError = try #require(completion.error as? NSError)
+    let carried = try #require(
+      nsError.userInfo[NSFileProviderErrorItemKey] as? any NSFileProviderItem)
+    #expect(carried.itemIdentifier.rawValue == existing.identifier)
+    #expect(carried.filename == existing.name)
+  }
+
+  private func collisionItem(_ fixture: ExtensionFixture) -> SocketItem {
+    SocketItem(
+      identifier: ItemIdentifier(rawValue: 0xFFFF_0000_0000_0300).hex,
+      name: "notes.txt",
+      kind: "file",
+      handle: MegaHandle(0xFFFF_0000_0000_0301).hex,
+      metadata: SocketItemMetadata(
+        parent: fixture.folderIdentifier.hex,
+        size: 76,
+        creationDate: 1_800_000_000,
+        modificationDate: 1_800_000_001
+      )
+    )
+  }
+
   private func sourceFile(_ fixture: ExtensionFixture, name: String) throws -> URL {
     let url = fixture.directory.appendingPathComponent("source-\(UUID().uuidString)-\(name)")
     try sourceContents.write(to: url)

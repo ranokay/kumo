@@ -286,7 +286,7 @@ public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_l
 
   /// Inserts a fresh identifier into the store's used set. A value that was
   /// used by an earlier row, even a deleted one, is never issued again.
-  private func mintIdentifier(
+  func mintIdentifier(
     _ insert: OpaquePointer,
     _ handle: OpaquePointer
   ) throws -> ItemIdentifier {

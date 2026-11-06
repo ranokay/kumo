@@ -208,6 +208,30 @@ extension ItemStoreWriter {
     }
   }
 
+  /// Writes the row for one MEGA node the store has not seen, so a name clash
+  /// can answer with a real item (ADR-0005). The next change batch pairs the
+  /// row by handle, so the node keeps this identifier when the feed reports it.
+  @discardableResult
+  public func adoptNode(_ node: MegaNode, parent: ItemIdentifier?) throws -> StoredItem {
+    try inTransaction { handle in
+      if let existing = try selectRow(handle, handle: node.handle) {
+        return existing
+      }
+      let mint = try ItemStoreDatabase.prepare(
+        handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+      defer { sqlite3_finalize(mint) }
+      let identifier = try mintIdentifier(mint, handle)
+      let sequence = try sequence(handle) + 1
+      try insertRow(
+        node, parent: parent, identifier: identifier, sequence: sequence, in: handle)
+      try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+      guard let stored = try selectRow(handle, identifier: identifier) else {
+        throw ItemStoreError.corruptedRow("adopted node \(node.handle.hex) vanished")
+      }
+      return stored
+    }
+  }
+
   /// Drops a pending creation without writing an item. A failed call keeps its
   /// row for the system's retry; this is for a call that never reached MEGA.
   public func discardPendingUpload(identifier: ItemIdentifier) throws {
