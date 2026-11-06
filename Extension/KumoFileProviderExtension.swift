@@ -196,15 +196,7 @@ final class KumoFileProviderExtension:
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
-    logger.info(
-      "createItem arrived",
-      .identifier(itemTemplate.itemIdentifier.rawValue),
-      .name(itemTemplate.filename),
-      .answer(String(describing: fields)),
-      .path(url?.path ?? "-"),
-      .count(Int(options.rawValue))
-    )
-    return forwardCreate(
+    forwardCreate(
       basedOn: itemTemplate,
       contents: url,
       completionHandler: completionHandler

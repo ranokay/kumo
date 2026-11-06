@@ -367,13 +367,13 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       let committed = try committedCreation(
         item: request.item, template: request.template, stagedPath: request.stagedPath)
     {
-      // A replay carries the template's original name even after a collision
-      // moved the creation to the bounced name. The call asked for where it
-      // started, so the engine must not apply that original name as a rename.
+      // The replay starts from the row MEGA answered. A bounced creation's replay
+      // asks for the bounced name that row holds, so it is no rename; a name the
+      // Mac changed since the commit is one (UPLOAD-1).
       return UploadOutcome(
         row: committed,
-        baseName: request.name,
-        baseDestination: request.targetDestination
+        baseName: committed.name,
+        baseDestination: AccountEdits.currentDestination(committed)
       )
     }
 

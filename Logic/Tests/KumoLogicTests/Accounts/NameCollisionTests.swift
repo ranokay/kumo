@@ -221,34 +221,28 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
       try context.reader.pendingUpload(identifier: pending.identifier)?.collided == true,
       "the collision was not recorded on the pending creation")
 
-    // The system retries `createItem` with the same template and the original
-    // name, then applies the name it bounced the Mac's file to. Kumo uploads
-    // under that free name instead of colliding again.
+    // fileproviderd bounces the Mac's file to the free name, then retries
+    // `createItem` with the same template and that name. The live run's
+    // `create-item ... requested:<n:"c{15}A 2.txt">` line shows the name the
+    // retry carries (docs/testing.md, CONF-10). Kumo uploads under it.
+    let bounced = AccountUploads.numbered(name, 2)
     let retried = try await harness.engine.upload(
       item: pending.identifier,
       template: pending.templateIdentifier,
       parent: context.documents.identifier,
-      name: name,
+      name: bounced,
       kind: .file,
       stagedPath: staged
     )
-    let bounced = AccountUploads.numbered(name, 2)
     #expect(
       retried.name == bounced,
       "the retry used \(retried.name) instead of the bounced name")
     #expect(retried.identifier == pending.identifier)
     #expect(retried.handle != existing.handle)
     #expect(harness.server.uploads.uploadRequests(named: bounced) == 1)
-    print(
-      "DEBUG uploads", harness.server.uploads.uploadRequests(named: name),
-      harness.server.uploads.uploadRequests(named: bounced))
-    print(
-      "DEBUG created",
-      try String(
-        describing: context.reader.createdItem(templateIdentifier: pending.templateIdentifier ?? "")
-      ),
-      "pending",
-      try String(describing: context.reader.pendingUpload(identifier: pending.identifier)))
+    #expect(
+      harness.server.uploads.uploadRequests(named: name) == uploadsBefore,
+      "the retry uploaded under the colliding name")
 
     // MEGA's item keeps its name and handle, and neither file gains a Version.
     let original = try await client.node(mega.handle)
@@ -265,7 +259,7 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     let replay = try await harness.engine.beginCreation(
       template: try #require(pending.templateIdentifier),
       parent: context.documents.identifier,
-      name: name,
+      name: bounced,
       kind: .file
     )
     #expect(replay.identifier == pending.identifier)
@@ -273,12 +267,107 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
       item: replay.identifier,
       template: pending.templateIdentifier,
       parent: context.documents.identifier,
-      name: name,
+      name: bounced,
       kind: .file,
       stagedPath: staged
     )
     #expect(replayed == retried)
     #expect(harness.server.uploads.uploadRequests(named: bounced) == 1)
+  }
+
+  @Test("UPLOAD-1: a replay of a committed creation applies a name the Mac changed since")
+  func aReplayWithANewNameRenamesTheCommittedItem() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await secondClient(harness)
+    defer { Task { try? await client.logout() } }
+    let name = "draft-\(UUID().uuidString.prefix(6)).txt"
+    let (pending, staged) = try await startCreation(
+      harness, context: context, name: name, contents: Data("a draft".utf8))
+    let committed = try await harness.engine.upload(
+      item: pending.identifier,
+      template: pending.templateIdentifier,
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+
+    // The completion was lost, and the Mac's file was renamed before the
+    // system replays the creation with the same template and the new name.
+    let renamed = "draft-renamed-\(UUID().uuidString.prefix(6)).txt"
+    let replay = try await harness.engine.beginCreation(
+      template: try #require(pending.templateIdentifier),
+      parent: context.documents.identifier,
+      name: renamed,
+      kind: .file
+    )
+    #expect(replay.identifier == committed.identifier)
+    let replayed = try await harness.engine.upload(
+      item: replay.identifier,
+      template: pending.templateIdentifier,
+      parent: context.documents.identifier,
+      name: renamed,
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(replayed.name == renamed, "the replay ignored the Mac's new name")
+    let node = try await client.node(committed.handle)
+    #expect(node.name == renamed, "MEGA kept the name the replay did not apply")
+    #expect(node.handle == committed.handle)
+  }
+
+  @Test("CONF-10: adopting a node the store lacks signals the working set")
+  func anAdoptedClashSignalsTheWorkingSet() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await secondClient(harness)
+    defer { Task { try? await client.logout() } }
+    let name = "scan-\(UUID().uuidString.prefix(6)).pdf"
+    _ = try await upload(
+      client, name: name, contents: Data("MEGA's scan".utf8), in: context.documents)
+    _ = try #require(await waitForRow(context.reader, ["Documents", name]))
+    // Drain the signal the first row started, so the count below holds only
+    // signals the retry causes.
+    try await waitForSleeper(harness.clock)
+    harness.clock.advance(by: 1)
+    #expect(await harness.manager.waitForWorkingSetSignals(1))
+
+    // MEGA holds the bounced name too, but the feed is paused, so the store
+    // does not know that node. The retry adopts it while looking for a free name.
+    let bounced = AccountUploads.numbered(name, 2)
+    harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
+    _ = try await upload(
+      client, name: bounced, contents: Data("MEGA's second scan".utf8), in: context.documents)
+    let (pending, staged) = try await startCreation(
+      harness, context: context, name: name, contents: Data("the Mac's scan".utf8))
+    _ = try await refusal {
+      try await harness.engine.upload(
+        item: pending.identifier, template: pending.templateIdentifier,
+        parent: context.documents.identifier, name: name, kind: .file, stagedPath: staged)
+    }
+    let before = harness.manager.workingSetSignals.count
+
+    // Holding the next upload keeps its own commit from signalling, so only the
+    // adoption can.
+    harness.server.uploads.holdNextUpload()
+    let retry = Task {
+      try await harness.engine.upload(
+        item: pending.identifier, template: pending.templateIdentifier,
+        parent: context.documents.identifier, name: name, kind: .file, stagedPath: staged)
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeld())
+    try await waitForSleeper(harness.clock)
+    harness.clock.advance(by: 1)
+    #expect(
+      await harness.manager.waitForWorkingSetSignals(before + 1),
+      "adopting MEGA's node never signalled the working set")
+
+    harness.server.uploads.releaseUploads()
+    let uploaded = try await retry.value
+    #expect(uploaded.name == AccountUploads.numbered(name, 3))
   }
 
   @Test("CONF-10: a creation retry skips names the system would try next")
@@ -941,6 +1030,18 @@ extension NameCollisionTests {
     )
     let staged = try stageUpload(contents, for: pending.identifier, in: harness)
     return (pending, staged)
+  }
+
+  /// Waits until the working-set signal task sleeps on the manual clock.
+  private func waitForSleeper(_ clock: ManualKumoClock, timeout: TimeInterval = 10) async throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if clock.sleeperCount > 0 {
+        return
+      }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    Issue.record("the signal task never slept on the clock")
   }
 
   private func refusal(_ body: () async throws -> StoredItem) async throws -> (any Error)? {

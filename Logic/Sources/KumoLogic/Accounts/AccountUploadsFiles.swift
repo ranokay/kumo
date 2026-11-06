@@ -228,13 +228,6 @@ extension AccountUploads {
     let reader = ItemStoreReader(url: storeURL)
     guard try reader.item(request.item) == nil else { return nil }
     let pending = try reader.pendingUpload(identifier: request.item)
-    logger?.info(
-      "app checked a create's name",
-      .identifier(request.item.hex),
-      .identifier(request.template ?? "-"),
-      .name(plan.targetName),
-      .name(pending?.name ?? "-")
-    )
     let lookup = try await clashingItem(
       named: plan.targetName,
       in: plan.parentHandle,
@@ -325,13 +318,20 @@ extension AccountUploads {
         return plan.withTargetName(candidate)
       case .settling:
         throw UploadFailure.busy
-      case .taken:
+      case .taken(let match):
+        // An adopted node is a row the store did not hold until now, so the
+        // working set must learn of it like the other two callers do.
+        if match.adopted {
+          await callbacks.storeDidChange()
+        }
         index += 1
       }
     }
   }
 
-  /// Finder's bounce convention: `Budget.xlsx` becomes `Budget 2.xlsx`.
+  /// The free name fileproviderd bounces a collided file to: `Budget.xlsx`
+  /// becomes `Budget 2.xlsx`, then `Budget 3.xlsx`. The `bounce-item` lines in
+  /// docs/testing.md (CONF-10) show the numbering this follows.
   static func numbered(_ name: String, _ index: Int) -> String {
     let url = URL(fileURLWithPath: name)
     let suffix = url.pathExtension
