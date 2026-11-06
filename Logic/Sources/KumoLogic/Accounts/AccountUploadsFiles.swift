@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import Foundation
 
 /// The upload staging folder's housekeeping and the checks a call makes before
@@ -188,6 +189,78 @@ extension AccountUploads {
     return .taken(NameClashMatch(item: row, node: node, adopted: true))
   }
 
+  /// The file a save of `row` would replace under the SDK's lookup, when another
+  /// file in the folder holds the name's NFC form byte for byte (F11(b)). Folders
+  /// are skipped, as `childnodebyname(parent, name, true)` skips them. nil when
+  /// the lookup can only find the row's own node.
+  func exposedTwin(
+    of row: StoredItem,
+    parent: MegaHandle,
+    mega: any MegaProtocol
+  ) async throws -> MegaNode? {
+    // The item's own nodes (its row, its finished Version and the replaced handle)
+    // and a running upload's node are never another file, as in `clashingItem`.
+    let reader = ItemStoreReader(url: storeURL)
+    let own = ownHandles(of: row.identifier, reader: reader)
+    let children = try await mega.children(of: parent)
+    return children.first { child in
+      child.kind == .file && !own.contains(child.handle)
+        && !isOwnClaim(child, item: row.identifier)
+        && MegaNameLookup.hits(child.name, for: row.name)
+    }
+  }
+
+  /// A name for a save that renames its file away from a twin the SDK's lookup
+  /// would hit. It is in NFC, the form the lookup sends, so the renamed file is
+  /// the one a later lookup for it finds. It is free by the Mac's rule and by the
+  /// lookup in the folder. Numbered as Finder bounces a name.
+  func freeEditName(
+    for name: String,
+    parent: MegaHandle,
+    mega: any MegaProtocol
+  ) async throws -> String {
+    let children = try await mega.children(of: parent)
+    var index = 2
+    while true {
+      let candidate = MegaNameLookup.query(Self.numbered(name, index))
+      let taken = children.contains { child in
+        MacName.isSame(child.name, candidate)
+          || MegaNameLookup.hits(child.name, for: candidate)
+      }
+      if !taken {
+        return candidate
+      }
+      index += 1
+    }
+  }
+
+  /// F11(b), the user's decision. A save whose name the SDK's lookup would hit on
+  /// another file in its folder renames its own file on MEGA to a free name first.
+  /// The upload then goes under that name, so the lookup can only find the file
+  /// itself. Returns the renamed row, or nil when nothing is exposed. A creation
+  /// and a call without content are never exposed.
+  func renameExposedSave(  // swiftlint:disable:this function_parameter_count
+    item: ItemIdentifier,
+    template: String?,
+    kind: MegaNodeKind,
+    stagedPath: URL?,
+    mega: any MegaProtocol,
+    edits: AccountEdits
+  ) async throws -> StoredItem? {
+    guard template == nil, kind == .file, stagedPath != nil else { return nil }
+    let reader = ItemStoreReader(url: storeURL)
+    guard let row = try reader.item(item) else { return nil }
+    let destination = AccountEdits.currentDestination(row)
+    let target = try Self.target(destination, reader: reader, storeURL: storeURL)
+    guard
+      try await exposedTwin(of: row, parent: target.handle, mega: mega) != nil
+    else {
+      return nil
+    }
+    let free = try await freeEditName(for: row.name, parent: target.handle, mega: mega)
+    return try await edits.change(item: item, name: free, destination: destination, mega: mega)
+  }
+
   /// The handles the item being written already owns: its row's current handle,
   /// and a finished upload's node and replaced handle when one waits.
   private func ownHandles(
@@ -366,7 +439,7 @@ extension AccountUploads {
     mega: any MegaProtocol
   ) async throws {
     guard case .parent = request.destination else { return }
-    let wantsRename = request.renames && request.name != row.name
+    let wantsRename = request.renames && !MacName.bytesEqual(request.name, row.name)
     let wantsMove = request.moves && request.destination != AccountEdits.currentDestination(row)
     guard wantsRename || wantsMove else { return }
     let reader = ItemStoreReader(url: storeURL)

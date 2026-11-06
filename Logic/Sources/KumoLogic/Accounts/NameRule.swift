@@ -16,6 +16,13 @@ public enum MacName {
 
   /// Whether the Mac treats two names in one folder as the same name. This is
   /// the one rule every name check uses (ADR-0005).
+  /// Whether two names are the same spelling, byte for byte. Swift's `==` treats
+  /// NFC and NFD spellings as equal, so a change from one to the other would read
+  /// as no change (F12).
+  public static func bytesEqual(_ lhs: String, _ rhs: String) -> Bool {
+    lhs.utf8.elementsEqual(rhs.utf8)
+  }
+
   public static func isSame(_ lhs: String, _ rhs: String) -> Bool {
     key(lhs) == key(rhs)
   }

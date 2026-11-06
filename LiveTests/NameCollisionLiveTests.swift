@@ -353,6 +353,18 @@ extension NameCollisionLiveTests {
     } catch {
       Issue.record("the \(label) pair: the edit of the local \(renamed.name) failed: \(error)")
     }
+    // A second save of the same MEGA file is an ordinary Version: a file the first
+    // save renamed keeps the name it got (CONF-15).
+    do {
+      let again = try await checkEdit(
+        app, cli: cli, account: email, runPath: runPath,
+        edited: remoteNow, diskName: remoteNow.name, other: renamed)
+      #expect(
+        again.name == remoteNow.name,
+        "the second save of \(remoteNow.name) renamed it to \(again.name)")
+    } catch {
+      Issue.record("the \(label) pair: the second save of \(remoteNow.name) failed: \(error)")
+    }
     print("CONF-11 \(label): checks finished for MEGA \(rows.map(\.name))")
   }
 

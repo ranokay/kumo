@@ -149,7 +149,7 @@ actor AccountEdits {
       }
     #endif
     if running[item] == nil, !(options.awaitDelete && deleting[item] != nil),
-      row.name == name, destination == Self.currentDestination(row)
+      MacName.bytesEqual(row.name, name), destination == Self.currentDestination(row)
     {
       return row
     }
@@ -241,7 +241,7 @@ actor AccountEdits {
     let target = try Self.target(
       call.destination, reader: reader, rootHandle: rootHandle, rubbishHandle: rubbishHandle)
     var node: MegaNode?
-    if call.name != call.row.name {
+    if !MacName.bytesEqual(call.name, call.row.name) {
       node = try await call.mega.rename(call.row.handle, to: call.name)
     }
     let currentParent = try Self.currentParentHandle(
@@ -307,7 +307,7 @@ extension AccountEdits {
         continue
       }
       if let run = running[item] {
-        if run.name == name, run.destination == destination {
+        if MacName.bytesEqual(run.name, name), run.destination == destination {
           return try await Self.stored(from: await run.task.value)
         }
         queuedChanges[item, default: 0] += 1
@@ -324,7 +324,7 @@ extension AccountEdits {
       guard let current = try reader.item(item) else {
         throw UploadFailure.itemMissing
       }
-      if current.name == name, destination == Self.currentDestination(current) {
+      if MacName.bytesEqual(current.name, name), destination == Self.currentDestination(current) {
         return current
       }
       try await refuseNameClash(

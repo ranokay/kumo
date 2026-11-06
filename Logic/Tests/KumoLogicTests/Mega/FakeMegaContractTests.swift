@@ -112,6 +112,11 @@ struct FakeMegaContractTests {
   }
 
   @Test(arguments: MegaFixtures.all)
+  func aRenamedSaveLandsOnItsOwnFile(fixture: MegaFixture) async {
+    await MegaContract.aRenamedSaveLandsOnItsOwnFile(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func downloadsBytesAndProgress(fixture: MegaFixture) async {
     await MegaContract.downloadsBytesAndProgress(context(for: fixture))
   }

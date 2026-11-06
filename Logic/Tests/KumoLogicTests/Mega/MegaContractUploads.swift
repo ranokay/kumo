@@ -202,53 +202,127 @@ extension MegaContract {
       }
       let root = try await mega.rootNode()
       let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
-      try await MegaTestRun.withRun(
-        mega,
-        testsFolder: tests,
-        runID: MegaTestRun.runID(at: Date(), suffix: "clash-version")
-      ) { run in
-        for label in ["exact", "case", "normalization"] {
-          for member in 0..<2 {
-            let suffix = UUID().uuidString.prefix(6)
-            let (firstName, secondName) = clashingNames(label, suffix: suffix)
-            let first = try await upload(mega, name: firstName, in: run)
-            let second: MegaNode
-            if label == "case" {
-              second = try await upload(mega, name: secondName, in: run)
-            } else {
-              // A rename sends the name without `getovnode`'s lookup (MEGA-19).
-              let temporary = try await upload(
-                mega, name: "temporary-\(suffix).txt", in: run)
-              do {
-                second = try await mega.rename(temporary.handle, to: secondName)
-              } catch MegaError.alreadyExists {
-                // The fake refuses a second node with the same name at rename
-                // (FakeMegaServerWrites.swift:173). MEGA allows the duplicate
-                // (CONF-11's exact pair), so this case runs on the SDK only.
-                print("MEGA-20 \(label): this backend would not hold the duplicate")
-                continue
+      try await withVersioningOn(mega) {
+        try await MegaTestRun.withRun(
+          mega,
+          testsFolder: tests,
+          runID: MegaTestRun.runID(at: Date(), suffix: "clash-version")
+        ) { run in
+          for label in ["exact", "case", "normalization"] {
+            for member in 0..<2 {
+              let suffix = UUID().uuidString.prefix(6)
+              let (firstName, secondName) = clashingNames(label, suffix: suffix)
+              let first = try await upload(mega, name: firstName, in: run)
+              let second: MegaNode
+              if label == "case" {
+                second = try await upload(mega, name: secondName, in: run)
+              } else {
+                // A rename sends the name without `getovnode`'s lookup (MEGA-19).
+                let temporary = try await upload(
+                  mega, name: "temporary-\(suffix).txt", in: run)
+                do {
+                  second = try await mega.rename(temporary.handle, to: secondName)
+                } catch MegaError.alreadyExists {
+                  // The fake refuses a second node with the same name at rename
+                  // (FakeMegaServerWrites.swift:173). MEGA allows the duplicate
+                  // (CONF-11's exact pair), so this case runs on the SDK only.
+                  print("MEGA-20 \(label): this backend would not hold the duplicate")
+                  continue
+                }
+              }
+              let target = member == 0 ? first : second
+              let version = try await upload(mega, name: target.name, in: run)
+              // A member a Version replaced is no longer a child of the run: its
+              // Version sits under the new node. Children are read, not handles,
+              // because a replaced node cannot be read back by its handle.
+              let children = try await mega.children(of: run.handle)
+              let landed = [first, second].filter { member in
+                !children.contains { $0.handle == member.handle }
+              }
+              _ = version
+              print(
+                "MEGA-20 \(label) member \(member): \(scalars(target.name)) got a Version under",
+                landed.map { scalars($0.name) }
+              )
+              // The lookup reaches both members of an exposed pair, so a Version
+              // lands on one of them. A case twin is not reached, so it lands on the
+              // member named (F11(b), CONF-15).
+              #expect(
+                landed.count == 1,
+                "the \(label) pair's Version landed under \(landed.count) members")
+              if label == "case" {
+                #expect(
+                  landed.first?.handle == target.handle,
+                  "a case twin was reached: a Version of \(scalars(target.name)) went to \(scalars(landed.first?.name ?? "-"))"
+                )
               }
             }
-            let target = member == 0 ? first : second
-            let version = try await upload(mega, name: target.name, in: run)
-            let firstNow = try await mega.node(first.handle)
-            let secondNow = try await mega.node(second.handle)
-            let landed = [firstNow, secondNow].filter { $0.parent == version.handle }
-            print(
-              "MEGA-20 \(label) member \(member): \(scalars(target.name)) got a Version under",
-              landed.map { scalars($0.name) }
-            )
-            #expect(
-              landed.count == 1,
-              "the \(label) pair's Version landed under \(landed.count) members")
-            #expect(
-              landed.first?.handle == target.handle,
-              "a Version of \(scalars(target.name)) went to \(scalars(landed.first?.name ?? "-")) in the \(label) pair"
-            )
           }
         }
       }
     }
+  }
+
+  /// MEGA-21: a file renamed to the free NFC name a clashing save uses
+  /// (`MegaNameLookup.query`) takes the save as its own Version, and its twin is
+  /// untouched. This is the guard CONF-15 relies on (F11(b)).
+  public static func aRenamedSaveLandsOnItsOwnFile(
+    _ context: MegaContractContext
+  ) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not progress.
+      }
+      let root = try await mega.rootNode()
+      let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
+      try await withVersioningOn(mega) {
+        try await MegaTestRun.withRun(
+          mega,
+          testsFolder: tests,
+          runID: MegaTestRun.runID(at: Date(), suffix: "renamed-save")
+        ) { run in
+          let suffix = UUID().uuidString.prefix(6)
+          let (decomposed, composed) = clashingNames("normalization", suffix: suffix)
+          let decomposedNode = try await upload(mega, name: decomposed, in: run)
+          let temporary = try await upload(mega, name: "temporary-\(suffix).txt", in: run)
+          let composedNode = try await mega.rename(temporary.handle, to: composed)
+          let free = MegaNameLookup.query("cafe\u{0301}-\(suffix) 2.txt")
+          let renamed = try await mega.rename(decomposedNode.handle, to: free)
+          let version = try await upload(mega, name: renamed.name, in: run)
+
+          let earlier = try await mega.node(decomposedNode.handle)
+          #expect(
+            earlier.parent == version.handle,
+            "the renamed file's earlier Version is not under the save")
+          let twin = try await mega.node(composedNode.handle)
+          #expect(twin.name == composed, "the save renamed the composed twin")
+          #expect(twin.parent == run.handle, "the save became a Version of the composed twin")
+          #expect(twin.handle == composedNode.handle)
+        }
+      }
+    }
+  }
+
+  /// Runs `body` with the Account's versioning on, which a Version case needs: with
+  /// versioning off the save replaces the node it found (MEGA-14), so the earlier
+  /// node is gone. The setting is restored afterwards.
+  static func withVersioningOn(
+    _ mega: any MegaProtocol,
+    _ body: () async throws -> Void
+  ) async throws {
+    let wasOn = try await mega.fileVersioning()
+    if !wasOn { try await mega.setFileVersioning(true) }
+    do {
+      try await body()
+    } catch {
+      if !wasOn { try? await mega.setFileVersioning(false) }
+      throw error
+    }
+    if !wasOn { try await mega.setFileVersioning(false) }
   }
 
   /// The two spellings of each pair type. The names differ only in case, only

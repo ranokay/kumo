@@ -152,13 +152,21 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     let nfc = "café-\(suffix).txt"
     let nfd = "cafe\u{0301}-\(suffix).txt"
 
+    // The decomposed spelling is made by a rename: an upload under it would be a
+    // Version of the composed node, because the SDK's lookup reaches both (F11(b)).
     var rows: [StoredItem] = []
-    for name in [upper, lower, nfc, nfd] {
+    for name in [upper, lower, nfc] {
       _ = try await upload(
         client, name: name, contents: Data("content of \(name)".utf8),
         in: context.documents)
       rows.append(try #require(await waitForRow(context.reader, ["Documents", name])))
     }
+    let temporary = try await upload(
+      client, name: "temporary-\(suffix).txt", contents: Data("content of nfd".utf8),
+      in: context.documents)
+    _ = try await client.rename(temporary.handle, to: nfd)
+    rows.append(
+      try await rowWaiting(context.reader, handle: temporary.handle))
     #expect(Set(rows.map(\.identifier)).count == 4)
     #expect(Set(rows.map(\.handle)).count == 4)
 
@@ -1035,6 +1043,20 @@ extension NameCollisionTests {
     )
     let staged = try stageUpload(contents, for: pending.identifier, in: harness)
     return (pending, staged)
+  }
+
+  /// A row for the MEGA handle, waited for while the change feed delivers it.
+  /// Path lookups compare with Swift's `==`, which NFC and NFD spellings pass.
+  private func rowWaiting(_ reader: ItemStoreReader, handle: MegaHandle) async throws -> StoredItem
+  {
+    let deadline = Date().addingTimeInterval(10)
+    while Date() < deadline {
+      if let row = try reader.item(handle: handle) {
+        return row
+      }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    throw UploadFailure.itemMissing
   }
 
   /// Waits until the working-set signal task sleeps on the manual clock.

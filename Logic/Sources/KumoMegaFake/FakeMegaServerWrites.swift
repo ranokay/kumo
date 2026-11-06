@@ -95,8 +95,10 @@ extension FakeMegaServer {
     }) {
       throw MegaError.alreadyExists(name)
     }
+    // The SDK finds the file a Version replaces with its name's NFC lookup, not
+    // by the Mac's rule (`MegaNameLookup`).
     let existing = account.nodes.values.first {
-      $0.parent == parent && Self.sameName($0.name, name) && $0.kind == .file
+      $0.parent == parent && $0.kind == .file && MegaNameLookup.hits($0.name, for: name)
     }
     let node = Self.makeNode(
       kind: .file,
