@@ -95,7 +95,7 @@ A file Kumo creates when a file's content changed both on the Mac and on MEGA be
 _Avoid_: duplicate, conflict file
 
 **Name collision**:
-Two items in one folder whose names the Mac treats as the same, ignoring case, Unicode normalization and the other foldings `docs/research/apfs-name-folding.md` measured. A file collision makes the system rename the Mac's file; two folders merge under the existing folder's identifier; Kumo never renames MEGA's items to resolve one.
+Two items in one folder whose names the Mac treats as the same, ignoring case, Unicode normalization and the other foldings `docs/research/apfs-name-folding.md` measured. A file collision makes the system rename the Mac's file; two folders merge under the existing folder's identifier. Kumo never renames MEGA's items to resolve one: MEGA keeps both names, and the name the system gives one of them stays on the Mac (ADR-0005).
 _Avoid_: duplicate name, conflict name
 
 **Paused**:

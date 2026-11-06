@@ -101,7 +101,7 @@ struct NameCollisionLiveTests {
   }
 
   @Test(
-    "CONF-11: names that clash only on the Mac both show, and the system's rename reaches MEGA",
+    "CONF-11: names that clash only on the Mac both show, MEGA keeps both names, and the Mac's name stays local",
     .scenario("CONF-11")
   )
   func namesThatClashOnlyOnTheMac() async throws {
@@ -126,9 +126,12 @@ struct NameCollisionLiveTests {
         second: "café-\(suffix).txt",
         secondByRename: true
       )
-      try await checkExactDuplicate(
+      try await checkPair(
         app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-        name: "duplicate-\(suffix).txt"
+        label: "exact name",
+        first: "duplicate-\(suffix).txt",
+        second: "duplicate-\(suffix).txt",
+        secondByRename: true
       )
     }
   }
@@ -213,9 +216,11 @@ struct NameCollisionLiveTests {
 }
 
 extension NameCollisionLiveTests {
-  // One pair of MEGA names that differ only by the Mac's rule. The working set
-  // makes both reach Finder; fileproviderd must rename one, and that rename
-  // must reach MEGA without the test asking for it.
+  // A pair of MEGA names that clash on the Mac. MEGA keeps both names and
+  // handles. fileproviderd gives one item a local name, which stays on the Mac:
+  // `NSFileProviderManager.h:110-116` says such names are not synced up to the
+  // provider, and ADR-0005 keeps that rule. Names are compared as bytes, because
+  // Swift's `==` treats NFC and NFD spellings as equal.
   // swiftlint:disable:next function_body_length function_parameter_count
   private func checkPair(
     _ app: LiveApp,
@@ -230,305 +235,193 @@ extension NameCollisionLiveTests {
   ) async throws {
     let firstSource = try temporaryFile(
       named: first, contents: Data("\(label) first \(UUID().uuidString)".utf8))
+    // An upload under the second spelling would become a Version, because the
+    // SDK's `getovnode` folds names. A rename sends the name without that lookup.
+    let secondAdded = secondByRename ? "temporary-\(UUID().uuidString.prefix(8)).txt" : second
     let secondSource = try temporaryFile(
-      named: secondByRename ? "renamed-\(UUID().uuidString.prefix(8)).txt" : second,
-      contents: Data("\(label) second \(UUID().uuidString)".utf8))
+      named: secondAdded, contents: Data("\(label) second \(UUID().uuidString)".utf8))
     defer {
       try? FileManager.default.removeItem(at: firstSource.deletingLastPathComponent())
       try? FileManager.default.removeItem(at: secondSource.deletingLastPathComponent())
     }
-    let addOutput = try cli.run(["add", runPath, firstSource.path])
-    print("CONF-11 \(label): \(addOutput.trimmingCharacters(in: .whitespacesAndNewlines))")
-    let runRow = try await waitForRow(app, account: email, path: runPath)
-    print(
-      "CONF-11 \(label): store's run folder \(runRow.identifier) handle \(runRow.handle); MEGA's run folder \(try cli.run(["list", runPath]).split(separator: "\n").first { $0.contains("kind=folder") } ?? "-")"
-    )
+    _ = try cli.run(["add", runPath, firstSource.path])
     let firstRow = try await waitForRow(
       app, account: email, anyOf: spellings(of: first).map { "\(runPath)/\($0)" })
-    print("CONF-11 \(label): the store named the first file \(firstRow.name)")
-    var secondRow: DebugRow
+    _ = try cli.run(["add", runPath, secondSource.path])
+    let added = try await waitForRow(app, account: email, path: "\(runPath)/\(secondAdded)")
     if secondByRename {
-      // An upload of the second spelling would become a Version: the SDK's
-      // `getovnode` folds names to NFC. A rename sends NFC without that lookup.
-      let temporary = secondSource.lastPathComponent
-      let secondOutput = try cli.run(["add", runPath, secondSource.path])
-      print(
-        "CONF-11 \(label): \(secondOutput.trimmingCharacters(in: .whitespacesAndNewlines))")
-      _ = try await waitForRow(app, account: email, path: "\(runPath)/\(temporary)")
-      let renameOutput = try cli.run(["rename", "\(runPath)/\(temporary)", second])
-      print(
-        "CONF-11 \(label): \(renameOutput.trimmingCharacters(in: .whitespacesAndNewlines))")
-      secondRow = try await waitForRow(
-        app, account: email, anyOf: spellings(of: second).map { "\(runPath)/\($0)" })
-      print("CONF-11 \(label): the store named the renamed file \(secondRow.name)")
-    } else {
-      let secondOutput = try cli.run(["add", runPath, secondSource.path])
-      print(
-        "CONF-11 \(label): \(secondOutput.trimmingCharacters(in: .whitespacesAndNewlines))")
-      secondRow = try await waitForRow(
-        app, account: email, anyOf: spellings(of: second).map { "\(runPath)/\($0)" })
-      print("CONF-11 \(label): the store named the second file \(secondRow.name)")
+      _ = try cli.run(["rename", "\(runPath)/\(secondAdded)", second])
     }
-    try await waitForDiskName(app, at: runURL, row: secondRow, expected: second)
+    let secondRow = try await waitForRow(
+      app, account: email, identifier: added.identifier
+    ) { bytesEqual($0.name, second) }
     let rows = [firstRow, secondRow]
 
-    let byIdentifier = try await waitForBothRows(
+    _ = try await waitForBothRows(
       app, at: runURL, identifiers: rows.map(\.identifier), timeout: 180)
+    // The system can bounce one item a moment after both show, so poll the
+    // on-disk names until one of them differs from its MEGA name.
+    var onDisk = diskNames(app, at: runURL)
+    let deadline = Date().addingTimeInterval(60)
+    while Date() < deadline, localRows(rows, onDisk).isEmpty {
+      try await Task.sleep(for: .milliseconds(500))
+      onDisk = diskNames(app, at: runURL)
+    }
+    print("CONF-11 \(label): MEGA names \(rows.map(\.name)); on-disk names \(onDisk)")
+    let local = localRows(rows, onDisk)
     #expect(
-      byIdentifier[firstRow.identifier] != nil && byIdentifier[secondRow.identifier] != nil,
-      "Finder did not show both items of the \(label) pair")
-    let onDisk = byIdentifier.mapValues(\.name)
-    print(
-      "CONF-11 \(label): store names \(rows.map(\.name)); on-disk names \(onDisk)")
-
-    guard
-      let bounced = rows.first(where: { onDisk[$0.identifier] != $0.name })
-    else {
-      Issue.record(
-        "fileproviderd showed the \(label) pair under MEGA's names without bouncing one")
-      return
-    }
-    let observed = try #require(onDisk[bounced.identifier])
-    guard
-      let settled = try await waitForStoreRename(
-        app, account: email, row: bounced, to: observed)
-    else {
-      try observeUntrackedBounce(
-        app, email: email, runPath: runPath, row: bounced, onDisk: observed)
-      return
-    }
-    #expect(settled.handle == bounced.handle, "the system's rename changed the handle")
-    #expect(settled.identifier == bounced.identifier)
-    let untouched = try #require(rows.first { $0.identifier != bounced.identifier })
-    let stillThere = try await waitForRow(
-      app, account: email, identifier: untouched.identifier)
-    #expect(stillThere.name == untouched.name, "the other item's name changed")
-    #expect(stillThere.handle == untouched.handle)
-
-    let listed = try cli.run(["list", runPath])
-    #expect(listed.contains("name=\(observed)"), "the system's rename never reached MEGA")
-    #expect(listed.contains("name=\(untouched.name)"))
-    let versions = try cli.run(["versions", "\(runPath)/\(observed)"])
-    #expect(versionCount(versions) == 1, "the system's rename made a Version")
-
-    try await observeEditAndFinderRename(
-      app, cli: cli, account: email, runPath: runPath, row: settled)
-
-    try await Task.sleep(for: .seconds(5))
-    let stable = try await waitForRow(
-      app, account: email, identifier: bounced.identifier)
-    #expect(stable.name == settled.name, "a rename loop followed")
-    print(
-      "CONF-11 \(label): on disk \(bounced.name) became \(observed); the store and MEGA followed"
+      local.count == 1,
+      "the \(label) pair should show one item under a local name; on disk \(onDisk), MEGA \(rows.map(\.name))"
     )
-  }
-
-  // MEGA allows two files with exactly the same name. The store keeps both
-  // rows; fileproviderd must bounce one, and that rename must reach MEGA.
-  // swiftlint:disable:next function_body_length function_parameter_count
-  private func checkExactDuplicate(
-    _ app: LiveApp,
-    cli: MegaCLI,
-    email: String,
-    runPath: String,
-    runURL: URL,
-    name: String
-  ) async throws {
-    let first = try temporaryFile(
-      named: name, contents: Data("duplicate first \(UUID().uuidString)".utf8))
-    let other = try temporaryFile(
-      named: "other-\(UUID().uuidString.prefix(8)).txt",
-      contents: Data("duplicate second \(UUID().uuidString)".utf8))
-    defer {
-      try? FileManager.default.removeItem(at: first.deletingLastPathComponent())
-      try? FileManager.default.removeItem(at: other.deletingLastPathComponent())
+    guard
+      let localRow = local.first,
+      let localName = onDisk[localRow.identifier],
+      let remoteRow = rows.first(where: { $0.identifier != localRow.identifier })
+    else {
+      return
     }
-    try cli.run(["add", runPath, first.path])
-    try cli.run(["add", runPath, other.path])
-    let firstRow = try await waitForRow(app, account: email, path: "\(runPath)/\(name)")
-    let secondRow = try await waitForRow(
-      app, account: email, path: "\(runPath)/\(other.lastPathComponent)")
-    try cli.run(["rename", "\(runPath)/\(other.lastPathComponent)", name])
-    let renamedRow = try await waitForRow(
-      app, account: email, identifier: secondRow.identifier
-    ) { $0.name == name }
-    try await waitForDiskName(app, at: runURL, row: renamedRow, expected: name)
-    let rows = [firstRow, renamedRow]
 
-    let byIdentifier = try await waitForBothRows(
-      app, at: runURL, identifiers: rows.map(\.identifier), timeout: 180)
+    // MEGA keeps both names and handles, checked by bytes.
+    let nodes = megaNodes(in: try cli.run(["list", runPath]))
+    for row in rows {
+      #expect(
+        nodes.contains { bytesEqual($0.name, row.name) && $0.handle == row.handle },
+        "MEGA does not hold \(row.name) with handle \(row.handle), \(label) pair")
+    }
+
+    // Nothing changes after a wait: the store keeps MEGA's names, and the
+    // on-disk names stay where they were.
+    try await Task.sleep(for: .seconds(5))
+    for row in rows {
+      let now = try await waitForRow(app, account: email, identifier: row.identifier)
+      #expect(bytesEqual(now.name, row.name), "the store renamed \(row.name) to \(now.name)")
+      #expect(now.handle == row.handle, "the store changed \(row.name)'s handle")
+    }
     #expect(
-      byIdentifier[firstRow.identifier] != nil && byIdentifier[secondRow.identifier] != nil,
-      "Finder did not show both files of the exact-name pair")
-    let onDisk = byIdentifier.mapValues(\.name)
-    print(
-      "CONF-11 exact name: store names \(rows.map(\.name)); on-disk names \(onDisk)")
+      sameNames(diskNames(app, at: runURL), onDisk),
+      "the on-disk names changed after a wait, \(label) pair")
 
-    guard
-      let bounced = rows.first(where: { onDisk[$0.identifier] != $0.name })
-    else {
-      Issue.record(
-        "fileproviderd showed the exact-name pair under one name without bouncing one")
-      return
-    }
-    let observed = try #require(onDisk[bounced.identifier])
-    guard
-      let settled = try await waitForStoreRename(
-        app, account: email, row: bounced, to: observed)
-    else {
-      try observeUntrackedBounce(
-        app, email: email, runPath: runPath, row: bounced, onDisk: observed)
-      return
-    }
-    #expect(settled.handle == bounced.handle, "the system's rename changed the handle")
-    let untouched = try #require(rows.first { $0.identifier != bounced.identifier })
-    let stillThere = try await waitForRow(
-      app, account: email, identifier: untouched.identifier)
-    #expect(stillThere.name == untouched.name)
-    #expect(stillThere.handle == untouched.handle)
+    // An edit to either file makes a Version of that file alone.
+    let remoteAfter = try await checkEdit(
+      app, cli: cli, account: email, runPath: runPath,
+      edited: remoteRow, diskName: remoteRow.name, other: localRow)
+    let localAfter = try await checkEdit(
+      app, cli: cli, account: email, runPath: runPath,
+      edited: localRow, diskName: localName, other: remoteAfter)
 
-    let listed = try cli.run(["list", runPath])
-    #expect(listed.contains("name=\(observed)"), "the system's rename never reached MEGA")
-    let versions = try cli.run(["versions", "\(runPath)/\(observed)"])
-    #expect(versionCount(versions) == 1, "the system's rename made a Version")
-    try await observeEditAndFinderRename(
-      app, cli: cli, account: email, runPath: runPath, row: settled)
-    try await Task.sleep(for: .seconds(5))
-    let stable = try await waitForRow(
-      app, account: email, identifier: bounced.identifier)
-    #expect(stable.name == settled.name, "a rename loop followed")
-    print(
-      "CONF-11 exact name: on disk \(bounced.name) became \(observed); the store and MEGA followed"
-    )
+    // A Finder rename of the local name reaches the store and MEGA, with the
+    // same identifier and handle, and the other item stays untouched.
+    try await checkFinderRename(
+      app, cli: cli, account: email, runPath: runPath,
+      local: localAfter, localName: localName, other: remoteAfter)
+    print("CONF-11 \(label): checks finished for MEGA \(rows.map(\.name))")
   }
 
-  /// Waits until the system has applied a CLI rename to the item on disk, so
-  /// the on-disk name is the store name or a bounced variant of it, not the
-  /// temporary name the CLI uploaded under.
-  private func waitForDiskName(
-    _ app: LiveApp,
-    at folder: URL,
-    row: DebugRow,
-    expected: String,
-    timeout: TimeInterval = 60
-  ) async throws {
-    let base = (expected as NSString).deletingPathExtension
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      for candidate in listedNames(at: folder) {
-        guard
-          candidate == expected || candidate.hasPrefix(base + " "),
-          let item = try? app.evaluate(path: folder.appendingPathComponent(candidate)),
-          item.identifier == row.identifier
-        else {
-          continue
-        }
-        return
-      }
-      try await Task.sleep(for: .milliseconds(250))
+  /// The items whose on-disk name differs from the MEGA name the store holds.
+  private func localRows(_ rows: [DebugRow], _ onDisk: [String: String]) -> [DebugRow] {
+    rows.filter { row in
+      onDisk[row.identifier].map { !bytesEqual($0, row.name) } ?? false
     }
-    throw LiveFailure.unexpected(
-      "the system never applied the rename of \(row.name) to \(expected) on disk")
   }
 
-  /// The system bounced the item on disk. Wait for the `modifyItem` that tells
-  /// Kumo about it; if none comes, record that and stop rather than substituting
-  /// a rename of the test's own.
-  private func waitForStoreRename(
-    _ app: LiveApp,
-    account: String,
-    row: DebugRow,
-    to name: String,
-    timeout: TimeInterval = 60
-  ) async throws -> DebugRow? {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if let current = try? app.readRow(account: account, identifier: row.identifier),
-        current.name == name
+  /// The on-disk name of each item in the Drive folder, keyed by identifier.
+  private func diskNames(_ app: LiveApp, at folder: URL) -> [String: String] {
+    var found: [String: String] = [:]
+    for candidate in listedNames(at: folder) {
+      if let item = try? app.evaluate(path: folder.appendingPathComponent(candidate)),
+        let identifier = item.identifier
       {
-        return current
+        found[identifier] = candidate
       }
-      try await Task.sleep(for: .milliseconds(250))
     }
-    Issue.record(
-      "the system renamed \(row.name) to \(name) on disk, but no modifyItem changed its store row in \(Int(timeout)) s"
-    )
-    return nil
+    return found
   }
 
-  /// The system renamed the item on disk but never told Kumo. Edit the on-disk
-  /// file and rename it in Finder to see what `item.filename` and
-  /// `changedFields` carry in the calls that follow; the run's window log has
-  /// them. No assertion substitutes for the missing rename.
-  private func observeUntrackedBounce(
-    _ app: LiveApp,
-    email: String,
-    runPath: String,
-    row: DebugRow,
-    onDisk: String
-  ) throws {
-    let contents = Data("edited after an unsynced bounce \(UUID().uuidString)".utf8)
-    let source = try app.placeSource(contents, name: onDisk)
-    defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-    do {
-      try app.placeItem(
-        account: email, path: "\(runPath)/\(onDisk)", source: source, kind: "file")
-    } catch {
-      print("CONF-11 unsynced bounce: the edit failed: \(error)")
-    }
-    let finderName = "unsynced-\(UUID().uuidString.prefix(6)).txt"
-    do {
-      try app.changeItem(
-        account: email,
-        operation: "rename",
-        path: "\(runPath)/\(onDisk)",
-        destination: finderName
-      )
-      print("CONF-11 unsynced bounce: Finder renamed \(onDisk) to \(finderName)")
-    } catch {
-      print("CONF-11 unsynced bounce: the Finder rename failed: \(error)")
-    }
-    if let after = try? app.readRow(account: email, identifier: row.identifier) {
-      print("CONF-11 unsynced bounce: the store row is still \(after.name)")
+  private func sameNames(_ lhs: [String: String], _ rhs: [String: String]) -> Bool {
+    lhs.count == rhs.count
+      && lhs.allSatisfy { key, name in rhs[key].map { bytesEqual($0, name) } ?? false }
+  }
+
+  private func bytesEqual(_ lhs: String, _ rhs: String) -> Bool {
+    lhs.utf8.elementsEqual(rhs.utf8)
+  }
+
+  /// The nodes `kumo-mega list` printed, each with its handle without `0x` and
+  /// its name as written.
+  private func megaNodes(in listing: String) -> [(handle: String, name: String)] {
+    listing.split(separator: "\n").compactMap { line in
+      guard
+        let handleStart = line.range(of: "handle=0x", options: .literal),
+        let nameStart = line.range(of: " name=", options: .literal)
+      else {
+        return nil
+      }
+      let handle = line[handleStart.upperBound...].prefix { $0 != " " }
+      return (String(handle), String(line[nameStart.upperBound...]))
     }
   }
 
-  /// After the bounce reaches the store, edit the file and rename it in Finder.
-  /// The extension logs the `modifyItem` filename and changed fields to the
-  /// run's window log; the store must follow both here.
-  private func observeEditAndFinderRename(
+  /// Edits one item on disk and checks that the edit made a Version of that
+  /// item alone: the other item keeps its handle and its Version count.
+  private func checkEdit(  // swiftlint:disable:this function_parameter_count
     _ app: LiveApp,
     cli: MegaCLI,
     account: String,
     runPath: String,
-    row: DebugRow
-  ) async throws {
-    let contents = Data("edited after the bounce \(UUID().uuidString)".utf8)
-    let source = try app.placeSource(contents, name: row.name)
+    edited: DebugRow,
+    diskName: String,
+    other: DebugRow
+  ) async throws -> DebugRow {
+    let otherVersions = versionCount(try cli.run(["versions", "\(runPath)/\(other.name)"]))
+    let contents = Data("edited \(UUID().uuidString)".utf8)
+    let source = try app.placeSource(contents, name: diskName)
     defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
     try app.placeItem(
-      account: account, path: "\(runPath)/\(row.name)", source: source, kind: "file")
-    let edited = try await waitForRow(
-      app, account: account, identifier: row.identifier
-    ) { $0.handle != row.handle }
-    #expect(edited.name == row.name, "the edit moved the file off its bounced name")
-    #expect(edited.size == Int64(contents.count))
+      account: account, path: "\(runPath)/\(diskName)", source: source, kind: "file")
+    let after = try await waitForRow(app, account: account, identifier: edited.identifier) {
+      $0.handle != edited.handle
+    }
+    let editedVersions = versionCount(try cli.run(["versions", "\(runPath)/\(edited.name)"]))
+    #expect(editedVersions == 2, "the edit of \(edited.name) did not make a Version of it")
+    let otherNow = try app.readRow(account: account, identifier: other.identifier)
+    #expect(otherNow.handle == other.handle, "the edit of \(edited.name) changed \(other.name)")
+    let otherVersionsNow = versionCount(try cli.run(["versions", "\(runPath)/\(other.name)"]))
+    #expect(
+      otherVersionsNow == otherVersions,
+      "the edit of \(edited.name) added a Version of \(other.name)")
+    return after
+  }
 
+  /// Renames the local item in Finder and checks that the store and MEGA take
+  /// the new name with the same identifier and handle.
+  private func checkFinderRename(  // swiftlint:disable:this function_parameter_count
+    _ app: LiveApp,
+    cli: MegaCLI,
+    account: String,
+    runPath: String,
+    local: DebugRow,
+    localName: String,
+    other: DebugRow
+  ) async throws {
     let finderName = "finder-\(UUID().uuidString.prefix(6)).txt"
     try app.changeItem(
       account: account,
       operation: "rename",
-      path: "\(runPath)/\(row.name)",
+      path: "\(runPath)/\(localName)",
       destination: finderName
     )
-    let renamed = try await waitForRow(
-      app, account: account, identifier: row.identifier
-    ) { $0.name == finderName }
-    #expect(renamed.handle == edited.handle, "the Finder rename changed the handle")
-    let listed = try cli.run(["list", runPath])
-    #expect(listed.contains("name=\(finderName)"), "the Finder rename never reached MEGA")
-    print(
-      "CONF-11 later edit and Finder rename: \(row.name) -> \(finderName) kept \(renamed.handle)")
+    let renamed = try await waitForRow(app, account: account, identifier: local.identifier) {
+      bytesEqual($0.name, finderName)
+    }
+    #expect(renamed.handle == local.handle, "the Finder rename changed the handle")
+    let nodes = megaNodes(in: try cli.run(["list", runPath]))
+    #expect(
+      nodes.contains { bytesEqual($0.name, finderName) && $0.handle == local.handle },
+      "the Finder rename never reached MEGA")
+    let otherNow = try app.readRow(account: account, identifier: other.identifier)
+    #expect(
+      bytesEqual(otherNow.name, other.name) && otherNow.handle == other.handle,
+      "the Finder rename changed \(other.name)")
   }
 
   private func driveURL(_ drive: URL, _ path: String) -> URL {

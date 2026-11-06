@@ -120,7 +120,7 @@ From [How does Kumo detect conflicts and create Conflicted copies?](https://gith
 | CONF-8 | `rm` of a folder holding files the Mac never saw | Logic, Live |
 | CONF-9 | A conflict inside a package | Logic, Live |
 | CONF-10 | A new file whose name MEGA already has | Logic, Live |
-| CONF-11 | Two MEGA items whose names differ only in case or Unicode normalization | Logic, Live |
+| CONF-11 | Two MEGA items whose names differ only in case or Unicode normalization, or are the same: both show in Finder, one under a local name. MEGA keeps both names and handles, the store rows keep MEGA's names, and an edit to either file makes a Version of that file only. A Finder rename of the local name reaches the store and MEGA with the same identifier and handle, and the other item stays untouched | Logic, Live |
 | CONF-12 | Re-import of a stale file and of an edited one | Logic, Live |
 | CONF-13 | A new folder whose name MEGA already has merges under the existing folder's identifier; children land inside it, an exact replay answers the same folder, and a folder meeting a file of the same name, either way, is a collision | Logic, Live |
 | CONF-14 | A rename or move onto a name the Mac treats as taken is refused with the collision error, including a save that also carries content; a case-only rename of the item itself and a move to the Trash are not refused | Logic |
@@ -163,8 +163,9 @@ test CLI: its `add` names a node from the local file's URL and both spellings
 reached MEGA as `café`, so that pair arrived as a second exact-name pair. The
 case pair's first run (`build/live/2026-11-06T16-43-10Z-live`) has the
 `FS snapshot mutation ... n:"c{11}7 2.txt" ... orig-name:"c{11}7.txt"` line the
-CONF-11 note first misread. ADR-0005's "Kumo applies that rename on MEGA"
-therefore needs a decision for a name the system assigns after a bounce.
+CONF-11 note first misread. The user decided that MEGA keeps both original
+names and that a local name the system assigns stays on the Mac (ADR-0005),
+so the rename does not reach MEGA, and the CONF-11 check asserts that.
 
 FEED ran live on this branch's head and on `092de8f` on 2026-11-06. Head
 (`build/live/2026-11-06T18-50-36Z-live`) and base
