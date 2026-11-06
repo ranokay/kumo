@@ -120,10 +120,11 @@ From [How does Kumo detect conflicts and create Conflicted copies?](https://gith
 | CONF-8 | `rm` of a folder holding files the Mac never saw | Logic, Live |
 | CONF-9 | A conflict inside a package | Logic, Live |
 | CONF-10 | A new file whose name MEGA already has | Logic, Live |
-| CONF-11 | Two MEGA items whose names differ only in case or Unicode normalization, or are the same: both show in Finder, one under a local name. MEGA keeps both names and handles, the store rows keep MEGA's names, and an edit to either file makes a Version of that file only. A Finder rename of the local name reaches the store and MEGA with the same identifier and handle, and the other item stays untouched | Logic, Live |
+| CONF-11 | Two MEGA items whose names differ only in case or Unicode normalization, or are the same: both show in Finder, one under a local name. MEGA keeps both names and handles, and the store rows keep MEGA's names. A save makes a Version of its file, after the CONF-15 rename where the lookup reaches a twin. A Finder rename of the local name reaches the store and MEGA with the same identifier and handle, and the other item stays untouched | Logic, Live |
 | CONF-12 | Re-import of a stale file and of an edited one | Logic, Live |
 | CONF-13 | A new folder whose name MEGA already has merges under the existing folder's identifier; children land inside it, an exact replay answers the same folder, and a folder meeting a file of the same name, either way, is a collision | Logic, Live |
 | CONF-14 | A rename or move onto a name the Mac treats as taken is refused with the collision error, including a save that also carries content; a case-only rename of the item itself and a move to the Trash are not refused | Logic |
+| CONF-15 | A save whose name the SDK's upload lookup reaches on another file in its folder (the lookup puts both names in NFC and compares them byte for byte, and folders are skipped) renames its own file on MEGA to a free NFC name first, then uploads the save under it. The other file keeps its name, handle and Versions, a second save is an ordinary Version, a case-only twin is never reached, and with versioning off the twin survives | Logic, SDK, Live (CONF-11's edit check) |
 
 CONF-10 and CONF-13's file checks ask MEGA for the folder's children, not only the
 item store, so an item the change feed has not delivered still counts. A node
@@ -146,26 +147,49 @@ CONF-10 and CONF-13 ran live on 2026-11-06 (`build/live/2026-11-06T19-02-54Z-liv
   instead; the run at `build/live/2026-11-06T18-09-20Z-live` has those
   `bounce-item` and `create-item ... orig-name` lines, and the fixed retry is
   the one that uses the system's free name.
+  The retry carries the **original** name, not the bounced one. On
+  `build/live/2026-11-06T21-08-55Z-live` (`d83a435`, CONF-10 passed) the window
+  log shows `extension received a create … name=conflict-<hash>.txt` at
+  23:09:18.268, then `app sent collision` (23:09:18.307), then the same create
+  again with the original name (23:09:18.324). Kumo uploaded under
+  `conflict-<hash> 2.txt` (`Transfer (UPLOAD) starting`, 23:09:18.355). Its
+  completion `c{15}B 2.txt` was applied to the Mac's file
+  (`FS snapshot mutation: update … n:"c{15}B 2.txt"`, 23:09:18.966). So the
+  retry needs `collided` and the free-name plan. `91fa237` had neither, so the
+  original-name retry collided on MEGA's own node again
+  (`app sent collision … identifier=b9e41a11a7ce342a` in
+  `build/live/2026-11-06T18-09-20Z-live/kumo-dev.log`), and fileproviderd then
+  bounced that node (`bounce-item(bounced:<b9e41a…>` in its window log). The
+  `2f43ca9` commit message says the retry carries the bounced name. That was
+  wrong, and this paragraph replaces it.
 - CONF-13: `merged-117616F3` merged under the MEGA folder's identifier
   `bff1e9bea5a997d2`; MEGA held `mega.txt` with its original handle and one
   Version, and `local.txt` beside it.
 
-CONF-11's live run is not green (`build/live/2026-11-06T19-36-47Z-live`). All
-three pairs reached the store and Finder showed both items. In each pair
-fileproviderd put the second item on disk under a bounced name
-(`case-859A42E5 2.txt`, `café-859A42E5 2.txt`, `duplicate-859A42E5 2.txt`), and
-no `modifyItem` told Kumo in 60 s: each store row kept its original name.
-`NSFileProviderManager.h:110-116` says a local name assigned after a collision
-"\[is] not synced up to the provider". Editing the on-disk item then failed
-with a coordinated-write timeout, and a Finder rename of it moved the disk name
-but left the store row alone. The normalization pair cannot be made with the
-test CLI: its `add` names a node from the local file's URL and both spellings
-reached MEGA as `café`, so that pair arrived as a second exact-name pair. The
-case pair's first run (`build/live/2026-11-06T16-43-10Z-live`) has the
-`FS snapshot mutation ... n:"c{11}7 2.txt" ... orig-name:"c{11}7.txt"` line the
-CONF-11 note first misread. The user decided that MEGA keeps both original
-names and that a local name the system assigns stays on the Mac (ADR-0005),
-so the rename does not reach MEGA, and the CONF-11 check asserts that.
+CONF-11 ran live on `build/live/2026-11-06T21-06-23Z-live`, on `d83a435` (the
+save rename of CONF-15 included). All three pairs reached the store, and Finder
+showed both items of each: one of each pair bounced on disk (`Case-… 2.txt`,
+`café-… 2.txt`, `duplicate-… 2.txt`). MEGA held both names and handles, which
+`kumo-mega list` checked by bytes. The store rows kept MEGA's names, and nothing
+changed on disk after a 5 s wait. Each pair's Finder rename reached the store and
+MEGA with the same identifier and handle, and the other item stayed untouched
+(`modify received … flag=true flag=false flag=false` at the rename, in the
+window log). The first save of each exposed file renamed it to a free name
+first (CONF-15); a second save of the same file was an ordinary Version. A
+control placeholder that no clash touches also took a Version. Earlier runs:
+`build/live/2026-11-06T20-38-44Z-live` passed all three pairs before the CONF-15
+rename (`d0ae907`), and `build/live/2026-11-06T20-18-13Z-live` failed at the
+first edit, because a write to a placeholder waits for its contents. The
+harness now reads a placeholder and waits for `isDownloaded` before the write
+(`materialize`, LiveTests/NameCollisionLiveTests.swift).
+
+On the SDK, MEGA stores a name in NFC: an NFD upload is stored as NFC (MEGA-20,
+`sdk-tests` on `3bbce73`). The normalization pair is therefore an exact-name
+pair on MEGA, which is why both live names print as `café-…`. A Version
+uploaded onto an exact-name pair landed on the named member in those runs or
+was refused (`API_ENOENT`, which the adapter reports as a missing parent). A
+case-only upload was refused, or created a new node, and never reached the
+twin. The fake keeps the NFD spelling, so the two backends differ on this row.
 
 FEED ran live on this branch's head and on `092de8f` on 2026-11-06. Head
 (`build/live/2026-11-06T18-50-36Z-live`) and base
