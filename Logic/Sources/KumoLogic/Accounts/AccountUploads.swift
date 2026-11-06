@@ -367,13 +367,21 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       let committed = try committedCreation(
         item: request.item, template: request.template, stagedPath: request.stagedPath)
     {
-      // The replay starts from the row MEGA answered. A bounced creation's replay
-      // asks for the bounced name that row holds, so it is no rename; a name the
-      // Mac changed since the commit is one (UPLOAD-1).
+      // A replay carries the name the creation was first asked under, even after
+      // the system bounced the Mac's file to another name (F8). That name is no
+      // rename. Any other name is one the Mac changed since the commit (UPLOAD-1).
+      var bounced = false
+      if let template = request.template,
+        let original = try ItemStoreReader(url: storeURL).createdOriginalName(
+          templateIdentifier: template)
+      {
+        bounced = original.utf8.elementsEqual(request.name.utf8)
+      }
       return UploadOutcome(
         row: committed,
-        baseName: committed.name,
-        baseDestination: AccountEdits.currentDestination(committed)
+        baseName: bounced ? request.name : committed.name,
+        baseDestination: bounced
+          ? request.targetDestination : AccountEdits.currentDestination(committed)
       )
     }
 

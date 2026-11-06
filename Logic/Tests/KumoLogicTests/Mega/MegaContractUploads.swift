@@ -185,6 +185,93 @@ extension MegaContract {
     }
   }
 
+  /// MEGA-20: a new Version uploaded under one member's name of a pair that
+  /// clashes on the Mac becomes a Version of that member. The SDK picks the
+  /// target by name (`src/file.cpp:503-506`, `childnodebyname`), so this prints
+  /// the member each case chose, and fails where it chose the other one (F11(b)).
+  public static func aClashVersionGoesToItsMember(  // swiftlint:disable:this function_body_length
+    _ context: MegaContractContext
+  ) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not progress.
+      }
+      let root = try await mega.rootNode()
+      let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
+      try await MegaTestRun.withRun(
+        mega,
+        testsFolder: tests,
+        runID: MegaTestRun.runID(at: Date(), suffix: "clash-version")
+      ) { run in
+        for label in ["exact", "case", "normalization"] {
+          for member in 0..<2 {
+            let suffix = UUID().uuidString.prefix(6)
+            let (firstName, secondName) = clashingNames(label, suffix: suffix)
+            let first = try await upload(mega, name: firstName, in: run)
+            let second: MegaNode
+            if label == "case" {
+              second = try await upload(mega, name: secondName, in: run)
+            } else {
+              // A rename sends the name without `getovnode`'s lookup (MEGA-19).
+              let temporary = try await upload(
+                mega, name: "temporary-\(suffix).txt", in: run)
+              do {
+                second = try await mega.rename(temporary.handle, to: secondName)
+              } catch MegaError.alreadyExists {
+                // The fake refuses a second node with the same name at rename
+                // (FakeMegaServerWrites.swift:173). MEGA allows the duplicate
+                // (CONF-11's exact pair), so this case runs on the SDK only.
+                print("MEGA-20 \(label): this backend would not hold the duplicate")
+                continue
+              }
+            }
+            let target = member == 0 ? first : second
+            let version = try await upload(mega, name: target.name, in: run)
+            let firstNow = try await mega.node(first.handle)
+            let secondNow = try await mega.node(second.handle)
+            let landed = [firstNow, secondNow].filter { $0.parent == version.handle }
+            print(
+              "MEGA-20 \(label) member \(member): \(scalars(target.name)) got a Version under",
+              landed.map { scalars($0.name) }
+            )
+            #expect(
+              landed.count == 1,
+              "the \(label) pair's Version landed under \(landed.count) members")
+            #expect(
+              landed.first?.handle == target.handle,
+              "a Version of \(scalars(target.name)) went to \(scalars(landed.first?.name ?? "-")) in the \(label) pair"
+            )
+          }
+        }
+      }
+    }
+  }
+
+  /// The two spellings of each pair type. The names differ only in case, only
+  /// in Unicode normalization, or not at all.
+  static func clashingNames(
+    _ label: String,
+    suffix: Substring
+  ) -> (first: String, second: String) {
+    switch label {
+    case "case":
+      return ("Case-\(suffix).txt", "case-\(suffix).txt")
+    case "normalization":
+      return ("cafe\u{0301}-\(suffix).txt", "café-\(suffix).txt")
+    default:
+      return ("same-\(suffix).txt", "same-\(suffix).txt")
+    }
+  }
+
+  /// A name's Unicode scalars in hex, so the printed table shows its bytes.
+  static func scalars(_ name: String) -> String {
+    name.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " ")
+  }
+
   static func upload(
     _ mega: any MegaProtocol,
     name: String,

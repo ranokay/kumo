@@ -222,15 +222,14 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
       "the collision was not recorded on the pending creation")
 
     // fileproviderd bounces the Mac's file to the free name, then retries
-    // `createItem` with the same template and that name. The live run's
-    // `create-item ... requested:<n:"c{15}A 2.txt">` line shows the name the
-    // retry carries (docs/testing.md, CONF-10). Kumo uploads under it.
+    // `createItem` with the same template under the name the creation was first
+    // asked under (docs/testing.md, CONF-10). Kumo numbers that name itself.
     let bounced = AccountUploads.numbered(name, 2)
     let retried = try await harness.engine.upload(
       item: pending.identifier,
       template: pending.templateIdentifier,
       parent: context.documents.identifier,
-      name: bounced,
+      name: name,
       kind: .file,
       stagedPath: staged
     )
@@ -256,22 +255,28 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     #expect(readBack.name == bounced)
 
     // A replay with the committed template answers the same row and uploads nothing.
+    // A replay of the bounced creation carries the original name too, and must
+    // not rename MEGA's item back to it (F8).
     let replay = try await harness.engine.beginCreation(
       template: try #require(pending.templateIdentifier),
       parent: context.documents.identifier,
-      name: bounced,
+      name: name,
       kind: .file
     )
     #expect(replay.identifier == pending.identifier)
-    let replayed = try await harness.engine.upload(
+    // A nil answer means the replay failed, most likely by renaming MEGA's item
+    // back to the original name, which MEGA's own node then refuses.
+    let replayed = try? await harness.engine.upload(
       item: replay.identifier,
       template: pending.templateIdentifier,
       parent: context.documents.identifier,
-      name: bounced,
+      name: name,
       kind: .file,
       stagedPath: staged
     )
-    #expect(replayed == retried)
+    #expect(
+      replayed == retried,
+      "a replay of the bounced creation under its original name failed or changed the row")
     #expect(harness.server.uploads.uploadRequests(named: bounced) == 1)
   }
 

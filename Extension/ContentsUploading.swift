@@ -12,7 +12,7 @@ import KumoLogic
 /// identifier and asks the app to upload it. The call completes only once MEGA
 /// has the node and the app wrote its row (ADR-0012).
 extension KumoFileProviderExtension {
-  func forwardCreate(
+  func forwardCreate(  // swiftlint:disable:this function_body_length
     basedOn itemTemplate: NSFileProviderItem,
     contents url: URL?,
     completionHandler:
@@ -40,6 +40,15 @@ extension KumoFileProviderExtension {
       return progress
     }
     let kind: MegaNodeKind = itemTemplate.contentType == .folder ? .folder : .file
+    #if KUMO_DEBUG
+      // F8: the name the system sends on each create, a retry's included. Debug builds only.
+      logger.info(
+        "extension received a create",
+        .identifier(template),
+        .name(itemTemplate.filename),
+        .flag(kind == .folder)
+      )
+    #endif
     if kind == .file, url == nil {
       completionHandler(nil, [], false, CocoaError(.featureUnsupported))
       return progress

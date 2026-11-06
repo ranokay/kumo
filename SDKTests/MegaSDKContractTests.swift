@@ -146,6 +146,13 @@ struct MegaSDKContractTests {
   }
 
   @Test(arguments: TestAccount.all)
+  func aClashVersionGoesToItsMember(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.aClashVersionGoesToItsMember(context)
+  }
+
+  @Test(arguments: TestAccount.all)
   func downloadsBytesAndProgress(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)
     defer { directory.remove() }

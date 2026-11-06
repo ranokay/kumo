@@ -34,7 +34,7 @@ extension ItemStoreWriter {
   /// matching the node needs no sequence, and a row another path wrote for the
   /// same handle is re-keyed to the identifier `createItem` minted.
   @discardableResult
-  public func commitUpload(
+  public func commitUpload(  // swiftlint:disable:this function_body_length
     identifier: ItemIdentifier,
     templateIdentifier: String?,
     node: MegaNode,
@@ -45,12 +45,16 @@ extension ItemStoreWriter {
     try inTransaction { handle in
       let hadUnclaimed =
         (try? ItemStoreUnclaimedUploads.find(identifier: identifier, in: handle)) != nil
+      // The pending row's name is the name the system asked the creation under.
+      let originalName = try ItemStorePendingUploads.find(identifier: identifier, in: handle)?
+        .name
       try ItemStoreUnclaimedUploads.delete(identifier: identifier, in: handle)
       try ItemStorePendingUploads.delete(identifier: identifier, in: handle)
       if let templateIdentifier {
         try ItemStorePendingUploads.recordCreated(
           template: templateIdentifier,
           identifier: identifier,
+          originalName: originalName,
           now: now,
           in: handle
         )

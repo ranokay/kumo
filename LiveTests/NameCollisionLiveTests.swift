@@ -105,35 +105,57 @@ struct NameCollisionLiveTests {
     .scenario("CONF-11")
   )
   func namesThatClashOnlyOnTheMac() async throws {
-    try await withLiveApp { app, email, run, _ in
+    try await withLiveApp { app, email, run, mega in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"
       _ = try await waitForRow(app, account: email, path: runPath)
       let runURL = driveURL(drive, runPath)
       let suffix = UUID().uuidString.prefix(8)
-
-      try await checkPair(
-        app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-        label: "case",
-        first: "Case-\(suffix).txt",
-        second: "case-\(suffix).txt"
-      )
-      try await checkPair(
-        app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-        label: "normalization",
-        first: "cafe\u{0301}-\(suffix).txt",
-        second: "café-\(suffix).txt",
-        secondByRename: true
-      )
-      try await checkPair(
-        app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-        label: "exact name",
-        first: "duplicate-\(suffix).txt",
-        second: "duplicate-\(suffix).txt",
-        secondByRename: true
-      )
+      // An edit makes a Version only when versioning is on (UPLOAD-11).
+      let wasOn = try await mega.fileVersioning()
+      if !wasOn { try await mega.setFileVersioning(true) }
+      do {
+        try await checkControlEdit(
+          app, cli: cli, email: email, runPath: runPath)
+        try await checkPairs(
+          app, cli: cli, email: email, runPath: runPath, runURL: runURL, suffix: suffix)
+      } catch {
+        if !wasOn { try? await mega.setFileVersioning(false) }
+        throw error
+      }
+      if !wasOn { try await mega.setFileVersioning(false) }
     }
+  }
+
+  private func checkPairs(  // swiftlint:disable:this function_parameter_count
+    _ app: LiveApp,
+    cli: MegaCLI,
+    email: String,
+    runPath: String,
+    runURL: URL,
+    suffix: some StringProtocol
+  ) async throws {
+    try await checkPair(
+      app, cli: cli, email: email, runPath: runPath, runURL: runURL,
+      label: "case",
+      first: "Case-\(suffix).txt",
+      second: "case-\(suffix).txt"
+    )
+    try await checkPair(
+      app, cli: cli, email: email, runPath: runPath, runURL: runURL,
+      label: "normalization",
+      first: "cafe\u{0301}-\(suffix).txt",
+      second: "café-\(suffix).txt",
+      secondByRename: true
+    )
+    try await checkPair(
+      app, cli: cli, email: email, runPath: runPath, runURL: runURL,
+      label: "exact name",
+      first: "duplicate-\(suffix).txt",
+      second: "duplicate-\(suffix).txt",
+      secondByRename: true
+    )
   }
 
   @Test(
@@ -293,34 +315,125 @@ extension NameCollisionLiveTests {
     // on-disk names stay where they were.
     try await Task.sleep(for: .seconds(5))
     for row in rows {
-      let now = try await waitForRow(app, account: email, identifier: row.identifier)
-      #expect(bytesEqual(now.name, row.name), "the store renamed \(row.name) to \(now.name)")
-      #expect(now.handle == row.handle, "the store changed \(row.name)'s handle")
+      do {
+        let now = try await waitForRow(app, account: email, identifier: row.identifier)
+        #expect(bytesEqual(now.name, row.name), "the store renamed \(row.name) to \(now.name)")
+        #expect(now.handle == row.handle, "the store changed \(row.name)'s handle")
+      } catch {
+        Issue.record("the \(label) pair: the store no longer answers for \(row.name): \(error)")
+      }
     }
     #expect(
-      sameNames(diskNames(app, at: runURL), onDisk),
+      sameNames(diskNames(app, at: runURL), onDisk, for: rows.map(\.identifier)),
       "the on-disk names changed after a wait, \(label) pair")
 
-    // An edit to either file makes a Version of that file alone.
-    let remoteAfter = try await checkEdit(
-      app, cli: cli, account: email, runPath: runPath,
-      edited: remoteRow, diskName: remoteRow.name, other: localRow)
-    let localAfter = try await checkEdit(
-      app, cli: cli, account: email, runPath: runPath,
-      edited: localRow, diskName: localName, other: remoteAfter)
-
     // A Finder rename of the local name reaches the store and MEGA, with the
-    // same identifier and handle, and the other item stays untouched.
-    try await checkFinderRename(
+    // same identifier and handle. It runs before the edits, so a failed edit
+    // cannot hide it, and the other item must stay untouched.
+    let renamed = try await checkFinderRename(
       app, cli: cli, account: email, runPath: runPath,
-      local: localAfter, localName: localName, other: remoteAfter)
+      local: localRow, localName: localName, other: remoteRow)
+
+    // An edit to either file makes a Version of that file alone. The system
+    // writes an edit through a coordinated write that waits for the item's
+    // contents. A write that fails is recorded here, and the pair's last check
+    // still runs.
+    var remoteNow = remoteRow
+    do {
+      remoteNow = try await checkEdit(
+        app, cli: cli, account: email, runPath: runPath,
+        edited: remoteRow, diskName: remoteRow.name, other: renamed)
+    } catch {
+      Issue.record("the \(label) pair: the edit of MEGA's \(remoteRow.name) failed: \(error)")
+    }
+    do {
+      _ = try await checkEdit(
+        app, cli: cli, account: email, runPath: runPath,
+        edited: renamed, diskName: renamed.name, other: remoteNow)
+    } catch {
+      Issue.record("the \(label) pair: the edit of the local \(renamed.name) failed: \(error)")
+    }
     print("CONF-11 \(label): checks finished for MEGA \(rows.map(\.name))")
   }
 
+  /// Opens a Placeholder the way Finder does before an edit: a coordinated read
+  /// asks the system for the contents, and the item must then report
+  /// `isDownloaded`. A write to a Placeholder whose contents have not arrived
+  /// fails with NSCocoaErrorDomain 512 once the system's coordination gives up,
+  /// about 40 seconds on, and the fetch can take longer than that under MEGA's
+  /// request retries (live run 2026-11-06T20-28-04Z-live).
+  private func materialize(
+    _ app: LiveApp,
+    account: String,
+    runPath: String,
+    name: String,
+    timeout: TimeInterval = 240
+  ) async throws {
+    let drive = try app.driveFolder(for: account)
+    let url = driveURL(drive, "\(runPath)/\(name)")
+    try await Task.detached {
+      var coordinationError: NSError?
+      var readError: Error?
+      NSFileCoordinator().coordinate(
+        readingItemAt: url, options: [], error: &coordinationError
+      ) { readable in
+        do {
+          _ = try Data(contentsOf: readable)
+        } catch {
+          readError = error
+        }
+      }
+      if let coordinationError { throw coordinationError }
+      if let readError { throw readError }
+    }.value
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if try app.evaluate(path: url).fields["isDownloaded"] == "1" {
+        return
+      }
+      try await Task.sleep(for: .milliseconds(500))
+    }
+    throw LiveFailure.unexpected("the contents of \(name) never reached the Mac")
+  }
+
+  /// A MEGA file no name clashes with, written through the same `placeItem` as
+  /// the pairs' edits. A failure here means the write fails without a clash.
+  private func checkControlEdit(
+    _ app: LiveApp,
+    cli: MegaCLI,
+    email: String,
+    runPath: String
+  ) async throws {
+    let name = "control-\(UUID().uuidString.prefix(8)).txt"
+    let source = try temporaryFile(named: name, contents: Data("control first".utf8))
+    defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+    _ = try cli.run(["add", runPath, source.path])
+    let row = try await waitForRow(app, account: email, path: "\(runPath)/\(name)")
+    let edit = try app.placeSource(Data("control second \(UUID().uuidString)".utf8), name: name)
+    defer { try? FileManager.default.removeItem(at: edit.deletingLastPathComponent()) }
+    try await materialize(app, account: email, runPath: runPath, name: name)
+    do {
+      try app.placeItem(
+        account: email, path: "\(runPath)/\(name)", source: edit, kind: "file")
+    } catch {
+      Issue.record("the control edit of a non-clashing Placeholder failed: \(error)")
+      return
+    }
+    let after = try await waitForRow(app, account: email, identifier: row.identifier) {
+      $0.handle != row.handle
+    }
+    let versions = versionCount(try cli.run(["versions", "\(runPath)/\(name)"]))
+    #expect(versions == 2, "the control edit did not make a Version")
+    print("CONF-11 control: \(name) took handle \(after.handle) over \(row.handle)")
+  }
+
   /// The items whose on-disk name differs from the MEGA name the store holds.
+  /// The items the Mac shows under a name other than MEGA's. The Mac treats NFC
+  /// and NFD spellings as one name, so this compares the way Swift's `==` does,
+  /// and a spelling the Mac only normalizes is not a local name.
   private func localRows(_ rows: [DebugRow], _ onDisk: [String: String]) -> [DebugRow] {
     rows.filter { row in
-      onDisk[row.identifier].map { !bytesEqual($0, row.name) } ?? false
+      onDisk[row.identifier].map { $0 != row.name } ?? false
     }
   }
 
@@ -337,9 +450,17 @@ extension NameCollisionLiveTests {
     return found
   }
 
-  private func sameNames(_ lhs: [String: String], _ rhs: [String: String]) -> Bool {
-    lhs.count == rhs.count
-      && lhs.allSatisfy { key, name in rhs[key].map { bytesEqual($0, name) } ?? false }
+  /// Whether the two maps hold the same on-disk name, byte for byte, for each of
+  /// `identifiers`.
+  private func sameNames(
+    _ lhs: [String: String],
+    _ rhs: [String: String],
+    for identifiers: [String]
+  ) -> Bool {
+    identifiers.allSatisfy { identifier in
+      guard let left = lhs[identifier], let right = rhs[identifier] else { return false }
+      return bytesEqual(left, right)
+    }
   }
 
   private func bytesEqual(_ lhs: String, _ rhs: String) -> Bool {
@@ -376,6 +497,7 @@ extension NameCollisionLiveTests {
     let contents = Data("edited \(UUID().uuidString)".utf8)
     let source = try app.placeSource(contents, name: diskName)
     defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+    try await materialize(app, account: account, runPath: runPath, name: diskName)
     try app.placeItem(
       account: account, path: "\(runPath)/\(diskName)", source: source, kind: "file")
     let after = try await waitForRow(app, account: account, identifier: edited.identifier) {
@@ -402,7 +524,7 @@ extension NameCollisionLiveTests {
     local: DebugRow,
     localName: String,
     other: DebugRow
-  ) async throws {
+  ) async throws -> DebugRow {
     let finderName = "finder-\(UUID().uuidString.prefix(6)).txt"
     try app.changeItem(
       account: account,
@@ -422,6 +544,7 @@ extension NameCollisionLiveTests {
     #expect(
       bytesEqual(otherNow.name, other.name) && otherNow.handle == other.handle,
       "the Finder rename changed \(other.name)")
+    return renamed
   }
 
   private func driveURL(_ drive: URL, _ path: String) -> URL {

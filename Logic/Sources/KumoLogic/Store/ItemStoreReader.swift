@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import Foundation
 import SQLite3
 
@@ -110,6 +111,15 @@ public struct ItemStoreReader: Sendable {
     let handle = try open()
     defer { sqlite3_close(handle) }
     return try ItemStorePendingUploads.created(template: templateIdentifier, in: handle)
+  }
+
+  /// The name a creation was first asked under, which a bounced replay carries.
+  /// nil when the store did not record it.
+  public func createdOriginalName(templateIdentifier: String) throws -> String? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStorePendingUploads.createdOriginalName(
+      template: templateIdentifier, in: handle)
   }
 
   public func pendingUpload(identifier: ItemIdentifier) throws -> PendingUpload? {

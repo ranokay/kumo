@@ -170,25 +170,39 @@ enum ItemStorePendingUploads {
     return ItemIdentifier(hex: text)
   }
 
+  /// The name the system asked the creation under, which a bounced retry carries
+  /// even after the Mac's file moved to the bounced name (F8).
+  static func createdOriginalName(template: String, in handle: OpaquePointer) throws -> String? {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT original_name FROM created_items WHERE template_identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, template)
+    guard try ItemStoreDatabase.step(select, in: handle) else { return nil }
+    return ItemStoreDatabase.text(select, 0)
+  }
+
   static func recordCreated(
     template: String,
     identifier: ItemIdentifier,
+    originalName: String? = nil,
     now: Date,
     in handle: OpaquePointer
   ) throws {
     let insert = try ItemStoreDatabase.prepare(
       handle,
       """
-      INSERT INTO created_items (template_identifier, identifier, created_at)
-      VALUES (?, ?, ?)
+      INSERT INTO created_items (template_identifier, identifier, created_at, original_name)
+      VALUES (?, ?, ?, ?)
       ON CONFLICT(template_identifier) DO UPDATE SET
-        identifier = excluded.identifier, created_at = excluded.created_at
+        identifier = excluded.identifier, created_at = excluded.created_at,
+        original_name = COALESCE(created_items.original_name, excluded.original_name)
       """
     )
     defer { sqlite3_finalize(insert) }
     ItemStoreDatabase.bind(insert, 1, template)
     ItemStoreDatabase.bind(insert, 2, identifier.hex)
     ItemStoreDatabase.bind(insert, 3, ItemStoreWriter.seconds(now))
+    ItemStoreDatabase.bindOptional(insert, 4, originalName)
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
