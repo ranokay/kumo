@@ -346,6 +346,7 @@ extension AccountEdits {
     mega: any MegaProtocol
   ) async throws {
     guard case .parent = destination else { return }
+    logger?.info("app checked a change's name", .identifier(item.hex), .name(name))
     let reader = ItemStoreReader(url: storeURL)
     let target = try Self.target(
       destination,

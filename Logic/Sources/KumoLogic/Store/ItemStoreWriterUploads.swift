@@ -232,6 +232,14 @@ extension ItemStoreWriter {
     }
   }
 
+  /// Records that a create already answered a name collision, so its retry
+  /// uploads under the free name the system chose.
+  public func markPendingCollision(identifier: ItemIdentifier) throws {
+    try inTransaction { handle in
+      try ItemStorePendingUploads.markCollided(identifier: identifier, in: handle)
+    }
+  }
+
   /// Drops a pending creation without writing an item. A failed call keeps its
   /// row for the system's retry; this is for a call that never reached MEGA.
   public func discardPendingUpload(identifier: ItemIdentifier) throws {

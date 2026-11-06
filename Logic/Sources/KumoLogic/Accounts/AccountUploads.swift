@@ -106,6 +106,26 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     /// reload would remove the row its user is still editing.
     let rowHandle: MegaHandle?
     let mega: any MegaProtocol
+
+    /// The same plan under another name, for a creation retry that picks the
+    /// free name the system bounced the Mac's file to.
+    func withTargetName(_ name: String) -> Call {
+      Call(
+        item: item,
+        template: template,
+        targetDestination: targetDestination,
+        parentHandle: parentHandle,
+        targetName: name,
+        baseName: baseName,
+        baseDestination: baseDestination,
+        kind: kind,
+        stagedPath: stagedPath,
+        stamp: stamp,
+        oldHandle: oldHandle,
+        rowHandle: rowHandle,
+        mega: mega
+      )
+    }
   }
 
   struct UploadRequest: Sendable {
@@ -347,16 +367,19 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       let committed = try committedCreation(
         item: request.item, template: request.template, stagedPath: request.stagedPath)
     {
+      // A replay carries the template's original name even after a collision
+      // moved the creation to the bounced name. The call asked for where it
+      // started, so the engine must not apply that original name as a rename.
       return UploadOutcome(
         row: committed,
-        baseName: committed.name,
-        baseDestination: AccountEdits.currentDestination(committed)
+        baseName: request.name,
+        baseDestination: request.targetDestination
       )
     }
 
     let reader = ItemStoreReader(url: storeURL)
     let priorStamp = try reader.pendingUpload(identifier: request.item)?.stamp
-    let plan = try makeCall(request, marker: staleMarker, mega: mega)
+    var plan = try makeCall(request, marker: staleMarker, mega: mega)
     if staleMarker == nil,
       let adopted = try adoptCreationMEGAAlreadyHad(
         item: request.item,
@@ -374,7 +397,12 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       )
     }
 
-    if let merged = try await resolveCreationClash(
+    if let pending = try ItemStoreReader(url: storeURL).pendingUpload(identifier: request.item),
+      pending.collided, staleMarker == nil, request.template != nil
+    {
+      plan = try await freeCreationPlan(
+        plan, request: request, pending: pending, mega: mega)
+    } else if let merged = try await resolveCreationClash(
       plan: plan, request: request, marker: staleMarker, mega: mega)
     {
       return merged

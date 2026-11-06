@@ -189,6 +189,130 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     #expect(children.contains { $0.handle == rows[3].handle && $0.name == nfd })
   }
 
+  @Test("CONF-10: a create retry after the collision uploads under the bounced name")
+  // swiftlint:disable:next function_body_length
+  func aCollisionRetryUsesTheBouncedName() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await secondClient(harness)
+    defer { Task { try? await client.logout() } }
+    let name = "report-\(UUID().uuidString.prefix(6)).pdf"
+    let mega = try await upload(
+      client, name: name, contents: Data("MEGA's report".utf8), in: context.documents)
+    let existing = try #require(await waitForRow(context.reader, ["Documents", name]))
+
+    let (pending, staged) = try await startCreation(
+      harness, context: context, name: name, contents: Data("the Mac's report".utf8))
+    let uploadsBefore = harness.server.uploads.uploadRequests(named: name)
+
+    let refused = try await refusal {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: pending.templateIdentifier,
+        parent: context.documents.identifier,
+        name: name,
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(collision(in: refused)?.identifier == existing.identifier)
+    #expect(
+      try context.reader.pendingUpload(identifier: pending.identifier)?.collided == true,
+      "the collision was not recorded on the pending creation")
+
+    // The system retries `createItem` with the same template and the original
+    // name, then applies the name it bounced the Mac's file to. Kumo uploads
+    // under that free name instead of colliding again.
+    let retried = try await harness.engine.upload(
+      item: pending.identifier,
+      template: pending.templateIdentifier,
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+    let bounced = AccountUploads.numbered(name, 2)
+    #expect(
+      retried.name == bounced,
+      "the retry used \(retried.name) instead of the bounced name")
+    #expect(retried.identifier == pending.identifier)
+    #expect(retried.handle != existing.handle)
+    #expect(harness.server.uploads.uploadRequests(named: bounced) == 1)
+    print(
+      "DEBUG uploads", harness.server.uploads.uploadRequests(named: name),
+      harness.server.uploads.uploadRequests(named: bounced))
+    print(
+      "DEBUG created",
+      try String(
+        describing: context.reader.createdItem(templateIdentifier: pending.templateIdentifier ?? "")
+      ),
+      "pending",
+      try String(describing: context.reader.pendingUpload(identifier: pending.identifier)))
+
+    // MEGA's item keeps its name and handle, and neither file gains a Version.
+    let original = try await client.node(mega.handle)
+    #expect(original.name == name, "the retry renamed MEGA's item")
+    #expect(original.handle == mega.handle)
+    #expect(try context.reader.item(existing.identifier)?.name == name)
+    #expect(try context.reader.item(existing.identifier)?.handle == existing.handle)
+    let children = try await client.children(of: context.documents.handle)
+    #expect(children.filter { MacName.isSame($0.name, name) || $0.name == bounced }.count == 2)
+    let readBack = try #require(children.first { $0.handle == retried.handle })
+    #expect(readBack.name == bounced)
+
+    // A replay with the committed template answers the same row and uploads nothing.
+    let replay = try await harness.engine.beginCreation(
+      template: try #require(pending.templateIdentifier),
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file
+    )
+    #expect(replay.identifier == pending.identifier)
+    let replayed = try await harness.engine.upload(
+      item: replay.identifier,
+      template: pending.templateIdentifier,
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(replayed == retried)
+    #expect(harness.server.uploads.uploadRequests(named: bounced) == 1)
+  }
+
+  @Test("CONF-10: a creation retry skips names the system would try next")
+  func aCollisionRetrySkipsTakenBouncedNames() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await secondClient(harness)
+    defer { Task { try? await client.logout() } }
+    let name = "budget-\(UUID().uuidString.prefix(6)).txt"
+    _ = try await upload(
+      client, name: name, contents: Data("MEGA's file".utf8), in: context.documents)
+    _ = try await upload(
+      client, name: AccountUploads.numbered(name, 2), contents: Data("the second".utf8),
+      in: context.documents)
+    let (pending, staged) = try await startCreation(
+      harness, context: context, name: name, contents: Data("the Mac's file".utf8))
+    _ = try await refusal {
+      try await harness.engine.upload(
+        item: pending.identifier, template: pending.templateIdentifier,
+        parent: context.documents.identifier, name: name, kind: .file, stagedPath: staged)
+    }
+
+    let retried = try await harness.engine.upload(
+      item: pending.identifier,
+      template: pending.templateIdentifier,
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(retried.name == AccountUploads.numbered(name, 3))
+  }
+
   @Test("CONF-13: a new folder whose name MEGA has merges under its identifier")
   // swiftlint:disable:next function_body_length
   func aSameNameFolderMerges() async throws {

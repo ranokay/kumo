@@ -40,6 +40,12 @@ public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_l
     )
     try ItemStoreDatabase.addColumnIfNeeded(
       handle,
+      table: "pending_uploads",
+      column: "collided",
+      definition: "INTEGER NOT NULL DEFAULT 0"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
       table: "unclaimed_uploads",
       column: "in_trash",
       definition: "INTEGER NOT NULL DEFAULT 0"

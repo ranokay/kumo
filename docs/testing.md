@@ -134,36 +134,45 @@ Kumo's rule folds names the way the volume does, which
 MEGA's own byte-exact comparison, so a Mac file that differs from a MEGA item
 only in case or normalization is a collision and Finder renames it.
 
-CONF-10 and CONF-13 ran live on 2026-11-06 (`build/live/2026-11-06T18-09-20Z-live`):
+CONF-10 and CONF-13 ran live on 2026-11-06 (`build/live/2026-11-06T19-02-54Z-live`):
 
 - CONF-10: the working-set signal was held while `kumo-mega add` put
-  `conflict-E70EA6C8.txt` on MEGA and the store held it as `02a7f71ca4ebcfa5`.
-  The Mac's copy was then written into the Drive, and the system renamed
-  **MEGA's item** to `conflict-E70EA6C8 2.txt` before the Mac's file uploaded
-  under the original name. `kumo-mega list` held both files, and `versions` on
-  each printed one Version. Both files survive and neither became a Version of
-  the other, but the item the system renamed was the provider item, not the
-  Mac's file: the collision error named the only item fileproviderd had not
-  enumerated yet, and it bounced that one. The same run's UPLOAD-8, UPLOAD-11,
-  MOVE-1 and MOVE-2 scenarios passed beside it.
+  `conflict-3F557879.txt` on MEGA and the store held it as `c4360c3f5e118cd6`.
+  The Mac's copy was then written into the Drive. fileproviderd bounced the
+  **Mac's file** to `conflict-3F557879 2.txt`, and the retry uploaded under that
+  name: the store and Finder held it there, `kumo-mega list` held both files,
+  `versions` printed one Version for each, and MEGA's item kept its name and
+  handle with no `update-item`. The earlier attempts renamed MEGA's item
+  instead; the run at `build/live/2026-11-06T18-09-20Z-live` has those
+  `bounce-item` and `create-item ... orig-name` lines, and the fixed retry is
+  the one that uses the system's free name.
 - CONF-13: `merged-117616F3` merged under the MEGA folder's identifier
   `bff1e9bea5a997d2`; MEGA held `mega.txt` with its original handle and one
-  Version, and `local.txt` beside it. The system's merge calls (`createItem`
-  for the local folder, then the local file) are in the run's
-  `kumo-window.log`.
+  Version, and `local.txt` beside it.
 
-CONF-11's live run is not green. On 2026-11-06 the case pair reached the store
-and both items showed in Finder under MEGA's exact names, with
-`fileproviderctl evaluate` reporting identifiers `7462ac9df5649e44` and
-`791e9cf1cb177736`; fileproviderd renamed neither
-(`build/live/2026-11-06T16-43-10Z-live`). The normalization pair's store row
-then never arrived. In later runs (`build/live/2026-11-06T17-20-10Z-live` and the final
-`build/live/2026-11-06T18-09-20Z-live`) the app's SDK never received the second
-writer's file creation at all: a forced catch-up reported nothing pending and a
-forced reload reconciled 40 nodes with no change, while every `reqstat` request
-logged `Invalid public key?` and `CURLcode: 90`. The CLI itself listed and wrote
-the nodes. Whether fileproviderd renames one of a case or normalization pair,
-and how an exact-name pair behaves, is still unobserved.
+CONF-11's live run is not green (`build/live/2026-11-06T19-36-47Z-live`). All
+three pairs reached the store and Finder showed both items. In each pair
+fileproviderd put the second item on disk under a bounced name
+(`case-859A42E5 2.txt`, `café-859A42E5 2.txt`, `duplicate-859A42E5 2.txt`), and
+no `modifyItem` told Kumo in 60 s: each store row kept its original name.
+`NSFileProviderManager.h:110-116` says a local name assigned after a collision
+"\[is] not synced up to the provider". Editing the on-disk item then failed
+with a coordinated-write timeout, and a Finder rename of it moved the disk name
+but left the store row alone. The normalization pair cannot be made with the
+test CLI: its `add` names a node from the local file's URL and both spellings
+reached MEGA as `café`, so that pair arrived as a second exact-name pair. The
+case pair's first run (`build/live/2026-11-06T16-43-10Z-live`) has the
+`FS snapshot mutation ... n:"c{11}7 2.txt" ... orig-name:"c{11}7.txt"` line the
+CONF-11 note first misread. ADR-0005's "Kumo applies that rename on MEGA"
+therefore needs a decision for a name the system assigns after a bounce.
+
+FEED ran live on this branch's head and on `092de8f` on 2026-11-06. Head
+(`build/live/2026-11-06T18-50-36Z-live`) and base
+(`build/live/2026-11-06T19-33-38Z-live`) both passed FEED-1, FEED-2, FEED-3,
+FEED-4, FEED-5 and FEED-14; the CLI add reached Finder in 0.09 s on head and
+0.45 s on base. The second-writer feed therefore works on both, so the missing
+CONF-11 rows were the test's own path bug, not the environment, and no forced
+reload belongs in these scenarios.
 
 ### SHARE: Shared folders and Access levels
 

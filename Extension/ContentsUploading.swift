@@ -40,6 +40,12 @@ extension KumoFileProviderExtension {
       return progress
     }
     let kind: MegaNodeKind = itemTemplate.contentType == .folder ? .folder : .file
+    logger.info(
+      "extension received a create",
+      .identifier(template),
+      .name(itemTemplate.filename),
+      .flag(kind == .folder)
+    )
     if kind == .file, url == nil {
       completionHandler(nil, [], false, CocoaError(.featureUnsupported))
       return progress
@@ -143,6 +149,14 @@ extension KumoFileProviderExtension {
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
     let progress = Progress(totalUnitCount: -1)
+    logger.info(
+      "extension received a modify",
+      .identifier(item.itemIdentifier.rawValue),
+      .name(item.filename),
+      .flag(changedFields.contains(.filename)),
+      .flag(changedFields.contains(.parentItemIdentifier)),
+      .flag(changedFields.contains(.contents))
+    )
     guard let url else {
       completionHandler(nil, [], false, CocoaError(.featureUnsupported))
       return progress

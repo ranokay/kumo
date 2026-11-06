@@ -228,6 +228,13 @@ extension AccountUploads {
     let reader = ItemStoreReader(url: storeURL)
     guard try reader.item(request.item) == nil else { return nil }
     let pending = try reader.pendingUpload(identifier: request.item)
+    logger?.info(
+      "app checked a create's name",
+      .identifier(request.item.hex),
+      .identifier(request.template ?? "-"),
+      .name(plan.targetName),
+      .name(pending?.name ?? "-")
+    )
     let lookup = try await clashingItem(
       named: plan.targetName,
       in: plan.parentHandle,
@@ -265,6 +272,7 @@ extension AccountUploads {
         await callbacks.storeDidChange()
       }
       guard request.kind == .folder, match.item.kind == .folder else {
+        try ItemStoreWriter(url: storeURL).markPendingCollision(identifier: request.item)
         throw UploadFailure.collision(match.item)
       }
       let writer = try ItemStoreWriter(url: storeURL)
@@ -285,6 +293,51 @@ extension AccountUploads {
       return UploadOutcome(
         row: merged, baseName: request.name, baseDestination: request.targetDestination)
     }
+  }
+
+  /// A creation retry after the system bounced the Mac's file: the free name the
+  /// system chose, `name 2.ext`, `name 3.ext`, and so on. The first create still
+  /// answers the collision error, which is what makes the system bounce it; this
+  /// one uploads under the bounced name so the Mac's file stays there and MEGA's
+  /// item keeps its name and handle.
+  func freeCreationPlan(
+    _ plan: Call,
+    request: UploadRequest,
+    pending: PendingUpload,
+    mega: any MegaProtocol
+  ) async throws -> Call {
+    var index = 1
+    while true {
+      let candidate = index == 1 ? plan.targetName : Self.numbered(plan.targetName, index)
+      let lookup = try await clashingItem(
+        named: candidate,
+        in: plan.parentHandle,
+        parent: plan.targetDestination.parentIdentifier,
+        excluding: request.item,
+        isOwn: { node in
+          Self.isOwnCreation(
+            node, request: request, pending: pending, stagedPath: request.stagedPath)
+        },
+        mega: mega
+      )
+      switch lookup {
+      case .none, .own:
+        return plan.withTargetName(candidate)
+      case .settling:
+        throw UploadFailure.busy
+      case .taken:
+        index += 1
+      }
+    }
+  }
+
+  /// Finder's bounce convention: `Budget.xlsx` becomes `Budget 2.xlsx`.
+  static func numbered(_ name: String, _ index: Int) -> String {
+    let url = URL(fileURLWithPath: name)
+    let suffix = url.pathExtension
+    guard !suffix.isEmpty else { return "\(name) \(index)" }
+    let base = url.deletingPathExtension().lastPathComponent
+    return "\(base) \(index).\(suffix)"
   }
 
   /// The node a crashed creation of this pending row made, read from MEGA

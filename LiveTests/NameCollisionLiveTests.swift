@@ -23,9 +23,12 @@ struct NameCollisionLiveTests {
       _ = try await waitForRow(app, account: email, path: runPath)
       let runURL = driveURL(drive, runPath)
       try await waitForVisiblePath(runURL)
-      // Fileproviderd keeps a folder it has enumerated as a stable snapshot, so
-      // the import below calls `createItem` directly instead of enumerating the
-      // folder and learning about MEGA's file first.
+      // The system replicates a folder's children lazily: it fetches the list
+      // on first access by calling the folder's enumerator
+      // (`NSFileProviderReplicatedExtension.h:205-208`). Reading the folder
+      // before the local write makes that materialization happen while the
+      // working-set signal is held, so the write reaches `createItem` instead of
+      // an enumeration that would learn about MEGA's file first.
       _ = try? FileManager.default.contentsOfDirectory(atPath: runURL.path)
       try await Task.sleep(for: .seconds(2))
 
@@ -43,9 +46,6 @@ struct NameCollisionLiveTests {
       }
 
       try cli.run(["add", runPath, megaSource.path])
-      // The app's action-packet channel is not part of this scenario. A
-      // forced reload is the production path that re-reads MEGA's tree.
-      try await app.forceReload(account: email)
       let megaRow = try await waitForRow(app, account: email, path: "\(runPath)/\(name)")
       let megaHandle = try #require(MegaHandle(hex: megaRow.handle))
       // The working-set signal is held, so Finder has not learned about MEGA's
@@ -61,41 +61,41 @@ struct NameCollisionLiveTests {
       // fileproviderd turns into `createItem`.
       try macBytes.write(to: runURL.appendingPathComponent(name))
 
-      // The system renames the Mac's file to a free name and retries the
-      // create. Nothing is uploaded under the taken name.
+      // The system bounces the Mac's file to a free name and retries the create
+      // with that name. MEGA's item must keep its own name and handle.
       let bounced = try await waitForBouncedName(
         at: runURL, taken: name, timeout: 180)
       try app.releaseWorkingSetSignal(account: email)
       released = true
 
-      // The system may bounce either item. Learn which name belongs to the Mac's
-      // file and which to MEGA's before asserting.
-      let settled = try await waitForBounceSettled(
-        app, account: email, runPath: runPath, name: name, bounced: bounced,
-        megaIdentifier: megaRow.identifier, timeout: 120)
-      let bouncedRow = settled.row
+      let bouncedRow = try await waitForRow(
+        app, account: email, path: "\(runPath)/\(bounced)")
       #expect(bouncedRow.handle != megaRow.handle, "the Mac's file became a Version of MEGA's")
       #expect(bouncedRow.size == Int64(macBytes.count))
+      #expect(bouncedRow.name == bounced, "the retry moved the Mac's file off the bounced name")
+      let megaRowAfter = try await waitForRow(
+        app, account: email, path: "\(runPath)/\(name)")
+      #expect(megaRowAfter.identifier == megaRow.identifier)
+      #expect(megaRowAfter.handle == megaRow.handle)
+      #expect(megaRowAfter.name == name, "the retry renamed MEGA's item")
       _ = try await waitForVisibleItem(
-        app, url: runURL.appendingPathComponent(settled.megaName), name: settled.megaName,
-        timeout: 120)
+        app, url: runURL.appendingPathComponent(name), name: name, timeout: 120)
       _ = try await waitForVisibleItem(
-        app, url: runURL.appendingPathComponent(bouncedRow.name), name: bouncedRow.name,
-        timeout: 120)
+        app, url: runURL.appendingPathComponent(bounced), name: bounced, timeout: 120)
 
       let listed = try cli.run(["list", runPath])
-      #expect(listed.contains("name=\(settled.megaName)"), "MEGA lost its file")
-      #expect(listed.contains("name=\(bouncedRow.name)"), "MEGA does not hold the bounced file")
-      let originalVersions = try cli.run(["versions", "\(runPath)/\(settled.megaName)"])
+      #expect(listed.contains("name=\(name)"), "MEGA lost its file")
+      #expect(listed.contains("name=\(bounced)"), "MEGA does not hold the bounced file")
+      let originalVersions = try cli.run(["versions", "\(runPath)/\(name)"])
       #expect(versionCount(originalVersions) == 1, "MEGA's file gained a Version")
-      let bouncedVersions = try cli.run(["versions", "\(runPath)/\(bouncedRow.name)"])
+      let bouncedVersions = try cli.run(["versions", "\(runPath)/\(bounced)"])
       #expect(versionCount(bouncedVersions) == 1, "the Mac's file gained a Version")
       let original = try await mega.node(megaHandle)
-      #expect(original.name == settled.megaName)
+      #expect(original.name == name, "MEGA's item lost its name")
       #expect(original.parent == run.handle)
       #expect(original.size == Int64(megaBytes.count))
       print(
-        "CONF-10: fileproviderd renamed \(settled.renamedProviderItem ? "MEGA's item" : "the Mac's file") to \(bounced); MEGA holds both, one Version each"
+        "CONF-10: the system bounced the Mac's file to \(bounced); MEGA keeps \(name) and \(original.handle.hex), one Version each"
       )
     }
   }
@@ -111,7 +111,6 @@ struct NameCollisionLiveTests {
       let runPath = "/Kumo tests/\(run.name)"
       _ = try await waitForRow(app, account: email, path: runPath)
       let runURL = driveURL(drive, runPath)
-      try await waitForVisiblePath(runURL)
       let suffix = UUID().uuidString.prefix(8)
 
       try await checkPair(
@@ -244,11 +243,10 @@ extension NameCollisionLiveTests {
     print(
       "CONF-11 \(label): store's run folder \(runRow.identifier) handle \(runRow.handle); MEGA's run folder \(try cli.run(["list", runPath]).split(separator: "\n").first { $0.contains("kind=folder") } ?? "-")"
     )
-    try await app.forceReload(account: email)
     let firstRow = try await waitForRow(
-      app, account: email, anyOf: spellings(of: first))
+      app, account: email, anyOf: spellings(of: first).map { "\(runPath)/\($0)" })
     print("CONF-11 \(label): the store named the first file \(firstRow.name)")
-    let secondRow: DebugRow
+    var secondRow: DebugRow
     if secondByRename {
       // An upload of the second spelling would become a Version: the SDK's
       // `getovnode` folds names to NFC. A rename sends NFC without that lookup.
@@ -260,19 +258,18 @@ extension NameCollisionLiveTests {
       let renameOutput = try cli.run(["rename", "\(runPath)/\(temporary)", second])
       print(
         "CONF-11 \(label): \(renameOutput.trimmingCharacters(in: .whitespacesAndNewlines))")
-      try await app.forceReload(account: email)
       secondRow = try await waitForRow(
-        app, account: email, anyOf: spellings(of: second))
+        app, account: email, anyOf: spellings(of: second).map { "\(runPath)/\($0)" })
       print("CONF-11 \(label): the store named the renamed file \(secondRow.name)")
     } else {
       let secondOutput = try cli.run(["add", runPath, secondSource.path])
       print(
         "CONF-11 \(label): \(secondOutput.trimmingCharacters(in: .whitespacesAndNewlines))")
-      try await app.forceReload(account: email)
       secondRow = try await waitForRow(
-        app, account: email, anyOf: spellings(of: second))
+        app, account: email, anyOf: spellings(of: second).map { "\(runPath)/\($0)" })
       print("CONF-11 \(label): the store named the second file \(secondRow.name)")
     }
+    try await waitForDiskName(app, at: runURL, row: secondRow, expected: second)
     let rows = [firstRow, secondRow]
 
     let byIdentifier = try await waitForBothRows(
@@ -280,31 +277,32 @@ extension NameCollisionLiveTests {
     #expect(
       byIdentifier[firstRow.identifier] != nil && byIdentifier[secondRow.identifier] != nil,
       "Finder did not show both items of the \(label) pair")
+    let onDisk = byIdentifier.mapValues(\.name)
     print(
-      "CONF-11 \(label): store names \(rows.map(\.name)); Finder names \(byIdentifier.mapValues(\.item.filename))"
-    )
+      "CONF-11 \(label): store names \(rows.map(\.name)); on-disk names \(onDisk)")
 
     guard
-      let bounced = rows.first(where: { row in
-        guard let entry = byIdentifier[row.identifier] else { return false }
-        return entry.item.filename != row.name
-      })
+      let bounced = rows.first(where: { onDisk[$0.identifier] != $0.name })
     else {
-      // Both items show, and fileproviderd chose to keep both names. Kumo has
-      // no rename to apply, which is what this run records.
-      print("CONF-11 \(label): fileproviderd renamed neither item")
+      Issue.record(
+        "fileproviderd showed the \(label) pair under MEGA's names without bouncing one")
       return
     }
-    let observed = try #require(byIdentifier[bounced.identifier]?.item.filename)
-    let settled = try await waitForRow(
-      app, account: email, identifier: bounced.identifier
-    ) { $0.name == observed }
+    let observed = try #require(onDisk[bounced.identifier])
+    guard
+      let settled = try await waitForStoreRename(
+        app, account: email, row: bounced, to: observed)
+    else {
+      try observeUntrackedBounce(
+        app, email: email, runPath: runPath, row: bounced, onDisk: observed)
+      return
+    }
     #expect(settled.handle == bounced.handle, "the system's rename changed the handle")
     #expect(settled.identifier == bounced.identifier)
     let untouched = try #require(rows.first { $0.identifier != bounced.identifier })
     let stillThere = try await waitForRow(
-      app, account: email, path: "\(runPath)/\(untouched.name)")
-    #expect(stillThere.identifier == untouched.identifier)
+      app, account: email, identifier: untouched.identifier)
+    #expect(stillThere.name == untouched.name, "the other item's name changed")
     #expect(stillThere.handle == untouched.handle)
 
     let listed = try cli.run(["list", runPath])
@@ -313,15 +311,15 @@ extension NameCollisionLiveTests {
     let versions = try cli.run(["versions", "\(runPath)/\(observed)"])
     #expect(versionCount(versions) == 1, "the system's rename made a Version")
 
+    try await observeEditAndFinderRename(
+      app, cli: cli, account: email, runPath: runPath, row: settled)
+
     try await Task.sleep(for: .seconds(5))
     let stable = try await waitForRow(
       app, account: email, identifier: bounced.identifier)
-    #expect(stable.name == observed, "a rename loop followed")
-    let other = try await waitForRow(
-      app, account: email, identifier: untouched.identifier)
-    #expect(other.name == untouched.name, "the other item's name changed")
+    #expect(stable.name == settled.name, "a rename loop followed")
     print(
-      "CONF-11 \(label): fileproviderd renamed \(bounced.name) to \(observed); MEGA holds it with handle \(bounced.handle)"
+      "CONF-11 \(label): on disk \(bounced.name) became \(observed); the store and MEGA followed"
     )
   }
 
@@ -347,36 +345,41 @@ extension NameCollisionLiveTests {
     }
     try cli.run(["add", runPath, first.path])
     try cli.run(["add", runPath, other.path])
-    try await app.forceReload(account: email)
     let firstRow = try await waitForRow(app, account: email, path: "\(runPath)/\(name)")
     let secondRow = try await waitForRow(
       app, account: email, path: "\(runPath)/\(other.lastPathComponent)")
     try cli.run(["rename", "\(runPath)/\(other.lastPathComponent)", name])
-    try await app.forceReload(account: email)
-    let rows = [firstRow, secondRow]
+    let renamedRow = try await waitForRow(
+      app, account: email, identifier: secondRow.identifier
+    ) { $0.name == name }
+    try await waitForDiskName(app, at: runURL, row: renamedRow, expected: name)
+    let rows = [firstRow, renamedRow]
 
     let byIdentifier = try await waitForBothRows(
       app, at: runURL, identifiers: rows.map(\.identifier), timeout: 180)
     #expect(
       byIdentifier[firstRow.identifier] != nil && byIdentifier[secondRow.identifier] != nil,
       "Finder did not show both files of the exact-name pair")
+    let onDisk = byIdentifier.mapValues(\.name)
     print(
-      "CONF-11 exact name: store names \(rows.map(\.name)); Finder names \(byIdentifier.mapValues(\.item.filename))"
-    )
+      "CONF-11 exact name: store names \(rows.map(\.name)); on-disk names \(onDisk)")
 
     guard
-      let bounced = rows.first(where: { row in
-        guard let entry = byIdentifier[row.identifier] else { return false }
-        return entry.item.filename != name
-      })
+      let bounced = rows.first(where: { onDisk[$0.identifier] != $0.name })
     else {
-      print("CONF-11 exact name: fileproviderd renamed neither item")
+      Issue.record(
+        "fileproviderd showed the exact-name pair under one name without bouncing one")
       return
     }
-    let observed = try #require(byIdentifier[bounced.identifier]?.item.filename)
-    let settled = try await waitForRow(
-      app, account: email, identifier: bounced.identifier
-    ) { $0.name == observed }
+    let observed = try #require(onDisk[bounced.identifier])
+    guard
+      let settled = try await waitForStoreRename(
+        app, account: email, row: bounced, to: observed)
+    else {
+      try observeUntrackedBounce(
+        app, email: email, runPath: runPath, row: bounced, onDisk: observed)
+      return
+    }
     #expect(settled.handle == bounced.handle, "the system's rename changed the handle")
     let untouched = try #require(rows.first { $0.identifier != bounced.identifier })
     let stillThere = try await waitForRow(
@@ -388,13 +391,144 @@ extension NameCollisionLiveTests {
     #expect(listed.contains("name=\(observed)"), "the system's rename never reached MEGA")
     let versions = try cli.run(["versions", "\(runPath)/\(observed)"])
     #expect(versionCount(versions) == 1, "the system's rename made a Version")
+    try await observeEditAndFinderRename(
+      app, cli: cli, account: email, runPath: runPath, row: settled)
     try await Task.sleep(for: .seconds(5))
     let stable = try await waitForRow(
       app, account: email, identifier: bounced.identifier)
-    #expect(stable.name == observed, "a rename loop followed")
+    #expect(stable.name == settled.name, "a rename loop followed")
     print(
-      "CONF-11 exact name: fileproviderd renamed one of two \(name) to \(observed); MEGA holds both"
+      "CONF-11 exact name: on disk \(bounced.name) became \(observed); the store and MEGA followed"
     )
+  }
+
+  /// Waits until the system has applied a CLI rename to the item on disk, so
+  /// the on-disk name is the store name or a bounced variant of it, not the
+  /// temporary name the CLI uploaded under.
+  private func waitForDiskName(
+    _ app: LiveApp,
+    at folder: URL,
+    row: DebugRow,
+    expected: String,
+    timeout: TimeInterval = 60
+  ) async throws {
+    let base = (expected as NSString).deletingPathExtension
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      for candidate in listedNames(at: folder) {
+        guard
+          candidate == expected || candidate.hasPrefix(base + " "),
+          let item = try? app.evaluate(path: folder.appendingPathComponent(candidate)),
+          item.identifier == row.identifier
+        else {
+          continue
+        }
+        return
+      }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+    throw LiveFailure.unexpected(
+      "the system never applied the rename of \(row.name) to \(expected) on disk")
+  }
+
+  /// The system bounced the item on disk. Wait for the `modifyItem` that tells
+  /// Kumo about it; if none comes, record that and stop rather than substituting
+  /// a rename of the test's own.
+  private func waitForStoreRename(
+    _ app: LiveApp,
+    account: String,
+    row: DebugRow,
+    to name: String,
+    timeout: TimeInterval = 60
+  ) async throws -> DebugRow? {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if let current = try? app.readRow(account: account, identifier: row.identifier),
+        current.name == name
+      {
+        return current
+      }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+    Issue.record(
+      "the system renamed \(row.name) to \(name) on disk, but no modifyItem changed its store row in \(Int(timeout)) s"
+    )
+    return nil
+  }
+
+  /// The system renamed the item on disk but never told Kumo. Edit the on-disk
+  /// file and rename it in Finder to see what `item.filename` and
+  /// `changedFields` carry in the calls that follow; the run's window log has
+  /// them. No assertion substitutes for the missing rename.
+  private func observeUntrackedBounce(
+    _ app: LiveApp,
+    email: String,
+    runPath: String,
+    row: DebugRow,
+    onDisk: String
+  ) throws {
+    let contents = Data("edited after an unsynced bounce \(UUID().uuidString)".utf8)
+    let source = try app.placeSource(contents, name: onDisk)
+    defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+    do {
+      try app.placeItem(
+        account: email, path: "\(runPath)/\(onDisk)", source: source, kind: "file")
+    } catch {
+      print("CONF-11 unsynced bounce: the edit failed: \(error)")
+    }
+    let finderName = "unsynced-\(UUID().uuidString.prefix(6)).txt"
+    do {
+      try app.changeItem(
+        account: email,
+        operation: "rename",
+        path: "\(runPath)/\(onDisk)",
+        destination: finderName
+      )
+      print("CONF-11 unsynced bounce: Finder renamed \(onDisk) to \(finderName)")
+    } catch {
+      print("CONF-11 unsynced bounce: the Finder rename failed: \(error)")
+    }
+    if let after = try? app.readRow(account: email, identifier: row.identifier) {
+      print("CONF-11 unsynced bounce: the store row is still \(after.name)")
+    }
+  }
+
+  /// After the bounce reaches the store, edit the file and rename it in Finder.
+  /// The extension logs the `modifyItem` filename and changed fields to the
+  /// run's window log; the store must follow both here.
+  private func observeEditAndFinderRename(
+    _ app: LiveApp,
+    cli: MegaCLI,
+    account: String,
+    runPath: String,
+    row: DebugRow
+  ) async throws {
+    let contents = Data("edited after the bounce \(UUID().uuidString)".utf8)
+    let source = try app.placeSource(contents, name: row.name)
+    defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+    try app.placeItem(
+      account: account, path: "\(runPath)/\(row.name)", source: source, kind: "file")
+    let edited = try await waitForRow(
+      app, account: account, identifier: row.identifier
+    ) { $0.handle != row.handle }
+    #expect(edited.name == row.name, "the edit moved the file off its bounced name")
+    #expect(edited.size == Int64(contents.count))
+
+    let finderName = "finder-\(UUID().uuidString.prefix(6)).txt"
+    try app.changeItem(
+      account: account,
+      operation: "rename",
+      path: "\(runPath)/\(row.name)",
+      destination: finderName
+    )
+    let renamed = try await waitForRow(
+      app, account: account, identifier: row.identifier
+    ) { $0.name == finderName }
+    #expect(renamed.handle == edited.handle, "the Finder rename changed the handle")
+    let listed = try cli.run(["list", runPath])
+    #expect(listed.contains("name=\(finderName)"), "the Finder rename never reached MEGA")
+    print(
+      "CONF-11 later edit and Finder rename: \(row.name) -> \(finderName) kept \(renamed.handle)")
   }
 
   private func driveURL(_ drive: URL, _ path: String) -> URL {
@@ -420,42 +554,6 @@ extension NameCollisionLiveTests {
     ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
       .filter { !$0.hasPrefix(".") && $0 != "marker" }
       .sorted()
-  }
-
-  /// Waits for the system's bounce to settle: it can rename the Mac's file or
-  /// MEGA's item, and only one of them carries the new name.
-  private struct BounceSettlement {
-    let row: DebugRow
-    let megaName: String
-    let renamedProviderItem: Bool
-  }
-
-  private func waitForBounceSettled(  // swiftlint:disable:this function_parameter_count
-    _ app: LiveApp,
-    account: String,
-    runPath: String,
-    name: String,
-    bounced: String,
-    megaIdentifier: String,
-    timeout: TimeInterval
-  ) async throws -> BounceSettlement {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      let provider = try? app.readRow(account: account, identifier: megaIdentifier)
-      if provider?.name == bounced,
-        let mac = try? app.row(account: account, path: "\(runPath)/\(name)")
-      {
-        return BounceSettlement(row: mac, megaName: bounced, renamedProviderItem: true)
-      }
-      if let other = try? app.row(account: account, path: "\(runPath)/\(bounced)"),
-        other.identifier != megaIdentifier
-      {
-        return BounceSettlement(row: other, megaName: name, renamedProviderItem: false)
-      }
-      try await Task.sleep(for: .milliseconds(250))
-    }
-    throw LiveFailure.unexpected(
-      "neither \(name) nor \(bounced) settled after the system's bounce")
   }
 
   private func waitForRow(
@@ -494,13 +592,14 @@ extension NameCollisionLiveTests {
     throw LiveFailure.unexpected("the store never held the row \(identifier)")
   }
 
-  /// The name spellings MEGA's SDK may send: as written, NFC and NFD.
+  /// The name spellings MEGA's SDK may send: as written, NFC and NFD. The
+  /// duplicates are compared as bytes: Swift's `==` calls NFC and NFD equal.
   private func spellings(of name: String) -> [String] {
     var names = [name]
     for spelling in [
       name.precomposedStringWithCanonicalMapping,
       name.decomposedStringWithCanonicalMapping,
-    ] where !names.contains(spelling) {
+    ] where !names.contains(where: { $0.utf8.elementsEqual(spelling.utf8) }) {
       names.append(spelling)
     }
     return names
@@ -515,7 +614,7 @@ extension NameCollisionLiveTests {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
       for path in paths {
-        if let row = try? app.row(account: account, path: path) {
+        if let row = try app.row(account: account, path: path) {
           return row
         }
       }
