@@ -346,8 +346,9 @@ extension NameCollisionLiveTests {
     } catch {
       Issue.record("the \(label) pair: the edit of MEGA's \(remoteRow.name) failed: \(error)")
     }
+    var localNow = renamed
     do {
-      _ = try await checkEdit(
+      localNow = try await checkEdit(
         app, cli: cli, account: email, runPath: runPath,
         edited: renamed, diskName: renamed.name, other: remoteNow)
     } catch {
@@ -356,9 +357,11 @@ extension NameCollisionLiveTests {
     // A second save of the same MEGA file is an ordinary Version: a file the first
     // save renamed keeps the name it got (CONF-15).
     do {
+      // The local item was saved after the first save, so the second save checks
+      // it as it stands, and the file has a third Version.
       let again = try await checkEdit(
         app, cli: cli, account: email, runPath: runPath,
-        edited: remoteNow, diskName: remoteNow.name, other: renamed)
+        edited: remoteNow, diskName: remoteNow.name, other: localNow, versions: 3)
       #expect(
         again.name == remoteNow.name,
         "the second save of \(remoteNow.name) renamed it to \(again.name)")
@@ -503,7 +506,8 @@ extension NameCollisionLiveTests {
     runPath: String,
     edited: DebugRow,
     diskName: String,
-    other: DebugRow
+    other: DebugRow,
+    versions: Int = 2
   ) async throws -> DebugRow {
     let otherVersions = versionCount(try cli.run(["versions", "\(runPath)/\(other.name)"]))
     let contents = Data("edited \(UUID().uuidString)".utf8)
@@ -516,7 +520,13 @@ extension NameCollisionLiveTests {
       $0.handle != edited.handle
     }
     let editedVersions = versionCount(try cli.run(["versions", "\(runPath)/\(edited.name)"]))
-    #expect(editedVersions == 2, "the edit of \(edited.name) did not make a Version of it")
+    if editedVersions != versions {
+      // On a failed count, the folder as MEGA holds it, for the run's record.
+      print("CONF-11 edit: MEGA folder after the save: \(try cli.run(["list", runPath]))")
+    }
+    #expect(
+      editedVersions == versions,
+      "the edit of \(edited.name) left \(editedVersions) Versions, not \(versions)")
     let otherNow = try app.readRow(account: account, identifier: other.identifier)
     #expect(otherNow.handle == other.handle, "the edit of \(edited.name) changed \(other.name)")
     let otherVersionsNow = versionCount(try cli.run(["versions", "\(runPath)/\(other.name)"]))
