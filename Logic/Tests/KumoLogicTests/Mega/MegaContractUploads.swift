@@ -186,9 +186,11 @@ extension MegaContract {
   }
 
   /// MEGA-20: a new Version uploaded under one member's name of a pair that
-  /// clashes on the Mac becomes a Version of that member. The SDK picks the
-  /// target by name (`src/file.cpp:503-506`, `childnodebyname`), so this prints
-  /// the member each case chose, and fails where it chose the other one (F11(b)).
+  /// clashes on the Mac. A case pair's Version lands on the named member. The
+  /// exact pair's Version replaces one of the two identically named nodes, not
+  /// always the named one, and the normalization pair's lands on the named
+  /// member. Every upload carries bytes no other upload has. CONF-15 relies on
+  /// this table.
   public static func aClashVersionGoesToItsMember(  // swiftlint:disable:this function_body_length
     _ context: MegaContractContext
   ) async {
@@ -231,35 +233,38 @@ extension MegaContract {
                 }
               }
               let target = member == 0 ? first : second
+              var version: MegaNode?
               do {
-                _ = try await upload(mega, name: target.name, in: run)
+                version = try await upload(mega, name: target.name, in: run)
               } catch {
-                // The SDK refuses a Version onto a name two files share (its
-                // answer is `API_ENOENT`, which the adapter reports as a missing
-                // parent). That is the table's row for an exact pair (CONF-15).
-                print("MEGA-20 \(label) \(member): the SDK refused the Version: \(error)")
-                continue
+                // The SDK answered `API_ENOENT`. The adapter reports that as the
+                // parent handle, so the printed handle is the run folder, and the
+                // SDK's own message is not kept. The cause is unknown.
+                print("MEGA-20 \(label) member \(member): the SDK refused the Version: \(error)")
               }
               // A member a Version replaced is no longer a child of the run: its
               // Version sits under the new node. Children are read, not handles,
               // because a replaced node cannot be read back by its handle.
               let children = try await mega.children(of: run.handle)
-              let landed = [first, second].filter { member in
-                !children.contains { $0.handle == member.handle }
+              let replaced = [first, second].filter { candidate in
+                !children.contains { $0.handle == candidate.handle }
               }
               print(
-                "MEGA-20 \(label) member \(member): \(scalars(target.name)) got a Version under",
-                landed.map { scalars($0.name) }
+                "MEGA-20 \(label) member \(member): target \(target.handle) replaced",
+                replaced.map { "\($0.handle)" },
+                "version \(version.map { "\($0.handle)" } ?? "refused")"
               )
-              // The table, not a fixed answer: on the SDK a Version lands on a member of
-              // the pair or is refused, and it never lands on another file. A case twin
-              // is never the landing file (CONF-15).
-              #expect(landed.count <= 1, "a Version landed under \(landed.count) members")
-              if label == "case", let reached = landed.first {
-                #expect(
-                  reached.handle == target.handle,
-                  "a case twin was reached: a Version of \(scalars(target.name)) went to \(scalars(reached.name))"
-                )
+              let landed = replaced.map(\.handle)
+              switch label {
+              case "case":
+                // Distinct names, so the named member is the only one a Version can take.
+                #expect(version != nil, "a case Version was refused")
+                #expect(landed == [target.handle], "a case Version did not land on its member")
+              default:
+                // An exact pair's members carry one name, and the SDK replaced the
+                // other member in some runs. The cause is unknown, so the row asserts
+                // only that one member is replaced, and the printed handles show which.
+                #expect(landed.count <= 1, "a \(label) Version replaced \(landed.count) members")
               }
             }
           }
@@ -270,7 +275,7 @@ extension MegaContract {
 
   /// MEGA-21: a file renamed to the free NFC name a clashing save uses
   /// (`MegaNameLookup.query`) takes the save as its own Version, and its twin is
-  /// untouched. This is the guard CONF-15 relies on (F11(b)).
+  /// untouched. This is the guard CONF-15 relies on.
   public static func aRenamedSaveLandsOnItsOwnFile(
     _ context: MegaContractContext
   ) async {
@@ -356,7 +361,8 @@ extension MegaContract {
     name: String,
     in folder: MegaNode
   ) async throws -> MegaNode {
-    let local = try writeUploadFile(Data("the bytes of \(name)".utf8))
+    // Bytes no other upload has, so the SDK cannot take this one for a duplicate.
+    let local = try writeUploadFile(Data("the bytes of \(name) \(UUID().uuidString)".utf8))
     defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
     return try await mega.uploadFile(at: local, named: name, in: folder.handle)
   }

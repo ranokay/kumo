@@ -183,13 +183,48 @@ first edit, because a write to a placeholder waits for its contents. The
 harness now reads a placeholder and waits for `isDownloaded` before the write
 (`materialize`, LiveTests/NameCollisionLiveTests.swift).
 
-On the SDK, MEGA stores a name in NFC: an NFD upload is stored as NFC (MEGA-20,
-`sdk-tests` on `3bbce73`). The normalization pair is therefore an exact-name
-pair on MEGA, which is why both live names print as `café-…`. A Version
-uploaded onto an exact-name pair landed on the named member in those runs or
-was refused (`API_ENOENT`, which the adapter reports as a missing parent). A
-case-only upload was refused, or created a new node, and never reached the
-twin. The fake keeps the NFD spelling, so the two backends differ on this row.
+Run `build/live/2026-11-07T00-36-00Z-live` (`5d57e94`, `CONF,MOVE,UPLOAD`) failed
+CONF-11 at the normalization pair, and the cause was a harness race. Its on-disk
+snapshot listed the second item as `temporary-E30462ED.txt` while MEGA already
+held `café-FE855D46.txt`, so the harness took that item for the local one. By
+the time `checkFinderRename` renamed it, the file had moved on, and the app
+answered `NSCocoaErrorDomain 4`, the source does not exist
+(`kumo-dev.log`, 02:40:22). The harness now waits for the on-disk names to hold
+still for three seconds before it reads the local item, and each pair records
+its own failure, so the other pairs still run.
+
+That run's window log was deleted by the runner's secret check.
+
+Fetch times in that run, from `kumo-dev.log`: `fetchContents` answered 02:39:31.662
+and the download finished at 02:39:32.003 for the control (0.34 s); the clash
+files took 0.28 s and 0.40 s (02:39:51 and 02:39:57). No `reqstat` retry (CURLcode
+90) falls between 02:39:31 and 02:39:58. The retries cluster at 02:36 to 02:38,
+during earlier tests. The 240 s allowance in `materialize` was not used.
+
+A real Finder rename was not performed on this run. The Mac's screen was locked
+(`CGSSessionScreenIsLocked` true), so the rename was refused, and Kumo cannot
+drive Finder until the user unlocks it. The debug `changeItem` rename is not a
+Finder rename. Its only evidence is the system's `modifyItem` with `.filename`
+set (`modify received … flag=true flag=false flag=false`, run
+`build/live/2026-11-06T21-06-23Z-live`). A rename made in Finder itself is
+untested.
+
+On the SDK, MEGA stores a name in NFC: an NFD upload is stored as NFC, so the
+normalization pair is an exact-name pair on MEGA, which is why both live names
+print as `café-…`. MEGA-20 measured where a Version lands. Every upload carries
+its own bytes, so the SDK cannot take it for a duplicate. The `sdk-tests` run on
+`5d57e94` gave, over the four uploads of each row (two members on each of the
+two test accounts):
+- case: the Version landed on the named member in all four.
+- normalization: the Version landed on the named member in all four.
+- exact: the Version replaced the other identically named node in two of the
+  four. Names do not decide between the two, and the cause is unknown.
+
+The earlier table (`3bbce73`) uploaded identical bytes. Its refusals and its
+case rows measured the SDK's duplicate detection, not the landing rule. The fake
+keeps each spelling as sent, so it cannot hold an exact pair, and its
+normalization member lands on the first matching node. The contract asserts
+only what each row can show.
 
 FEED ran live on this branch's head and on `092de8f` on 2026-11-06. Head
 (`build/live/2026-11-06T18-50-36Z-live`) and base
