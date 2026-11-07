@@ -250,7 +250,8 @@ extension MegaContract {
                 !children.contains { $0.handle == candidate.handle }
               }
               print(
-                "MEGA-20 \(label) member \(member): target \(target.handle) replaced",
+                "MEGA-20 \(label) member \(member): \(scalars(target.name))",
+                "target \(target.handle) replaced",
                 replaced.map { "\($0.handle)" },
                 "version \(version.map { "\($0.handle)" } ?? "refused")"
               )
