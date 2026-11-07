@@ -153,7 +153,7 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     let nfd = "cafe\u{0301}-\(suffix).txt"
 
     // The decomposed spelling is made by a rename: an upload under it would be a
-    // Version of the composed node, because the SDK's lookup reaches both (F11(b)).
+    // Version of the composed node, because the SDK's lookup reaches both (CONF-15).
     var rows: [StoredItem] = []
     for name in [upper, lower, nfc] {
       _ = try await upload(
@@ -264,7 +264,7 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
 
     // A replay with the committed template answers the same row and uploads nothing.
     // A replay of the bounced creation carries the original name too, and must
-    // not rename MEGA's item back to it (F8).
+    // not rename MEGA's item back to it (CONF-10).
     let replay = try await harness.engine.beginCreation(
       template: try #require(pending.templateIdentifier),
       parent: context.documents.identifier,
@@ -329,6 +329,51 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     let node = try await client.node(committed.handle)
     #expect(node.name == renamed, "MEGA kept the name the replay did not apply")
     #expect(node.handle == committed.handle)
+  }
+
+  @Test("UPLOAD-1: a replay under the same name and a new parent moves the committed item")
+  func aReplayWithANewParentMovesTheCommittedItem() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await secondClient(harness)
+    defer { Task { try? await client.logout() } }
+    let name = "moved-\(UUID().uuidString.prefix(6)).txt"
+    let (pending, staged) = try await startCreation(
+      harness, context: context, name: name, contents: Data("a moved draft".utf8))
+    let committed = try await harness.engine.upload(
+      item: pending.identifier,
+      template: pending.templateIdentifier,
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+
+    // The Mac's file was moved into a folder before the completion was written,
+    // so the system replays the creation under its original name and the new parent.
+    let folderName = "Moved-\(UUID().uuidString.prefix(6))"
+    let folder = try await client.createFolder(named: folderName, in: context.documents.handle)
+    let target = try #require(await waitForRow(context.reader, ["Documents", folderName]))
+    let replay = try await harness.engine.beginCreation(
+      template: try #require(pending.templateIdentifier),
+      parent: target.identifier,
+      name: name,
+      kind: .file
+    )
+    #expect(replay.identifier == committed.identifier)
+    _ = try await harness.engine.upload(
+      item: replay.identifier,
+      template: pending.templateIdentifier,
+      parent: target.identifier,
+      name: name,
+      kind: .file,
+      stagedPath: staged
+    )
+    let node = try await client.node(committed.handle)
+    #expect(
+      node.parent == folder.handle, "the replay under the new parent did not move MEGA's item")
+    #expect(node.name == name, "the replay under the original name renamed MEGA's item")
   }
 
   @Test("CONF-10: adopting a node the store lacks signals the working set")

@@ -6,7 +6,7 @@ import Foundation
 /// byte with each child's name (`nodemanager.cpp`, `childNodeByNameType_internal`).
 /// Case is not folded. An upload's target is found with this lookup, which is why
 /// a save can become a Version of another file whose name differs only in
-/// Unicode normalization (F11(b)).
+/// Unicode normalization (CONF-15).
 public enum MegaNameLookup {
   /// The name as the SDK's lookup sends it.
   public static func query(_ name: String) -> String {
@@ -15,7 +15,7 @@ public enum MegaNameLookup {
 
   /// Whether a child named `childName` is one the lookup for `name` finds. Both
   /// names are compared in NFC, so a child stored in either spelling is found by
-  /// either spelling of the name (F11(b)).
+  /// either spelling of the name (CONF-15).
   public static func hits(_ childName: String, for name: String) -> Bool {
     query(childName).utf8.elementsEqual(query(name).utf8)
   }

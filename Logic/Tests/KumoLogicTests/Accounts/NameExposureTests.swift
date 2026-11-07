@@ -5,7 +5,7 @@ import Testing
 @testable import KumoLogic
 
 /// A save whose name the SDK's lookup would hit on another file in its folder
-/// renames its own file on MEGA first (CONF-15, F11(b)). Rows are found by MEGA
+/// renames its own file on MEGA first (CONF-15). Rows are found by MEGA
 /// handle, because a path lookup compares names with Swift's `==`, which treats
 /// NFC and NFD spellings as equal.
 @Suite("Name exposure")
@@ -159,7 +159,7 @@ struct NameExposureTests {
     let row = try await rowWaiting(context.reader, handle: node.handle)
 
     // Swift's `==` calls the two spellings equal, so the change must compare bytes
-    // to see a rename at all (F12).
+    // to see a rename at all (CONF-11).
     _ = try await harness.engine.changeItem(
       item: row.identifier, name: decomposed, destination: .parent(context.documents.identifier))
 

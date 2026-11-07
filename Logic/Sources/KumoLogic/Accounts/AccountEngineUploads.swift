@@ -62,7 +62,7 @@ extension AccountEngine {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     let requestedDestination = destination ?? .parent(parent)
     // A save whose name the SDK's lookup would hit on another file renames its
-    // file first, so the upload can only find the file itself (F11(b)).
+    // file first, so the upload can only find the file itself (CONF-15).
     let renamed = try await uploads.renameExposedSave(
       item: item, template: template, kind: kind, stagedPath: stagedPath, mega: mega,
       edits: edits)

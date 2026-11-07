@@ -190,7 +190,7 @@ extension AccountUploads {
   }
 
   /// The file a save of `row` would replace under the SDK's lookup, when another
-  /// file in the folder holds the name's NFC form byte for byte (F11(b)). Folders
+  /// file in the folder holds the name's NFC form byte for byte (CONF-15). Folders
   /// are skipped, as `childnodebyname(parent, name, true)` skips them. nil when
   /// the lookup can only find the row's own node.
   func exposedTwin(
@@ -234,7 +234,7 @@ extension AccountUploads {
     }
   }
 
-  /// F11(b), the user's decision. A save whose name the SDK's lookup would hit on
+  /// CONF-15. A save whose name the SDK's lookup would hit on
   /// another file in its folder renames its own file on MEGA to a free name first.
   /// The upload then goes under that name, so the lookup can only find the file
   /// itself. Returns the renamed row, or nil when nothing is exposed. A creation

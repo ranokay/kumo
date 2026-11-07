@@ -367,21 +367,24 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       let committed = try committedCreation(
         item: request.item, template: request.template, stagedPath: request.stagedPath)
     {
-      // A replay carries the name the creation was first asked under, even after
-      // the system bounced the Mac's file to another name (F8). That name is no
-      // rename. Any other name is one the Mac changed since the commit (UPLOAD-1).
+      // The system bounced the Mac's file to a free name, and the replay carries
+      // the name the creation was first asked under. Kumo committed the bounced
+      // name, so a replay under the original name is no rename (CONF-10). Any
+      // other name is one the Mac changed since the commit (UPLOAD-1). The parent
+      // always comes from the row, so a replay under a new parent still moves it.
       var bounced = false
       if let template = request.template,
         let original = try ItemStoreReader(url: storeURL).createdOriginalName(
           templateIdentifier: template)
       {
-        bounced = original.utf8.elementsEqual(request.name.utf8)
+        bounced =
+          original.utf8.elementsEqual(request.name.utf8)
+          && !committed.name.utf8.elementsEqual(request.name.utf8)
       }
       return UploadOutcome(
         row: committed,
         baseName: bounced ? request.name : committed.name,
-        baseDestination: bounced
-          ? request.targetDestination : AccountEdits.currentDestination(committed)
+        baseDestination: AccountEdits.currentDestination(committed)
       )
     }
 

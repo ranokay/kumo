@@ -18,7 +18,7 @@ public enum MacName {
   /// the one rule every name check uses (ADR-0005).
   /// Whether two names are the same spelling, byte for byte. Swift's `==` treats
   /// NFC and NFD spellings as equal, so a change from one to the other would read
-  /// as no change (F12).
+  /// as no change (CONF-11).
   public static func bytesEqual(_ lhs: String, _ rhs: String) -> Bool {
     lhs.utf8.elementsEqual(rhs.utf8)
   }

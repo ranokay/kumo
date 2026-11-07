@@ -171,7 +171,7 @@ enum ItemStorePendingUploads {
   }
 
   /// The name the system asked the creation under, which a bounced retry carries
-  /// even after the Mac's file moved to the bounced name (F8).
+  /// even after the Mac's file moved to the bounced name (CONF-10).
   static func createdOriginalName(template: String, in handle: OpaquePointer) throws -> String? {
     let select = try ItemStoreDatabase.prepare(
       handle, "SELECT original_name FROM created_items WHERE template_identifier = ?")
