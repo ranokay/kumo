@@ -21,6 +21,12 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   case trashUnavailable
   /// A folder with children was deleted without the system's recursive option.
   case directoryNotEmpty
+  /// The name is taken by an item MEGA already has (ADR-0005, CONF-10).
+  case collision(StoredItem)
+  /// Another change owns the item the name lookup found: a running upload's
+  /// claim or a finished upload no call has claimed. The system retries later
+  /// (UPLOAD-15).
+  case busy
 
   public var description: String {
     switch self {
@@ -32,6 +38,8 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
     case .superseded: return "a newer save replaced this upload"
     case .trashUnavailable: return "the Rubbish Bin is not in the store yet"
     case .directoryNotEmpty: return "the folder still holds items"
+    case .collision(let item): return "the name is taken by \(item.name)"
+    case .busy: return "another change to MEGA is still settling"
     }
   }
 }
@@ -98,6 +106,26 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     /// reload would remove the row its user is still editing.
     let rowHandle: MegaHandle?
     let mega: any MegaProtocol
+
+    /// The same plan under another name, for a creation retry that picks the
+    /// free name the system bounced the Mac's file to.
+    func withTargetName(_ name: String) -> Call {
+      Call(
+        item: item,
+        template: template,
+        targetDestination: targetDestination,
+        parentHandle: parentHandle,
+        targetName: name,
+        baseName: baseName,
+        baseDestination: baseDestination,
+        kind: kind,
+        stagedPath: stagedPath,
+        stamp: stamp,
+        oldHandle: oldHandle,
+        rowHandle: rowHandle,
+        mega: mega
+      )
+    }
   }
 
   struct UploadRequest: Sendable {
@@ -339,16 +367,30 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       let committed = try committedCreation(
         item: request.item, template: request.template, stagedPath: request.stagedPath)
     {
+      // The system bounced the Mac's file to a free name, and the replay carries
+      // the name the creation was first asked under. Kumo committed the bounced
+      // name, so a replay under the original name is no rename (CONF-10). Any
+      // other name is one the Mac changed since the commit (UPLOAD-1). The parent
+      // always comes from the row, so a replay under a new parent still moves it.
+      var bounced = false
+      if let template = request.template,
+        let original = try ItemStoreReader(url: storeURL).createdOriginalName(
+          templateIdentifier: template)
+      {
+        bounced =
+          original.utf8.elementsEqual(request.name.utf8)
+          && !committed.name.utf8.elementsEqual(request.name.utf8)
+      }
       return UploadOutcome(
         row: committed,
-        baseName: committed.name,
+        baseName: bounced ? request.name : committed.name,
         baseDestination: AccountEdits.currentDestination(committed)
       )
     }
 
     let reader = ItemStoreReader(url: storeURL)
     let priorStamp = try reader.pendingUpload(identifier: request.item)?.stamp
-    let plan = try makeCall(request, marker: staleMarker, mega: mega)
+    var plan = try makeCall(request, marker: staleMarker, mega: mega)
     if staleMarker == nil,
       let adopted = try adoptCreationMEGAAlreadyHad(
         item: request.item,
@@ -364,6 +406,20 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
         baseName: adopted.name,
         baseDestination: AccountEdits.currentDestination(adopted)
       )
+    }
+
+    if let pending = try ItemStoreReader(url: storeURL).pendingUpload(identifier: request.item),
+      pending.collided, staleMarker == nil, request.template != nil
+    {
+      plan = try await freeCreationPlan(
+        plan, request: request, pending: pending, mega: mega)
+    } else if let merged = try await resolveCreationClash(
+      plan: plan, request: request, marker: staleMarker, mega: mega)
+    {
+      return merged
+    }
+    if let existingRow = try ItemStoreReader(url: storeURL).item(request.item) {
+      try await validateChangeClash(request: request, row: existingRow, mega: mega)
     }
 
     // The SDK may carry a transfer this process has not registered yet. Its

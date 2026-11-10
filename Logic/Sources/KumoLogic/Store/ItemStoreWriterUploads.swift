@@ -34,7 +34,7 @@ extension ItemStoreWriter {
   /// matching the node needs no sequence, and a row another path wrote for the
   /// same handle is re-keyed to the identifier `createItem` minted.
   @discardableResult
-  public func commitUpload(
+  public func commitUpload(  // swiftlint:disable:this function_body_length
     identifier: ItemIdentifier,
     templateIdentifier: String?,
     node: MegaNode,
@@ -45,12 +45,16 @@ extension ItemStoreWriter {
     try inTransaction { handle in
       let hadUnclaimed =
         (try? ItemStoreUnclaimedUploads.find(identifier: identifier, in: handle)) != nil
+      // The pending row's name is the name the system asked the creation under.
+      let originalName = try ItemStorePendingUploads.find(identifier: identifier, in: handle)?
+        .name
       try ItemStoreUnclaimedUploads.delete(identifier: identifier, in: handle)
       try ItemStorePendingUploads.delete(identifier: identifier, in: handle)
       if let templateIdentifier {
         try ItemStorePendingUploads.recordCreated(
           template: templateIdentifier,
           identifier: identifier,
+          originalName: originalName,
           now: now,
           in: handle
         )
@@ -205,6 +209,38 @@ extension ItemStoreWriter {
   public func deleteCreatedItem(templateIdentifier: String) throws {
     try inTransaction { handle in
       try ItemStorePendingUploads.deleteCreated(template: templateIdentifier, in: handle)
+    }
+  }
+
+  /// Writes the row for one MEGA node the store has not seen, so a name clash
+  /// can answer with a real item (ADR-0005). The next change batch pairs the
+  /// row by handle, so the node keeps this identifier when the feed reports it.
+  @discardableResult
+  public func adoptNode(_ node: MegaNode, parent: ItemIdentifier?) throws -> StoredItem {
+    try inTransaction { handle in
+      if let existing = try selectRow(handle, handle: node.handle) {
+        return existing
+      }
+      let mint = try ItemStoreDatabase.prepare(
+        handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+      defer { sqlite3_finalize(mint) }
+      let identifier = try mintIdentifier(mint, handle)
+      let sequence = try sequence(handle) + 1
+      try insertRow(
+        node, parent: parent, identifier: identifier, sequence: sequence, in: handle)
+      try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+      guard let stored = try selectRow(handle, identifier: identifier) else {
+        throw ItemStoreError.corruptedRow("adopted node \(node.handle.hex) vanished")
+      }
+      return stored
+    }
+  }
+
+  /// Records that a create already answered a name collision, so its retry
+  /// uploads under the free name the system chose.
+  public func markPendingCollision(identifier: ItemIdentifier) throws {
+    try inTransaction { handle in
+      try ItemStorePendingUploads.markCollided(identifier: identifier, in: handle)
     }
   }
 

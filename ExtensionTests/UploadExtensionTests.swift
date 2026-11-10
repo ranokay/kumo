@@ -96,23 +96,7 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     let staleInode = try inode(of: staged)
 
     let source = try sourceFile(fixture, name: "notes.txt")
-    let template = TemplateItem(
-      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
-      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
-      filename: "notes.txt",
-      contentType: .plainText
-    )
-    let completion = CreateCompletion()
-    _ = fixture.extensionInstance().createItem(
-      basedOn: template,
-      fields: [],
-      contents: source,
-      options: [],
-      request: NSFileProviderRequest()
-    ) { item, fields, shouldFetchContent, error in
-      completion.finish(
-        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
-    }
+    let completion = createNewFile(fixture, named: "notes.txt", source: source)
 
     #expect(completion.wait())
     #expect(try Data(contentsOf: staged) == sourceContents)
@@ -139,21 +123,8 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
       filename: "budget.csv",
       contentType: .commaSeparatedText
     )
-    let completion = CreateCompletion()
-    _ = fixture.extensionInstance().modifyItem(
-      item,
-      baseVersion: NSFileProviderItemVersion(
-        contentVersion: Data("000000000000c100".utf8),
-        metadataVersion: Data()
-      ),
-      changedFields: [.contents],
-      contents: source,
-      options: [],
-      request: NSFileProviderRequest()
-    ) { item, fields, shouldFetchContent, error in
-      completion.finish(
-        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
-    }
+    let completion = replaceContents(
+      fixture, item, source: source, changedFields: [.contents])
 
     #expect(completion.wait())
     #expect(completion.error == nil)
@@ -192,21 +163,8 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
       filename: "renamed.csv",
       contentType: .commaSeparatedText
     )
-    let completion = CreateCompletion()
-    _ = fixture.extensionInstance().modifyItem(
-      item,
-      baseVersion: NSFileProviderItemVersion(
-        contentVersion: Data("000000000000c100".utf8),
-        metadataVersion: Data()
-      ),
-      changedFields: [.contents, .filename],
-      contents: source,
-      options: [],
-      request: NSFileProviderRequest()
-    ) { item, fields, shouldFetchContent, error in
-      completion.finish(
-        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
-    }
+    let completion = replaceContents(
+      fixture, item, source: source, changedFields: [.contents, .filename])
     #expect(completion.wait())
     #expect(completion.error == nil)
     let upload = try #require(app.uploadRequests.first)
@@ -235,21 +193,8 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
       filename: "stale.csv",
       contentType: .commaSeparatedText
     )
-    let completion = CreateCompletion()
-    _ = fixture.extensionInstance().modifyItem(
-      item,
-      baseVersion: NSFileProviderItemVersion(
-        contentVersion: Data("000000000000c100".utf8),
-        metadataVersion: Data()
-      ),
-      changedFields: [.contents],
-      contents: source,
-      options: [],
-      request: NSFileProviderRequest()
-    ) { item, fields, shouldFetchContent, error in
-      completion.finish(
-        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
-    }
+    let completion = replaceContents(
+      fixture, item, source: source, changedFields: [.contents])
     #expect(completion.wait())
     #expect(completion.error == nil)
     let upload = try #require(app.uploadRequests.first)
@@ -277,21 +222,8 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
       filename: "budget.csv",
       contentType: .commaSeparatedText
     )
-    let completion = CreateCompletion()
-    _ = fixture.extensionInstance().modifyItem(
-      item,
-      baseVersion: NSFileProviderItemVersion(
-        contentVersion: Data("000000000000c100".utf8),
-        metadataVersion: Data()
-      ),
-      changedFields: [.contents, .parentItemIdentifier],
-      contents: source,
-      options: [],
-      request: NSFileProviderRequest()
-    ) { item, fields, shouldFetchContent, error in
-      completion.finish(
-        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
-    }
+    let completion = replaceContents(
+      fixture, item, source: source, changedFields: [.contents, .parentItemIdentifier])
     #expect(completion.wait())
     #expect(completion.error == nil)
     let upload = try #require(app.uploadRequests.first)
@@ -359,23 +291,7 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     )
     defer { app.stop() }
     let source = try sourceFile(fixture, name: "notes.txt")
-    let template = TemplateItem(
-      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
-      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
-      filename: "notes.txt",
-      contentType: .plainText
-    )
-    let completion = CreateCompletion()
-    _ = fixture.extensionInstance().createItem(
-      basedOn: template,
-      fields: [],
-      contents: source,
-      options: [],
-      request: NSFileProviderRequest()
-    ) { item, fields, shouldFetchContent, error in
-      completion.finish(
-        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
-    }
+    let completion = createNewFile(fixture, named: "notes.txt", source: source)
 
     #expect(completion.wait())
     let error = try #require(completion.error as? NSFileProviderError)
@@ -417,6 +333,148 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     app.release()
     #expect(completion.wait())
     #expect(progress.completedUnitCount == 76)
+  }
+
+  @Test("CONF-10: a collision answer becomes the system's collision error")
+  func aCreateCollisionCarriesTheExistingItem() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let existing = collisionItem(fixture)
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: .init(answersCollision: existing)
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: existing.name)
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: existing.name,
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+
+    #expect(completion.wait())
+    #expect(completion.item == nil)
+    let error = try #require(completion.error as? NSFileProviderError)
+    #expect(error.code == .filenameCollision)
+    let nsError = try #require(completion.error as? NSError)
+    let carried = try #require(
+      nsError.userInfo[NSFileProviderErrorItemKey] as? any NSFileProviderItem)
+    #expect(carried.itemIdentifier.rawValue == existing.identifier)
+    #expect(carried.filename == existing.name)
+  }
+
+  @Test("CONF-14: a save's collision answer becomes the system's collision error")
+  func aSaveCollisionCarriesTheExistingItem() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let existing = collisionItem(fixture)
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: .init(answersCollision: existing)
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: existing.name)
+    let item = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: existing.name,
+      contentType: .plainText
+    )
+    let completion = replaceContents(
+      fixture, item, source: source, changedFields: [.contents, .filename])
+
+    #expect(completion.wait())
+    let error = try #require(completion.error as? NSFileProviderError)
+    #expect(error.code == .filenameCollision)
+    let nsError = try #require(completion.error as? NSError)
+    let carried = try #require(
+      nsError.userInfo[NSFileProviderErrorItemKey] as? any NSFileProviderItem)
+    #expect(carried.itemIdentifier.rawValue == existing.identifier)
+    #expect(carried.filename == existing.name)
+  }
+
+  private func collisionItem(_ fixture: ExtensionFixture) -> SocketItem {
+    SocketItem(
+      identifier: ItemIdentifier(rawValue: 0xFFFF_0000_0000_0300).hex,
+      name: "notes.txt",
+      kind: "file",
+      handle: MegaHandle(0xFFFF_0000_0000_0301).hex,
+      metadata: SocketItemMetadata(
+        parent: fixture.folderIdentifier.hex,
+        size: 76,
+        creationDate: 1_800_000_000,
+        modificationDate: 1_800_000_001
+      )
+    )
+  }
+
+  /// Creates `name` in the fixture's folder from `source`. The caller waits on the
+  /// returned completion.
+  private func createNewFile(
+    _ fixture: ExtensionFixture,
+    named name: String,
+    source: URL
+  ) -> CreateCompletion {
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: name,
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    return completion
+  }
+
+  /// Replaces `item`'s contents from `source`, and its name or parent when
+  /// `changedFields` says so. The caller waits on the returned completion.
+  private func replaceContents(
+    _ fixture: ExtensionFixture,
+    _ item: TemplateItem,
+    source: URL,
+    changedFields: NSFileProviderItemFields
+  ) -> CreateCompletion {
+    let completion = CreateCompletion()
+    _ = fixture.extensionInstance().modifyItem(
+      item,
+      baseVersion: NSFileProviderItemVersion(
+        contentVersion: Data("000000000000c100".utf8),
+        metadataVersion: Data()
+      ),
+      changedFields: changedFields,
+      contents: source,
+      options: [],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    return completion
   }
 
   private func sourceFile(_ fixture: ExtensionFixture, name: String) throws -> URL {

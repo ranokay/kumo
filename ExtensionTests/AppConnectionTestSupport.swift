@@ -63,7 +63,7 @@ final class FetchExpectation: @unchecked Sendable {
 /// A fake app on the extension's socket. It reports 38 of 76 bytes, optionally
 /// holds the call until a test releases or cancels it, then answers with a
 /// staged file or a committed row.
-final class FakeExtensionApp: @unchecked Sendable {
+final class FakeExtensionApp: @unchecked Sendable {  // swiftlint:disable:this type_body_length
   let stagedPath: URL
   let creationIdentifier: ItemIdentifier
 
@@ -86,6 +86,7 @@ final class FakeExtensionApp: @unchecked Sendable {
   private let answersFailure: Bool
   private let holdsUpload: Bool
   private let answersUploadFailure: SocketUploadFailureCode?
+  private let answersCollision: SocketItem?
   private let thumbnailAnswers: [String: SocketThumbnail]
   private let holdsThumbnailCall: Bool
   private let answersDeleteFailure: SocketUploadFailureCode?
@@ -106,6 +107,7 @@ final class FakeExtensionApp: @unchecked Sendable {
     self.answersFailure = options.answersFailure
     self.holdsUpload = options.holdsUpload
     self.answersUploadFailure = options.answersUploadFailure
+    self.answersCollision = options.answersCollision
     self.thumbnailAnswers = thumbnails.answers
     self.holdsThumbnailCall = thumbnails.holdsCall
     self.answersDeleteFailure = options.answersDeleteFailure
@@ -306,6 +308,9 @@ final class FakeExtensionApp: @unchecked Sendable {
           path: path
         )
       )
+    }
+    if let answersCollision {
+      return [.answer(.collision(id: id, item: answersCollision))]
     }
     if let answersUploadFailure {
       return [.answer(.uploadFailure(id: id, reason: "fake app", code: answersUploadFailure))]

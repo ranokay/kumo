@@ -307,9 +307,9 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test(
-    "UPLOAD-8: a same-name file that predates the creation is uploaded, never adopted"
+    "CONF-10: a same-name file that predates the creation is a collision, never adopted"
   )
-  func aSameNameFileThatPredatesTheCreationIsUploaded() async throws {
+  func aSameNameFileThatPredatesTheCreationIsRefused() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
     let context = try await signInForUploads(harness)
@@ -338,24 +338,27 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
     let staged = try stageUpload(userContents, for: pending.identifier, in: harness)
     let uploadsBefore = harness.server.uploads.uploadRequests(named: name)
 
-    let row = try await harness.engine.upload(
-      item: pending.identifier,
-      template: template,
-      parent: documents.identifier,
-      name: name,
-      kind: .file,
-      stagedPath: staged
-    )
+    do {
+      _ = try await harness.engine.upload(
+        item: pending.identifier,
+        template: template,
+        parent: documents.identifier,
+        name: name,
+        kind: .file,
+        stagedPath: staged
+      )
+      Issue.record("the creation uploaded over MEGA's file")
+    } catch UploadFailure.collision(let existing) {
+      #expect(existing.identifier == oldRow.identifier)
+      #expect(existing.handle == old.handle)
+    }
 
     #expect(
-      harness.server.uploads.uploadRequests(named: name) == uploadsBefore + 1,
-      "the creation adopted a file that predates it and uploaded nothing")
-    #expect(row.handle != old.handle)
-    #expect(row.size == Int64(userContents.count))
-    #expect(row.identifier == pending.identifier)
+      harness.server.uploads.uploadRequests(named: name) == uploadsBefore,
+      "the refused creation started an upload")
     let children = try await client.children(of: documents.handle)
-    #expect(
-      children.contains { $0.handle == row.handle && $0.size == Int64(userContents.count) })
+    #expect(children.filter { $0.name == name }.count == 1)
+    #expect(try reader.item(pending.identifier) == nil)
     try? await client.logout()
   }
 }

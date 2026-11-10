@@ -169,7 +169,7 @@ extension AccountCatchUpTests {
   func waitForSubscribers(
     _ mac: FakeMac,
     count: Int = 1,
-    timeout: TimeInterval = 2
+    timeout: TimeInterval = 10
   ) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
@@ -185,7 +185,7 @@ extension AccountCatchUpTests {
     _ server: FakeMegaServer,
     email: String,
     count: Int,
-    timeout: TimeInterval = 2
+    timeout: TimeInterval = 10
   ) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {

@@ -15,7 +15,9 @@ extension FakeMegaServer {
       guard parentNode.kind == .folder else {
         throw MegaError.nodeNotFound(parent)
       }
-      if account.nodes.values.contains(where: { $0.parent == parent && $0.name == name }) {
+      if account.nodes.values.contains(where: {
+        $0.parent == parent && Self.sameName($0.name, name)
+      }) {
         throw MegaError.alreadyExists(name)
       }
       let node = Self.makeNode(
@@ -89,12 +91,14 @@ extension FakeMegaServer {
       throw MegaError.nodeNotFound(parent)
     }
     if account.nodes.values.contains(where: {
-      $0.parent == parent && $0.name == name && $0.kind == .folder
+      $0.parent == parent && Self.sameName($0.name, name) && $0.kind == .folder
     }) {
       throw MegaError.alreadyExists(name)
     }
+    // The SDK finds the file a Version replaces with its name's NFC lookup, not
+    // by the Mac's rule (`MegaNameLookup`).
     let existing = account.nodes.values.first {
-      $0.parent == parent && $0.name == name && $0.kind == .file
+      $0.parent == parent && $0.kind == .file && MegaNameLookup.hits($0.name, for: name)
     }
     let node = Self.makeNode(
       kind: .file,
@@ -166,7 +170,7 @@ extension FakeMegaServer {
         throw MegaError.nodeNotFound(handle)
       }
       if account.nodes.values.contains(where: {
-        $0.handle != handle && $0.parent == existing.parent && $0.name == name
+        $0.handle != handle && $0.parent == existing.parent && Self.sameName($0.name, name)
       }) {
         throw MegaError.alreadyExists(name)
       }
@@ -201,9 +205,13 @@ extension FakeMegaServer {
           ancestor = account.nodes[current]?.parent
         }
       }
-      if account.nodes.values.contains(where: {
-        $0.handle != handle && $0.parent == parent && $0.name == existing.name
-      }) {
+      // The Rubbish Bin accepts another item with a name it already holds:
+      // moving there never merges two items (ADR-0005, MOVE-2).
+      if parent != account.rubbishHandle,
+        account.nodes.values.contains(where: {
+          $0.handle != handle && $0.parent == parent && Self.sameName($0.name, existing.name)
+        })
+      {
         throw MegaError.alreadyExists(existing.name)
       }
       let moved = Self.copy(existing, name: existing.name, parent: parent)
@@ -272,4 +280,12 @@ extension FakeMegaServer {
     )
   }
 
+}
+
+extension FakeMegaServer {
+  /// MEGA compares names as UTF-8 bytes, so `café` and `cafe\u{0301}` are two
+  /// names. Swift's `String ==` compares them canonically and would merge them.
+  static func sameName(_ lhs: String, _ rhs: String) -> Bool {
+    lhs.utf8.elementsEqual(rhs.utf8)
+  }
 }

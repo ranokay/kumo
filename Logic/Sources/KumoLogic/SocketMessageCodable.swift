@@ -260,9 +260,11 @@ extension SocketAnswer: Codable {
     case uploaded
     case modified
     case deleted
+    case collision
     case uploadFailure
   }
 
+  // swiftlint:disable:next cyclomatic_complexity function_body_length
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     let id = try container.decode(UUID.self, forKey: .id)
@@ -307,6 +309,11 @@ extension SocketAnswer: Codable {
       )
     case .deleted:
       self = .deleted(id: id)
+    case .collision:
+      self = .collision(
+        id: id,
+        item: try container.decode(SocketItem.self, forKey: .item)
+      )
     case .uploadFailure:
       self = .uploadFailure(
         id: id,
@@ -316,6 +323,7 @@ extension SocketAnswer: Codable {
     }
   }
 
+  // swiftlint:disable:next cyclomatic_complexity
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
@@ -354,6 +362,10 @@ extension SocketAnswer: Codable {
     case .deleted(let id):
       try container.encode(Kind.deleted, forKey: .kind)
       try container.encode(id, forKey: .id)
+    case .collision(let id, let item):
+      try container.encode(Kind.collision, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(item, forKey: .item)
     case .uploadFailure(let id, let reason, let code):
       try container.encode(Kind.uploadFailure, forKey: .kind)
       try container.encode(id, forKey: .id)

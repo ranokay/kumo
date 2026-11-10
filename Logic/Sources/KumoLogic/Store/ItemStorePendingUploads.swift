@@ -14,6 +14,9 @@ public struct PendingUpload: Sendable, Equatable {
   /// The content the transfer started from. A store written before stamps
   /// existed has none, and its retry supersedes instead of joining.
   public let stamp: UploadStamp?
+  /// A create already answered the system with a name collision. Its retry
+  /// picks the free name the system chose instead of colliding again.
+  public let collided: Bool
   public let createdAt: Date
 
   public init(
@@ -23,6 +26,7 @@ public struct PendingUpload: Sendable, Equatable {
     name: String,
     kind: MegaNodeKind,
     stamp: UploadStamp? = nil,
+    collided: Bool = false,
     createdAt: Date
   ) {
     self.identifier = identifier
@@ -31,6 +35,7 @@ public struct PendingUpload: Sendable, Equatable {
     self.name = name
     self.kind = kind
     self.stamp = stamp
+    self.collided = collided
     self.createdAt = createdAt
   }
 }
@@ -40,7 +45,7 @@ public struct PendingUpload: Sendable, Equatable {
 enum ItemStorePendingUploads {
   static let columns = """
     identifier, template_identifier, parent_identifier, name, kind, stamp_size,
-    stamp_modified, created_at
+    stamp_modified, collided, created_at
     """
 
   /// Records a creation, or returns the row already recorded for the same
@@ -62,8 +67,8 @@ enum ItemStorePendingUploads {
       """
       INSERT INTO pending_uploads (
         identifier, template_identifier, parent_identifier, name, kind, stamp_size,
-        stamp_modified, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        stamp_modified, collided, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
       ON CONFLICT(identifier) DO NOTHING
       """
     )
@@ -132,6 +137,16 @@ enum ItemStorePendingUploads {
     return uploads
   }
 
+  /// Records that a create already answered a name collision, so its retry
+  /// uploads under the free name the system chose.
+  static func markCollided(identifier: ItemIdentifier, in handle: OpaquePointer) throws {
+    let update = try ItemStoreDatabase.prepare(
+      handle, "UPDATE pending_uploads SET collided = 1 WHERE identifier = ?")
+    defer { sqlite3_finalize(update) }
+    ItemStoreDatabase.bind(update, 1, identifier.hex)
+    _ = try ItemStoreDatabase.step(update, in: handle)
+  }
+
   static func delete(identifier: ItemIdentifier, in handle: OpaquePointer) throws {
     let delete = try ItemStoreDatabase.prepare(
       handle, "DELETE FROM pending_uploads WHERE identifier = ?")
@@ -155,25 +170,39 @@ enum ItemStorePendingUploads {
     return ItemIdentifier(hex: text)
   }
 
+  /// The name the system asked the creation under, which a bounced retry carries
+  /// even after the Mac's file moved to the bounced name (CONF-10).
+  static func createdOriginalName(template: String, in handle: OpaquePointer) throws -> String? {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT original_name FROM created_items WHERE template_identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, template)
+    guard try ItemStoreDatabase.step(select, in: handle) else { return nil }
+    return ItemStoreDatabase.text(select, 0)
+  }
+
   static func recordCreated(
     template: String,
     identifier: ItemIdentifier,
+    originalName: String? = nil,
     now: Date,
     in handle: OpaquePointer
   ) throws {
     let insert = try ItemStoreDatabase.prepare(
       handle,
       """
-      INSERT INTO created_items (template_identifier, identifier, created_at)
-      VALUES (?, ?, ?)
+      INSERT INTO created_items (template_identifier, identifier, created_at, original_name)
+      VALUES (?, ?, ?, ?)
       ON CONFLICT(template_identifier) DO UPDATE SET
-        identifier = excluded.identifier, created_at = excluded.created_at
+        identifier = excluded.identifier, created_at = excluded.created_at,
+        original_name = COALESCE(created_items.original_name, excluded.original_name)
       """
     )
     defer { sqlite3_finalize(insert) }
     ItemStoreDatabase.bind(insert, 1, template)
     ItemStoreDatabase.bind(insert, 2, identifier.hex)
     ItemStoreDatabase.bind(insert, 3, ItemStoreWriter.seconds(now))
+    ItemStoreDatabase.bindOptional(insert, 4, originalName)
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
@@ -222,8 +251,9 @@ enum ItemStorePendingUploads {
           modifiedMilliseconds: ItemStoreDatabase.isNull(select, 6)
             ? nil : ItemStoreDatabase.int64(select, 6)
         ),
+      collided: ItemStoreDatabase.int64(select, 7) == 1,
       createdAt: Date(
-        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 7)))
+        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 8)))
     )
   }
 }

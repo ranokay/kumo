@@ -94,6 +94,10 @@ _Avoid_: revision
 A file Kumo creates when a file's content changed both on the Mac and on MEGA before syncing. It holds the Mac's edit, next to the cloud version, which keeps the original name.
 _Avoid_: duplicate, conflict file
 
+**Name collision**:
+Two items in one folder whose names the Mac treats as the same, ignoring case, Unicode normalization and the other foldings `docs/research/apfs-name-folding.md` measured. A file collision makes the system rename the Mac's file; two folders merge under the existing folder's identifier. Kumo never renames MEGA's items to resolve one: MEGA keeps both names, and the name the system gives one of them stays on the Mac. The one exception is a save whose name the SDK's upload lookup reaches on another file, which renames its own file first (ADR-0005, CONF-15).
+_Avoid_: duplicate name, conflict name
+
 **Paused**:
 Kumo's state in which uploads and Keep Downloaded downloads wait, for every Account, while files the user opens still download and renames, moves and MEGA's changes keep syncing.
 _Avoid_: syncing paused, suspended, offline

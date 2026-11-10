@@ -219,7 +219,8 @@ enum ItemStoreDatabase {
     CREATE TABLE IF NOT EXISTS created_items (
       template_identifier TEXT PRIMARY KEY NOT NULL,
       identifier TEXT NOT NULL,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      original_name TEXT
     );
     CREATE TABLE IF NOT EXISTS unclaimed_uploads (
       identifier TEXT PRIMARY KEY NOT NULL,

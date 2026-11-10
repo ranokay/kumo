@@ -65,13 +65,22 @@ extension EditLiveTests {
     timeout: TimeInterval = 120
   ) async throws -> DebugRow {
     let deadline = Date().addingTimeInterval(timeout)
+    // The last answer, so a timeout says what the row was doing instead of only
+    // that it was not in the Trash.
+    var last = "no answer"
     while Date() < deadline {
-      if let row = try? app.readRow(account: account, identifier: identifier), row.inTrash {
-        return row
+      do {
+        let row = try app.readRow(account: account, identifier: identifier)
+        if row.inTrash {
+          return row
+        }
+        last = "inTrash false, parent \(row.parent ?? "nil"), name \(row.name)"
+      } catch {
+        last = "readRow failed: \(error)"
       }
       try await Task.sleep(for: .milliseconds(250))
     }
-    throw LiveFailure.unexpected("\(identifier) never reached the Trash")
+    throw LiveFailure.unexpected("\(identifier) never reached the Trash; last answer: \(last)")
   }
 
   func waitForMissingRow(

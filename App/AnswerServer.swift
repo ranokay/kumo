@@ -91,6 +91,7 @@ final class AnswerServer: @unchecked Sendable {
     }
   }
 
+  // swiftlint:disable:next cyclomatic_complexity
   nonisolated private static func logAnswer(_ answer: SocketAnswer, logger: KumoLogger) {
     switch answer {
     case .appDescription(let id, let text):
@@ -111,6 +112,8 @@ final class AnswerServer: @unchecked Sendable {
       logItem("app sent modified item", id: id, item: item, logger: logger)
     case .deleted(let id):
       logger.info("app sent deleted item", .identifier(id.uuidString))
+    case .collision(let id, let item):
+      logItem("app sent collision", id: id, item: item, logger: logger)
     case .uploadFailure(let id, let reason, let code):
       logUploadFailure(id: id, reason: reason, code: code, logger: logger)
     }

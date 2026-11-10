@@ -149,7 +149,7 @@ actor AccountEdits {
       }
     #endif
     if running[item] == nil, !(options.awaitDelete && deleting[item] != nil),
-      row.name == name, destination == Self.currentDestination(row)
+      MacName.bytesEqual(row.name, name), destination == Self.currentDestination(row)
     {
       return row
     }
@@ -241,7 +241,7 @@ actor AccountEdits {
     let target = try Self.target(
       call.destination, reader: reader, rootHandle: rootHandle, rubbishHandle: rubbishHandle)
     var node: MegaNode?
-    if call.name != call.row.name {
+    if !MacName.bytesEqual(call.name, call.row.name) {
       node = try await call.mega.rename(call.row.handle, to: call.name)
     }
     let currentParent = try Self.currentParentHandle(
@@ -307,7 +307,7 @@ extension AccountEdits {
         continue
       }
       if let run = running[item] {
-        if run.name == name, run.destination == destination {
+        if MacName.bytesEqual(run.name, name), run.destination == destination {
           return try await Self.stored(from: await run.task.value)
         }
         queuedChanges[item, default: 0] += 1
@@ -324,13 +324,52 @@ extension AccountEdits {
       guard let current = try reader.item(item) else {
         throw UploadFailure.itemMissing
       }
-      if current.name == name, destination == Self.currentDestination(current) {
+      if MacName.bytesEqual(current.name, name), destination == Self.currentDestination(current) {
         return current
       }
+      try await refuseNameClash(
+        item: item, name: name, destination: destination, mega: mega)
       let run = start(
         item: item, row: current, name: name, destination: destination, mega: mega)
       running[item] = run
       return try await Self.stored(from: await run.task.value)
+    }
+  }
+
+  /// The same-name check a content-less rename, move or Put Back runs before it
+  /// changes MEGA (ADR-0005). The Trash is not a folder, so trashing and `rm`
+  /// are never refused because the Rubbish Bin holds the name (MOVE-2, MOVE-3).
+  private func refuseNameClash(
+    item: ItemIdentifier,
+    name: String,
+    destination: ItemDestination,
+    mega: any MegaProtocol
+  ) async throws {
+    guard case .parent = destination else { return }
+    let reader = ItemStoreReader(url: storeURL)
+    let target = try Self.target(
+      destination,
+      reader: reader,
+      rootHandle: try reader.rootHandle(),
+      rubbishHandle: try reader.rubbishHandle()
+    )
+    let lookup = try await uploads.clashingItem(
+      named: name,
+      in: target.handle,
+      parent: target.parent,
+      excluding: item,
+      mega: mega
+    )
+    switch lookup {
+    case .none, .own:
+      return
+    case .settling:
+      throw UploadFailure.busy
+    case .taken(let match):
+      if match.adopted {
+        await callbacks.storeDidChange()
+      }
+      throw UploadFailure.collision(match.item)
     }
   }
 

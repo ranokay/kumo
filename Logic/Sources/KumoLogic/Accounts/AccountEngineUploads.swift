@@ -61,18 +61,31 @@ extension AccountEngine {
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     let requestedDestination = destination ?? .parent(parent)
+    if options.renames, template == nil, kind == .file, stagedPath != nil {
+      // A rename onto a taken name is refused here, before the exposure rename
+      // below changes MEGA's file (CONF-15).
+      try await uploads.refuseClashBeforeExposureRename(
+        item: item, name: name, destination: requestedDestination, moves: options.moves,
+        mega: mega)
+    }
+    // A save whose name the SDK's lookup would hit on another file renames its
+    // file first, so the upload can only find the file itself (CONF-15).
+    let renamed = try await uploads.renameExposedSave(
+      item: item, template: template, kind: kind, stagedPath: stagedPath, mega: mega,
+      edits: edits)
+    let uploadName = renamed.map { options.renames ? name : $0.name } ?? name
     let outcome = try await uploads.upload(
       AccountUploads.UploadRequest(
         item: item,
         template: template,
         parent: parent,
-        name: name,
+        name: uploadName,
         destination: requestedDestination,
         renames: options.renames,
         moves: options.moves,
         targetParent: targetParent,
         targetDestination: targetDestination,
-        targetName: targetName,
+        targetName: renamed?.name ?? targetName,
         kind: kind,
         stagedPath: stagedPath,
         call: options.call
@@ -85,12 +98,14 @@ extension AccountEngine {
     // where it started. A retry that carries row values therefore keeps a
     // newer state another writer made while the upload waited.
     let finalName =
-      options.renames && name != outcome.baseName ? name : row.name
+      options.renames && !MacName.bytesEqual(uploadName, outcome.baseName)
+      ? uploadName : row.name
     let currentDestination = AccountEdits.currentDestination(row)
     let finalDestination =
       options.moves && requestedDestination != outcome.baseDestination
       ? requestedDestination : currentDestination
-    guard finalName != row.name || finalDestination != currentDestination else { return row }
+    guard !MacName.bytesEqual(finalName, row.name) || finalDestination != currentDestination
+    else { return row }
     return try await edits.change(
       item: row.identifier,
       name: finalName,

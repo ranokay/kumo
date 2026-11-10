@@ -12,7 +12,7 @@ import KumoLogic
 /// identifier and asks the app to upload it. The call completes only once MEGA
 /// has the node and the app wrote its row (ADR-0012).
 extension KumoFileProviderExtension {
-  func forwardCreate(
+  func forwardCreate(  // swiftlint:disable:this function_body_length
     basedOn itemTemplate: NSFileProviderItem,
     contents url: URL?,
     completionHandler:
@@ -40,6 +40,15 @@ extension KumoFileProviderExtension {
       return progress
     }
     let kind: MegaNodeKind = itemTemplate.contentType == .folder ? .folder : .file
+    #if KUMO_DEBUG
+      // CONF-10: the name the system sends on each create, a retry's included. Debug builds only.
+      logger.info(
+        "extension received a create",
+        .identifier(template),
+        .name(itemTemplate.filename),
+        .flag(kind == .folder)
+      )
+    #endif
     if kind == .file, url == nil {
       completionHandler(nil, [], false, CocoaError(.featureUnsupported))
       return progress
@@ -382,6 +391,12 @@ private func fileSize(of url: URL) -> Int64 {
 /// The File Provider error an app failure maps to (ADR-0012).
 func uploadError(_ error: any Error) -> any Error {
   switch error {
+  case AppConnection.Failure.collision(let item):
+    // The header says a path collision uses `fileProviderErrorForCollisionWithItem:`,
+    // and the system then bounces one of the items (renaming it). Carrying the
+    // existing item is what tells the system which item it met.
+    return NSError.fileProviderErrorForCollision(
+      with: FileProviderItem(ItemPresentation.present(item.stored)))
   case AppConnection.Failure.uploadFailed(let code):
     switch code {
     case .serverUnreachable:
