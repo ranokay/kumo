@@ -136,26 +136,39 @@ struct NameCollisionLiveTests {
     runURL: URL,
     suffix: some StringProtocol
   ) async throws {
-    try await checkPair(
-      app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-      label: "case",
-      first: "Case-\(suffix).txt",
-      second: "case-\(suffix).txt"
-    )
-    try await checkPair(
-      app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-      label: "normalization",
-      first: "cafe\u{0301}-\(suffix).txt",
-      second: "café-\(suffix).txt",
-      secondByRename: true
-    )
-    try await checkPair(
-      app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-      label: "exact name",
-      first: "duplicate-\(suffix).txt",
-      second: "duplicate-\(suffix).txt",
-      secondByRename: true
-    )
+    // A pair that throws is recorded, and the other pairs still run.
+    do {
+      try await checkPair(
+        app, cli: cli, email: email, runPath: runPath, runURL: runURL,
+        label: "case",
+        first: "Case-\(suffix).txt",
+        second: "case-\(suffix).txt"
+      )
+    } catch {
+      Issue.record("the case pair stopped before its last check: \(error)")
+    }
+    do {
+      try await checkPair(
+        app, cli: cli, email: email, runPath: runPath, runURL: runURL,
+        label: "normalization",
+        first: "cafe\u{0301}-\(suffix).txt",
+        second: "café-\(suffix).txt",
+        secondByRename: true
+      )
+    } catch {
+      Issue.record("the normalization pair stopped before its last check: \(error)")
+    }
+    do {
+      try await checkPair(
+        app, cli: cli, email: email, runPath: runPath, runURL: runURL,
+        label: "exact name",
+        first: "duplicate-\(suffix).txt",
+        second: "duplicate-\(suffix).txt",
+        secondByRename: true
+      )
+    } catch {
+      Issue.record("the exact name pair stopped before its last check: \(error)")
+    }
   }
 
   @Test(
@@ -281,14 +294,15 @@ extension NameCollisionLiveTests {
 
     _ = try await waitForBothRows(
       app, at: runURL, identifiers: rows.map(\.identifier), timeout: 180)
-    // The system can bounce one item a moment after both show, so poll the
-    // on-disk names until one of them differs from its MEGA name.
-    var onDisk = diskNames(app, at: runURL)
+    // The system can bounce one item a moment after both show, so wait until one
+    // of them differs from its MEGA name. Then wait for the on-disk names to hold
+    // still: a MEGA rename reaches the Mac after its row, so a snapshot taken in
+    // between names the item by its old name.
     let deadline = Date().addingTimeInterval(60)
-    while Date() < deadline, localRows(rows, onDisk).isEmpty {
+    while Date() < deadline, localRows(rows, diskNames(app, at: runURL)).isEmpty {
       try await Task.sleep(for: .milliseconds(500))
-      onDisk = diskNames(app, at: runURL)
     }
+    let onDisk = try await settledDiskNames(app, at: runURL)
     print("CONF-11 \(label): MEGA names \(rows.map(\.name)); on-disk names \(onDisk)")
     let local = localRows(rows, onDisk)
     #expect(
@@ -463,6 +477,33 @@ extension NameCollisionLiveTests {
       }
     }
     return found
+  }
+
+  /// The on-disk names once they have held still for three seconds, or the last
+  /// read after 90 seconds. A snapshot taken while a rename is landing would name
+  /// an item by its old name.
+  private func settledDiskNames(_ app: LiveApp, at folder: URL) async throws -> [String: String] {
+    let deadline = Date().addingTimeInterval(90)
+    var previous = diskNames(app, at: folder)
+    var stableSince = Date()
+    while Date() < deadline, Date().timeIntervalSince(stableSince) < 3 {
+      try await Task.sleep(for: .milliseconds(500))
+      let current = diskNames(app, at: folder)
+      if !sameDiskNames(current, previous) {
+        stableSince = Date()
+      }
+      previous = current
+    }
+    return previous
+  }
+
+  /// Whether two maps of on-disk names hold the same identifiers with the same
+  /// names, byte for byte.
+  private func sameDiskNames(_ lhs: [String: String], _ rhs: [String: String]) -> Bool {
+    lhs.count == rhs.count
+      && lhs.allSatisfy { identifier, name in
+        rhs[identifier].map { bytesEqual($0, name) } ?? false
+      }
   }
 
   /// Whether the two maps hold the same on-disk name, byte for byte, for each of

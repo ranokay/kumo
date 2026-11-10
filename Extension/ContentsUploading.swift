@@ -41,7 +41,7 @@ extension KumoFileProviderExtension {
     }
     let kind: MegaNodeKind = itemTemplate.contentType == .folder ? .folder : .file
     #if KUMO_DEBUG
-      // F8: the name the system sends on each create, a retry's included. Debug builds only.
+      // CONF-10: the name the system sends on each create, a retry's included. Debug builds only.
       logger.info(
         "extension received a create",
         .identifier(template),

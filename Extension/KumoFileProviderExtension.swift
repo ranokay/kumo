@@ -216,7 +216,7 @@ final class KumoFileProviderExtension:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
     #if KUMO_DEBUG
-      // F12: which name and fields the system sends with a modify. Debug builds only.
+      // CONF-11: which name and fields the system sends with a modify. Debug builds only.
       logger.info(
         "modify received",
         .identifier(item.itemIdentifier.rawValue),
