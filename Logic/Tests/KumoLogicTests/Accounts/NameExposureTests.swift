@@ -11,7 +11,7 @@ import Testing
 @Suite("Name exposure")
 struct NameExposureTests {
   @Test("CONF-15: a save of the decomposed member renames its file first and leaves its twin alone")
-  func aSaveRenamesAnExposedMember() async throws {  // swiftlint:disable:this function_body_length
+  func aSaveRenamesAnExposedMember() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
     let context = try await signInForUploads(harness)
@@ -20,23 +20,12 @@ struct NameExposureTests {
     let suffix = UUID().uuidString.prefix(6)
     let decomposed = "cafe\u{0301}-\(suffix).txt"
     let composed = "café-\(suffix).txt"
-    let decomposedNode = try await upload(
-      client, name: decomposed, contents: Data("first".utf8), in: context.documents)
-    let temporary = try await upload(
-      client, name: "temporary-\(suffix).txt", contents: Data("second".utf8), in: context.documents)
-    let composedNode = try await client.rename(temporary.handle, to: composed)
-    let row = try await rowWaiting(context.reader, handle: decomposedNode.handle)
-    _ = try await rowWaiting(context.reader, handle: composedNode.handle)
-
-    let edited = try await harness.engine.upload(
-      item: row.identifier,
-      template: nil,
-      parent: context.documents.identifier,
-      name: decomposed,
-      kind: .file,
-      stagedPath: try stageUpload(Data("the edit".utf8), for: row.identifier, in: harness),
-      options: AccountEngine.UploadOptions(renames: false)
-    )
+    let exposed = try await saveExposedMember(
+      harness, client, context, decomposed: decomposed, composed: composed)
+    let decomposedNode = exposed.decomposedNode
+    let composedNode = exposed.composedNode
+    let row = exposed.row
+    let edited = exposed.edited
 
     let free = MegaNameLookup.query(AccountUploads.numbered(decomposed, 2))
     #expect(
@@ -83,23 +72,11 @@ struct NameExposureTests {
     let suffix = UUID().uuidString.prefix(6)
     let decomposed = "cafe\u{0301}-\(suffix).txt"
     let composed = "café-\(suffix).txt"
-    let decomposedNode = try await upload(
-      client, name: decomposed, contents: Data("first".utf8), in: context.documents)
-    let temporary = try await upload(
-      client, name: "temporary-\(suffix).txt", contents: Data("second".utf8), in: context.documents)
-    let composedNode = try await client.rename(temporary.handle, to: composed)
-    let row = try await rowWaiting(context.reader, handle: decomposedNode.handle)
-    _ = try await rowWaiting(context.reader, handle: composedNode.handle)
-
-    let edited = try await harness.engine.upload(
-      item: row.identifier,
-      template: nil,
-      parent: context.documents.identifier,
-      name: decomposed,
-      kind: .file,
-      stagedPath: try stageUpload(Data("the edit".utf8), for: row.identifier, in: harness),
-      options: AccountEngine.UploadOptions(renames: false)
-    )
+    let exposed = try await saveExposedMember(
+      harness, client, context, decomposed: decomposed, composed: composed)
+    let composedNode = exposed.composedNode
+    let row = exposed.row
+    let edited = exposed.edited
 
     // Without the rename the save replaces the twin when versioning is off, so the
     // twin is gone. The read is optional so the failure names the twin.
@@ -183,6 +160,46 @@ struct NameExposureTests {
       try await Task.sleep(for: .milliseconds(5))
     }
     throw UploadFailure.itemMissing
+  }
+
+  /// The nodes and rows the CONF-15 fixture leaves behind.
+  private struct ExposedFixture {
+    let decomposedNode: MegaNode
+    let composedNode: MegaNode
+    let row: StoredItem
+    let edited: StoredItem
+  }
+
+  /// The fixture both CONF-15 saves start from: a decomposed file, and a composed
+  /// twin made by renaming a temporary file, so MEGA holds both spellings. Then
+  /// one save of the decomposed member, which the rule renames first.
+  private func saveExposedMember(
+    _ harness: Harness,
+    _ client: FakeMega,
+    _ context: UploadTestContext,
+    decomposed: String,
+    composed: String
+  ) async throws -> ExposedFixture {
+    let decomposedNode = try await upload(
+      client, name: decomposed, contents: Data("first".utf8), in: context.documents)
+    let temporary = try await upload(
+      client, name: "temporary-\(UUID().uuidString.prefix(6)).txt",
+      contents: Data("second".utf8), in: context.documents)
+    let composedNode = try await client.rename(temporary.handle, to: composed)
+    let row = try await rowWaiting(context.reader, handle: decomposedNode.handle)
+    _ = try await rowWaiting(context.reader, handle: composedNode.handle)
+
+    let edited = try await harness.engine.upload(
+      item: row.identifier,
+      template: nil,
+      parent: context.documents.identifier,
+      name: decomposed,
+      kind: .file,
+      stagedPath: try stageUpload(Data("the edit".utf8), for: row.identifier, in: harness),
+      options: AccountEngine.UploadOptions(renames: false)
+    )
+    return ExposedFixture(
+      decomposedNode: decomposedNode, composedNode: composedNode, row: row, edited: edited)
   }
 
   private func secondClient(_ harness: Harness) async throws -> FakeMega {

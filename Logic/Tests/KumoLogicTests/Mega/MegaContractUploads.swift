@@ -12,7 +12,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not fetch progress.
+      }
       let root = try await mega.rootNode()
       let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
       try await MegaTestRun.withRun(
@@ -64,7 +66,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await writing.fetchNodes { _ in }
+      try await writing.fetchNodes { _ in
+        // The contract test needs the tree, not fetch progress.
+      }
       original = try await writing.fileVersioning()
       try await writing.setFileVersioning(true)
       let root = try await writing.rootNode()
@@ -114,7 +118,9 @@ extension MegaContract {
         email: context.credentials.email,
         password: context.credentials.password
       )
-      try await mega.fetchNodes { _ in }
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not fetch progress.
+      }
       let root = try await mega.rootNode()
       let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
       try await MegaTestRun.withRun(
@@ -255,12 +261,11 @@ extension MegaContract {
                 "version \(version.map { "\($0.handle)" } ?? "refused")"
               )
               let landed = replaced.map(\.handle)
-              switch label {
-              case "case":
+              if label == "case" {
                 // Distinct names, so the named member is the only one a Version can take.
                 #expect(version != nil, "a case Version was refused")
                 #expect(landed == [target.handle], "a case Version did not land on its member")
-              default:
+              } else {
                 // A normalization or exact pair's members carry one name on MEGA, and
                 // the SDK replaced the other member in some uploads. The cause is
                 // unknown, so the row asserts only that one member is replaced, and

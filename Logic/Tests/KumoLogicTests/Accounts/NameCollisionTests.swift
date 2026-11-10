@@ -772,24 +772,8 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     let context = try await signInForUploads(harness)
     let name = "own-\(UUID().uuidString.prefix(8)).txt"
     let template = UUID().uuidString
-    let pendingID = ItemIdentifier.random()
-    // The creation started before MEGA made the node, as it does after a crash.
-    _ = try ItemStoreWriter(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
-      .beginUpload(
-        identifier: pendingID,
-        templateIdentifier: template,
-        parent: context.documents.identifier,
-        name: name,
-        kind: .file,
-        now: Date(timeIntervalSince1970: 1_700_000_000)
-      )
-    let pending = try await harness.engine.beginCreation(
-      template: template,
-      parent: context.documents.identifier,
-      name: name,
-      kind: .file
-    )
-    #expect(pending.identifier == pendingID)
+    let pending = try await beginCreationAfterCrash(
+      harness, context, name: name, template: template)
     let staged = try stageUpload(
       Data("the app's own upload".utf8), for: pending.identifier, in: harness)
     harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
@@ -825,22 +809,8 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     let context = try await signInForUploads(harness)
     let name = "other-\(UUID().uuidString.prefix(8)).txt"
     let template = UUID().uuidString
-    let pendingID = ItemIdentifier.random()
-    _ = try ItemStoreWriter(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
-      .beginUpload(
-        identifier: pendingID,
-        templateIdentifier: template,
-        parent: context.documents.identifier,
-        name: name,
-        kind: .file,
-        now: Date(timeIntervalSince1970: 1_700_000_000)
-      )
-    let pending = try await harness.engine.beginCreation(
-      template: template,
-      parent: context.documents.identifier,
-      name: name,
-      kind: .file
-    )
+    let pending = try await beginCreationAfterCrash(
+      harness, context, name: name, template: template)
     let staged = try stageUpload(
       Data("the Mac's copy, much longer than MEGA's".utf8),
       for: pending.identifier, in: harness)
@@ -870,7 +840,6 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test("UPLOAD-15: another item's running upload keeps its node out of the way")
-  // swiftlint:disable:next function_body_length
   func aRunningUploadsNodeIsNotAClash() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -904,24 +873,8 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
         .first { $0.name == name })
     #expect(try context.reader.item(handle: aNode.handle) == nil)
 
-    let (bPending, bStaged) = try await startCreation(
-      harness, context: context, name: name, contents: Data("B's upload, longer".utf8))
-    let before = harness.server.uploads.uploadRequests(named: name)
-    let refused = try await refusal {
-      try await harness.engine.upload(
-        item: bPending.identifier,
-        template: bPending.templateIdentifier,
-        parent: context.documents.identifier,
-        name: name,
-        kind: .file,
-        stagedPath: bStaged
-      )
-    }
-    #expect(refused as? UploadFailure == .busy)
-    #expect(harness.server.uploads.uploadRequests(named: name) == before)
-    #expect(
-      try context.reader.item(handle: aNode.handle) == nil,
-      "the hidden node was adopted")
+    let (bPending, bStaged) = try await expectBusyRefusal(
+      harness, context, name: name, hidden: aNode.handle)
 
     harness.server.uploads.releaseUploads()
     let aRow = try await aCall.value
@@ -944,7 +897,6 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test("UPLOAD-15: an unclaimed marker keeps its node out of the way")
-  // swiftlint:disable:next function_body_length
   func anUnclaimedNodeIsNotAClash() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -969,24 +921,8 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     )
     #expect(try context.reader.item(handle: marker.node.handle) == nil)
 
-    let (bPending, bStaged) = try await startCreation(
-      harness, context: context, name: name, contents: Data("B's upload, longer".utf8))
-    let before = harness.server.uploads.uploadRequests(named: name)
-    let refused = try await refusal {
-      try await harness.engine.upload(
-        item: bPending.identifier,
-        template: bPending.templateIdentifier,
-        parent: context.documents.identifier,
-        name: name,
-        kind: .file,
-        stagedPath: bStaged
-      )
-    }
-    #expect(refused as? UploadFailure == .busy)
-    #expect(harness.server.uploads.uploadRequests(named: name) == before)
-    #expect(
-      try context.reader.item(handle: marker.node.handle) == nil,
-      "the marker's node was adopted")
+    let (bPending, bStaged) = try await expectBusyRefusal(
+      harness, context, name: name, hidden: marker.node.handle)
 
     // A's retry claims the marker, then the Mac renames A away.
     let aRow = try await harness.engine.upload(
@@ -1070,6 +1006,63 @@ extension NameCollisionTests {
     let node = try await upload(client, name: temporary, contents: contents, in: folder)
     _ = try await client.move(node.handle, to: bin)
     return try await client.rename(node.handle, to: name)
+  }
+
+  /// A creation whose store row was written before MEGA made the node, as after a
+  /// crash. The engine answers the replay with that row, so its identifier is the one
+  /// the row was written under.
+  private func beginCreationAfterCrash(
+    _ harness: Harness,
+    _ context: UploadTestContext,
+    name: String,
+    template: String
+  ) async throws -> PendingUpload {
+    let pendingID = ItemIdentifier.random()
+    _ = try ItemStoreWriter(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
+      .beginUpload(
+        identifier: pendingID,
+        templateIdentifier: template,
+        parent: context.documents.identifier,
+        name: name,
+        kind: .file,
+        now: Date(timeIntervalSince1970: 1_700_000_000)
+      )
+    let pending = try await harness.engine.beginCreation(
+      template: template,
+      parent: context.documents.identifier,
+      name: name,
+      kind: .file
+    )
+    #expect(pending.identifier == pendingID)
+    return pending
+  }
+
+  /// A second creation of the same name while the first upload runs. The system
+  /// retries it, and it is refused as busy with nothing uploaded and no hidden node
+  /// adopted.
+  private func expectBusyRefusal(
+    _ harness: Harness,
+    _ context: UploadTestContext,
+    name: String,
+    hidden: MegaHandle
+  ) async throws -> (pending: PendingUpload, staged: URL) {
+    let (pending, staged) = try await startCreation(
+      harness, context: context, name: name, contents: Data("B's upload, longer".utf8))
+    let before = harness.server.uploads.uploadRequests(named: name)
+    let refused = try await refusal {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: pending.templateIdentifier,
+        parent: context.documents.identifier,
+        name: name,
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(refused as? UploadFailure == .busy)
+    #expect(harness.server.uploads.uploadRequests(named: name) == before)
+    #expect(try context.reader.item(handle: hidden) == nil, "the hidden node was adopted")
+    return (pending, staged)
   }
 
   private func startCreation(
