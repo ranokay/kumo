@@ -187,10 +187,9 @@ extension MegaContract {
 
   /// MEGA-20: a new Version uploaded under one member's name of a pair that
   /// clashes on the Mac. A case pair's Version lands on the named member. The
-  /// exact pair's Version replaces one of the two identically named nodes, not
-  /// always the named one, and the normalization pair's lands on the named
-  /// member. Every upload carries bytes no other upload has. CONF-15 relies on
-  /// this table.
+  /// normalization and exact pairs carry one name on MEGA, so a Version replaces
+  /// one of the two nodes, not always the named one. Every upload carries bytes
+  /// no other upload has. CONF-15 relies on this table.
   public static func aClashVersionGoesToItsMember(  // swiftlint:disable:this function_body_length
     _ context: MegaContractContext
   ) async {
@@ -262,9 +261,10 @@ extension MegaContract {
                 #expect(version != nil, "a case Version was refused")
                 #expect(landed == [target.handle], "a case Version did not land on its member")
               default:
-                // An exact pair's members carry one name, and the SDK replaced the
-                // other member in some runs. The cause is unknown, so the row asserts
-                // only that one member is replaced, and the printed handles show which.
+                // A normalization or exact pair's members carry one name on MEGA, and
+                // the SDK replaced the other member in some uploads. The cause is
+                // unknown, so the row asserts only that one member is replaced, and
+                // the printed handles show which.
                 #expect(landed.count <= 1, "a \(label) Version replaced \(landed.count) members")
               }
             }

@@ -195,6 +195,12 @@ its own failure, so the other pairs still run.
 
 That run's window log was deleted by the runner's secret check.
 
+MOVE-2 also failed once in that run, with `b020452378d81336 never reached the
+Trash` (`EditLiveTests.swift`). Its window log is gone, so the cause is
+unexplained. The later runs on `4dcc268`, `build/live/2026-11-07T06-11-10Z-live`
+and `build/live/2026-11-07T06-21-07Z-live`, passed MOVE-2. This is recorded as
+a single unexplained failure, not as a fix.
+
 Fetch times in that run, from `kumo-dev.log`: `fetchContents` answered 02:39:31.662
 and the download finished at 02:39:32.003 for the control (0.34 s); the clash
 files took 0.28 s and 0.40 s (02:39:51 and 02:39:57). No `reqstat` retry (CURLcode
@@ -211,14 +217,20 @@ untested.
 
 On the SDK, MEGA stores a name in NFC: an NFD upload is stored as NFC, so the
 normalization pair is an exact-name pair on MEGA, which is why both live names
-print as `café-…`. MEGA-20 measured where a Version lands. Every upload carries
+print as `café-…`. MEGA-20 records which node each Version replaces. Every upload carries
 its own bytes, so the SDK cannot take it for a duplicate. The `sdk-tests` run on
-`5d57e94` gave, over the four uploads of each row (two members on each of the
-two test accounts):
-- case: the Version landed on the named member in all four.
-- normalization: the Version landed on the named member in all four.
-- exact: the Version replaced the other identically named node in two of the
-  four. Names do not decide between the two, and the cause is unknown.
+`4dcc268` (gate log `20261107T060620Z-98deb7b861ec`) gave, for each row, two
+Versions per account, one per member:
+- case: the named member in all four.
+- normalization: the named member in three of four. The first account's
+  member 0 replaced the other member.
+- exact: the named member in one of four. The other member in three.
+
+At most one member was replaced in every row. The normalization and exact pairs
+carry one name on MEGA, so the name does not say which member a Version replaces,
+and the cause is unknown. The contract asserts only that one member is replaced
+for those rows. CONF-15 renames the saved file before its upload, so a save does
+not reach the other member.
 
 The earlier table (`3bbce73`) uploaded identical bytes. Its refusals and its
 case rows measured the SDK's duplicate detection, not the landing rule. The fake
