@@ -429,6 +429,32 @@ extension AccountUploads {
     return fileMatches(size: node.size, date: node.modificationDate, stagedPath: stagedPath)
   }
 
+  /// Refuses a save that renames or moves the item onto a name the Mac treats as
+  /// taken, before an exposed save renames MEGA's file (CONF-15). A refused save
+  /// then changes nothing on MEGA. `upload` checks the same request again.
+  func refuseClashBeforeExposureRename(
+    item: ItemIdentifier,
+    name: String,
+    destination: ItemDestination,
+    moves: Bool,
+    mega: any MegaProtocol
+  ) async throws {
+    guard let row = try ItemStoreReader(url: storeURL).item(item) else { return }
+    let request = UploadRequest(
+      item: item,
+      template: nil,
+      parent: row.parent,
+      name: name,
+      destination: destination,
+      renames: true,
+      moves: moves,
+      kind: .file,
+      stagedPath: nil,
+      call: UUID()
+    )
+    try await validateChangeClash(request: request, row: row, mega: mega)
+  }
+
   /// Refuses a saved edit that also renames or moves onto a name the Mac treats
   /// as taken. A plain save of the item's own file is a Version, not a
   /// creation, and is never checked (UPLOAD-11). The Trash is not a folder, so
