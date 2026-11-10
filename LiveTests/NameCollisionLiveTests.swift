@@ -140,9 +140,7 @@ struct NameCollisionLiveTests {
     do {
       try await checkPair(
         app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-        label: "case",
-        first: "Case-\(suffix).txt",
-        second: "case-\(suffix).txt"
+        pair: NamePair(label: "case", first: "Case-\(suffix).txt", second: "case-\(suffix).txt")
       )
     } catch {
       Issue.record("the case pair stopped before its last check: \(error)")
@@ -150,10 +148,9 @@ struct NameCollisionLiveTests {
     do {
       try await checkPair(
         app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-        label: "normalization",
-        first: "cafe\u{0301}-\(suffix).txt",
-        second: "café-\(suffix).txt",
-        secondByRename: true
+        pair: NamePair(
+          label: "normalization", first: "cafe\u{0301}-\(suffix).txt",
+          second: "café-\(suffix).txt", secondByRename: true)
       )
     } catch {
       Issue.record("the normalization pair stopped before its last check: \(error)")
@@ -161,10 +158,9 @@ struct NameCollisionLiveTests {
     do {
       try await checkPair(
         app, cli: cli, email: email, runPath: runPath, runURL: runURL,
-        label: "exact name",
-        first: "duplicate-\(suffix).txt",
-        second: "duplicate-\(suffix).txt",
-        secondByRename: true
+        pair: NamePair(
+          label: "exact name", first: "duplicate-\(suffix).txt",
+          second: "duplicate-\(suffix).txt", secondByRename: true)
       )
     } catch {
       Issue.record("the exact name pair stopped before its last check: \(error)")
@@ -250,6 +246,14 @@ struct NameCollisionLiveTests {
   }
 }
 
+/// Two MEGA names that clash on the Mac, with the label the checks print.
+private struct NamePair {
+  let label: String
+  let first: String
+  let second: String
+  var secondByRename = false
+}
+
 extension NameCollisionLiveTests {
   // A pair of MEGA names that clash on the Mac. MEGA keeps both names and
   // handles. fileproviderd gives one item a local name, which stays on the Mac:
@@ -263,11 +267,12 @@ extension NameCollisionLiveTests {
     email: String,
     runPath: String,
     runURL: URL,
-    label: String,
-    first: String,
-    second: String,
-    secondByRename: Bool = false
+    pair: NamePair
   ) async throws {
+    let label = pair.label
+    let first = pair.first
+    let second = pair.second
+    let secondByRename = pair.secondByRename
     let firstSource = try temporaryFile(
       named: first, contents: Data("\(label) first \(UUID().uuidString)".utf8))
     // An upload under the second spelling would become a Version, because the
