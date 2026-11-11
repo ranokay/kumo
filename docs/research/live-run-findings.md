@@ -1,0 +1,151 @@
+# What the live runs showed
+
+The dated results of Kumo Dev's live runs and of the checks made in the real Finder, moved out of `docs/testing.md` on 2026-11-11 so that file holds the rules and the scenario tables. Each paragraph is as it was written when the run was made, and names its run folder under `build/live/`, which is not in git. The commits they name are on `main`'s history or were squashed into the PR that carried the scenario.
+
+## CONF: name collisions and names that clash on the Mac
+
+From the runs for [Name collisions with MEGA, and names that clash on the Mac](https://github.com/ranokay/kumo/issues/67).
+
+CONF-10 and CONF-13 ran live on 2026-11-06 (`build/live/2026-11-06T19-02-54Z-live`):
+
+- CONF-10: the working-set signal was held while `kumo-mega add` put
+  `conflict-3F557879.txt` on MEGA and the store held it as `c4360c3f5e118cd6`.
+  The Mac's copy was then written into the Drive. fileproviderd bounced the
+  **Mac's file** to `conflict-3F557879 2.txt`, and the retry uploaded under that
+  name: the store and Finder held it there, `kumo-mega list` held both files,
+  `versions` printed one Version for each, and MEGA's item kept its name and
+  handle with no `update-item`. The earlier attempts renamed MEGA's item
+  instead; the run at `build/live/2026-11-06T18-09-20Z-live` has those
+  `bounce-item` and `create-item ... orig-name` lines, and the fixed retry is
+  the one that uses the system's free name.
+  The retry carries the **original** name, not the bounced one. On
+  `build/live/2026-11-06T21-08-55Z-live` (`d83a435`, CONF-10 passed) the window
+  log shows `extension received a create … name=conflict-<hash>.txt` at
+  23:09:18.268, then `app sent collision` (23:09:18.307), then the same create
+  again with the original name (23:09:18.324). Kumo uploaded under
+  `conflict-<hash> 2.txt` (`Transfer (UPLOAD) starting`, 23:09:18.355). Its
+  completion `c{15}B 2.txt` was applied to the Mac's file
+  (`FS snapshot mutation: update … n:"c{15}B 2.txt"`, 23:09:18.966). So the
+  retry needs `collided` and the free-name plan. `91fa237` had neither, so the
+  original-name retry collided on MEGA's own node again
+  (`app sent collision … identifier=b9e41a11a7ce342a` in
+  `build/live/2026-11-06T18-09-20Z-live/kumo-dev.log`), and fileproviderd then
+  bounced that node (`bounce-item(bounced:<b9e41a…>` in its window log). The
+  `2f43ca9` commit message says the retry carries the bounced name. That was
+  wrong, and this paragraph replaces it.
+- CONF-13: `merged-117616F3` merged under the MEGA folder's identifier
+  `bff1e9bea5a997d2`; MEGA held `mega.txt` with its original handle and one
+  Version, and `local.txt` beside it.
+
+CONF-11 ran live on `build/live/2026-11-06T21-06-23Z-live`, on `d83a435` (the
+save rename of CONF-15 included). All three pairs reached the store, and Finder
+showed both items of each: one of each pair bounced on disk (`Case-… 2.txt`,
+`café-… 2.txt`, `duplicate-… 2.txt`). MEGA held both names and handles, which
+`kumo-mega list` checked by bytes. The store rows kept MEGA's names, and nothing
+changed on disk after a 5 s wait. Each pair's Finder rename reached the store and
+MEGA with the same identifier and handle, and the other item stayed untouched
+(`modify received … flag=true flag=false flag=false` at the rename, in the
+window log). The first save of each exposed file renamed it to a free name
+first (CONF-15); a second save of the same file was an ordinary Version. A
+control placeholder that no clash touches also took a Version. Earlier runs:
+`build/live/2026-11-06T20-38-44Z-live` passed all three pairs before the CONF-15
+rename (`d0ae907`), and `build/live/2026-11-06T20-18-13Z-live` failed at the
+first edit, because a write to a placeholder waits for its contents. The
+harness now reads a placeholder and waits for `isDownloaded` before the write
+(`materialize`, LiveTests/NameCollisionLiveTests.swift).
+
+Run `build/live/2026-11-07T00-36-00Z-live` (`5d57e94`, `CONF,MOVE,UPLOAD`) failed
+CONF-11 at the normalization pair, and the cause was a harness race. Its on-disk
+snapshot listed the second item as `temporary-E30462ED.txt` while MEGA already
+held `café-FE855D46.txt`, so the harness took that item for the local one. By
+the time `checkFinderRename` renamed it, the file had moved on, and the app
+answered `NSCocoaErrorDomain 4`, the source does not exist
+(`kumo-dev.log`, 02:40:22). The harness now waits for the on-disk names to hold
+still for three seconds before it reads the local item, and each pair records
+its own failure, so the other pairs still run.
+
+That run's window log was deleted by the runner's secret check.
+
+MOVE-2 also failed once in that run, with `b020452378d81336 never reached the
+Trash` (`EditLiveTests.swift`). Its window log is gone, so the cause is
+unexplained. The later runs on `4dcc268`, `build/live/2026-11-07T06-11-10Z-live`
+and `build/live/2026-11-07T06-21-07Z-live`, passed MOVE-2. This is recorded as
+a single unexplained failure, not as a fix.
+
+Fetch times in that run, from `kumo-dev.log`: `fetchContents` answered 02:39:31.662
+and the download finished at 02:39:32.003 for the control (0.34 s); the clash
+files took 0.28 s and 0.40 s (02:39:51 and 02:39:57). No `reqstat` retry (CURLcode
+90) falls between 02:39:31 and 02:39:58. The retries cluster at 02:36 to 02:38,
+during earlier tests. The 240 s allowance in `materialize` was not used.
+
+A real Finder rename was not performed on this run. The Mac's screen was locked
+(`CGSSessionScreenIsLocked` true), so the rename was refused, and Kumo cannot
+drive Finder until the user unlocks it. The debug `changeItem` rename is not a
+Finder rename. Its only evidence is the system's `modifyItem` with `.filename`
+set (`modify received … flag=true flag=false flag=false`, run
+`build/live/2026-11-06T21-06-23Z-live`). A rename made in Finder itself is
+untested.
+
+On the SDK, MEGA stores a name in NFC: an NFD upload is stored as NFC, so the
+normalization pair is an exact-name pair on MEGA, which is why both live names
+print as `café-…`. MEGA-20 records which node each Version replaces. Every upload carries
+its own bytes, so the SDK cannot take it for a duplicate. The `sdk-tests` run on
+`4dcc268` (gate log `20261107T060620Z-98deb7b861ec`) gave, for each row, two
+Versions per account, one per member:
+- case: the named member in all four.
+- normalization: the named member in three of four. The first account's
+  member 0 replaced the other member.
+- exact: the named member in one of four. The other member in three.
+
+At most one member was replaced in every row. The normalization and exact pairs
+carry one name on MEGA, so the name does not say which member a Version replaces,
+and the cause is unknown. The contract asserts only that one member is replaced
+for those rows. CONF-15 renames the saved file before its upload, so a save does
+not reach the other member.
+
+The earlier table (`3bbce73`) uploaded identical bytes. Its refusals and its
+case rows measured the SDK's duplicate detection, not the landing rule. The fake
+keeps each spelling as sent, so it cannot hold an exact pair, and its
+normalization member lands on the first matching node. The contract asserts
+only what each row can show.
+
+FEED ran live on this branch's head and on `092de8f` on 2026-11-06. Head
+(`build/live/2026-11-06T18-50-36Z-live`) and base
+(`build/live/2026-11-06T19-33-38Z-live`) both passed FEED-1, FEED-2, FEED-3,
+FEED-4, FEED-5 and FEED-14; the CLI add reached Finder in 0.09 s on head and
+0.45 s on base. The second-writer feed therefore works on both, so the missing
+CONF-11 rows were the test's own path bug, not the environment, and no forced
+reload belongs in these scenarios.
+
+## UPLOAD: when changes from the Mac complete
+
+From the runs for ADR-0012's open questions and for [Uploads outlive their calls](https://github.com/ranokay/kumo/issues/66).
+
+UPLOAD-5 measured 2026-11-01: with `NSExtensionFileProviderUploadPipelineDepth` absent from the extension's Info.plist, eight 8 MB files placed at once ran at most 4 uploads at a time (`build/live/2026-11-01T05-52-05Z-live/kumo-window.log`). The system's default is 4, and Kumo sets 4 explicitly; the download depth stays 8.
+
+UPLOAD-3, UPLOAD-4 and UPLOAD-18 ran live on 2026-11-04. Kumo Dev's `setUploadSpeed` command caps the SDK with `setMaxUploadSpeed`; the pinned SDK's native transfer ignored that cap in these runs, so the debug command also pauses and resumes uploads on a 10-second duty cycle, compiled out of release builds. The upload still reported progress inside Kumo's 30-second stall rule.
+
+- UPLOAD-4 (`build/live/2026-11-04T11-12-30Z-live`): a 256 MB file at 128 KB/s ran for 2724.7 s without an interruption. The system neither failed the call nor fetched the file again, so a slow upload that keeps reporting progress is fine.
+
+- UPLOAD-3 (`build/live/2026-11-04T17-03-46Z-live`): a 64 MB file at the 1 MB/s throttle kept its create call open. Saving the file again blocked the write until the first call ended (130.6 s after the first observation), then the second, smaller content became the current Version. The row and `kumo-mega list` held the second bytes; the first save was never replaced while its call was open.
+- UPLOAD-18 (`build/live/2026-11-04T17-03-46Z-live`): a 128 MB upload was throttled until `uploadStates` last saw 1,310,720 bytes, then Kumo Dev was quit through its own quit path. The extension started it again (a new pid answered within 0.6 s; the extension logged `app relaunched for an open upload`). `uploadStates` reported the SDK resumed at the same 1,310,720 of 134,217,728 bytes, and the upload committed at handle `000003bc59563c72` without starting from zero.
+
+UPLOAD-17 and the Quit wording were observed in Kumo Dev on 2026-11-04 while a 256 MB upload ran (`build/live/2026-11-04T11-12-30Z-live`):
+
+- `pmset -g assertions` listed `pid 96207(Kumo): … PreventUserIdleSystemSleep named: "Kumo is uploading a file to MEGA"` (`pmset-during-upload.txt`), and the assertion was gone once the upload finished (`pmset-after-upload.txt`).
+- The Quit dialog read "Quit Kumo Dev? … Kumo Dev will start again to finish 1 unfinished upload." (`quit-dialog.txt`, `quit-dialog.png`). Choosing Keep Running left the upload running.
+
+UPLOAD-1 and UPLOAD-2 ran live on 2026-11-01 (`build/live/2026-11-01T11-25-50Z-live`). A Kumo Dev-only debug command arms the next rename or move of an item to apply another name or existing parent on MEGA and return it, so each run proves what the header leaves open:
+
+- UPLOAD-1: the rename asked for `upload1-FA7BC3B8.txt-asked.txt`, the armed answer was `upload1-FA7BC3B8.txt-returned.txt`, and Finder moved the file to the returned name. The old path was gone, `evaluate` reported the returned name and the item's identifier, and `kumo-mega list` showed MEGA holding the returned name.
+- UPLOAD-2: the move asked for `asked-47A393/`, the armed answer was `hidden-28A198/target-36356E/`, a folder the test CLI created under a folder no Finder window had opened. Finder moved the file into that parent on disk, the store row named it, and `kumo-mega list` showed MEGA holding it there.
+
+## MOVE: renames, moves and the Trash
+
+From the runs for [Renames, moves and the Trash apply on MEGA](https://github.com/ranokay/kumo/issues/65).
+
+MOVE-1, MOVE-2 and MOVE-3 passed live on 2026-11-01 (`build/live/2026-11-01T11-25-50Z-live`): a rename and a move in Finder, a move to the Trash that reached the Rubbish Bin, a move out of the Trash through fileproviderd that restored it, an `rm` that moved an item to the bin, and a delete from the Trash that deleted it for good. Each was checked with `kumo-mega list` or `kumo-mega rubbish`. The Finder check used `rm` and Option-Cmd-Delete on an already-trashed item. Delete Immediately **outside** the Trash was not run in real Finder; the live test covers that case through `FileManager.removeItem`, which reaches the same `deleteItem` call.
+
+Finder in the real UI enables **File > Put Back** for Kumo's trashed items because they report `.allowsTrashing`; without that bit the menu item is greyed out (`docs/research/put-back.md`). A real Finder Put Back on 2026-11-04 issued `modifyItem` with only `parentItemIdentifier` changed and the original folder as the parent, and the app moved the item on MEGA; `kumo-mega list` then showed it back under `Kumo tests` and `kumo-mega rubbish` no longer held it. The same move out still arrives through fileproviderd when a caller moves an item out of the Trash; MOVE-2 drives that call from the domain's Trash folder.
+
+The other two calls were made in the real Finder on 2026-11-01. Cmd-Delete on `/Kumo tests/finder-check/budget.csv` arrived as `app received socket request answer=modify` and `app changed an item … flag=true`, and `kumo-mega rubbish` then listed the file with its handle under the Rubbish Bin. Option-Cmd-Delete on that trashed item, confirmed in Finder's alert, arrived as `app received socket request answer=delete` and `app deleted an item for good`, after which `kumo-mega rubbish` no longer listed it. The app log lines are in `/usr/bin/log show --info --predicate 'subsystem == "dev.ranokay.kumo.dev"'` around 13:31 and 13:48.
