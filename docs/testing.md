@@ -12,7 +12,7 @@ File Provider Testing Mode needs a paid Apple Developer membership, so the syste
 |---|---|---|---|
 | Logic | `swift test` on Kumo's logic package, with no SDK and no File Provider | the in-memory fake MEGA | the item store, the change journal, identifier re-keying, conflict, access-level and ignore rules, each item's decorations and `userInfo`, and what the panel and Transfers window show |
 | SDK | Kumo's SDK adapter, with no File Provider | the two test accounts | that MEGA does what the fake does. The same scenario suite runs against both. |
-| Extension | the extension class in a test process, with a fake app on the socket and no fileproviderd | temporary item stores | what the extension reads from the item store and sends over the socket. This ticket's extension tests read only the store; the fake app's socket tests arrive with the forwarding tickets. |
+| Extension | the extension class in a test process, with a fake app on the socket and no fileproviderd | temporary item stores | what the extension reads from the item store and sends over the socket. |
 | Live | Kumo Dev installed, with the real fileproviderd | the test accounts' Drives | what only fileproviderd decides |
 | Finder visual | cua-driver reading Finder's accessibility tree | Kumo Dev's Drives | badge labels and the alerts before an item leaves a Shared folder |
 | Manual | the user | | what an agent can't do |
@@ -25,7 +25,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 
 1. **Kumo's MEGA protocol.** A Swift protocol for everything the app asks of MEGA: node reads, change batches, transfers, streamed reads, moves and copies, version chains, access levels, links, images, account state and the Session. It speaks in plain values. The SDK adapter implements it over Kumo's Objective-C++ layer (ADR-0019), and the fake MEGA implements it in memory. One contract suite runs against both, so the fake can't drift from MEGA.
 2. **The Account engine.** The app's per-Account core, the highest seam. Logic tests send it the same request messages the extension sends over the socket, without the transport, plus the app's own events: sign-in and Sign Out, wake, network changes, Pause and Resume, settings changes and Drive changes. They read the results through the item store reader the extension uses and through the app's status snapshot: banners, the menu bar image, Account chips, Transfers rows and Notifications entries. Under the engine sit the fake MEGA, a File Provider manager that records every signal, download request and domain change, a clock, and a fake Mac that reports the network, wake and free disk space.
-3. **The extension class.** Extension tests create it in a test process against temporary item stores, a fake app on the socket and no fileproviderd. They cover what it lists and looks up from the store, what it refuses on its own from app-group state, and what it forwards. This ticket's extension tests use only the store; the fake app's socket tests arrive with the forwarding tickets. The class does run there: `mise run extension-tests` instantiates `KumoFileProviderExtension` under `xctest`, lists a folder and looks up an item from a temporary store (BROWSE-4, 2026-10-29), and the suite is part of the `mise run gate-full` merge gate.
+3. **The extension class.** Extension tests create it in a test process against temporary item stores, a fake app on the socket and no fileproviderd. They cover what it lists and looks up from the store, what it refuses on its own from app-group state, and what it forwards. The class does run there: `mise run extension-tests` instantiates `KumoFileProviderExtension` under `xctest`, lists a folder and looks up an item from a temporary store (BROWSE-4, 2026-10-29), and the suite is part of the `mise run gate-full` merge gate.
 4. **Kumo Dev's debug socket.** Live tests drive Kumo Dev through its test commands and assert on state.
 
 ## The fake MEGA
@@ -39,7 +39,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - Kumo Dev is the build under test. It has its own bundle ID, app group, socket, item stores, keychain service name and Drives, and signs in only to the two test accounts in the login keychain (`kumo-test-mega`, `kumo-test-mega-2`). A test build never replaces the user's Kumo or sees their Account (ADR-0007, ADR-0010).
 - The user turns Kumo Dev on once, with the Enable button in its first Drive's Finder window. From then on every Drive it adds arrives enabled, even after a reinstall, so live tests add and remove Kumo Dev Drives, and sign-in and Remove Account run live. A test deletes any folder a removal preserves in `~/Library/CloudStorage/` (ADR-0007, `docs/research/drive-labels.md`).
 - Debug builds answer test commands on a second socket in the app group: wait until the Drive is stable, read an item's row, go offline, force an SDK reload or a catch-up, stop at a named point such as just before an upload commits, sign an Account in again, and save a Diagnostics export with names included. Release builds leave them out. Waiting uses `waitForStabilization`, then Kumo's own queue (ADR-0007, ADR-0011). For signing in again, the unsandboxed test runner reads the password from the login keychain.
-- The socket is `<app group>/kd.sock`, beside `kumo.sock`, and its typed protocol lives in `KumoLogic`. This ticket's commands are `signIn`, `driveStates`, `waitUntilStable`, `readRow`, `evictItem` (Finder's Remove Download for the download scenarios), `forceCatchUp`, `forceReload`, the FEED named stop point's `holdWorkingSetSignal` and `releaseWorkingSetSignal`, which hold and release one Drive's working-set signal, `uploadStates`, `setUploadSpeed`, `showQuitPrompt` and `quit`. `forceCatchUp` runs the same per-Account catch-up a wake or network change runs, timeout included; `forceReload` asks the SDK for the whole tree again and reconciles the store. `setUploadSpeed` caps the SDK's upload speed and, in debug builds only, also pauses and resumes uploads on a duty cycle when a native transfer ignores that cap; `showQuitPrompt` opens the Quit dialog for a live text check; `quit` calls the same `NSApplication.terminate` the dialog's Quit button does, and the app commits every SDK transfer cache in `applicationWillTerminate`. Later tickets add the rest. A debug build reads `DebugSwitches.json` in the app group, and each macOS 27 branch keeps `if #available(macOS 27, *), !forceMacOS26` at the branch site so the compiler's availability refinement stays.
+- The socket is `<app group>/kd.sock`, beside `kumo.sock`, and its typed protocol lives in `KumoLogic`. Its commands are `signIn`, `driveStates`, `waitUntilStable`, `readRow`, `evictItem` and `evictIdentifier` (Finder's Remove Download for the download scenarios, by path or by item identifier), `forceCatchUp`, `forceReload`, the FEED named stop point's `holdWorkingSetSignal` and `releaseWorkingSetSignal`, which hold and release one Drive's working-set signal, `placeItem` (a coordinated write into the Drive's Finder folder, which the sandboxed runner cannot make), `changeItem` (a rename or move through the same folder), `armEdit` (the next rename or move of an item answers another name or parent, for UPLOAD-1 and UPLOAD-2), `uploadStates`, `setUploadSpeed`, `showQuitPrompt` and `quit`. `forceCatchUp` runs the same per-Account catch-up a wake or network change runs, timeout included; `forceReload` asks the SDK for the whole tree again and reconciles the store. `setUploadSpeed` caps the SDK's upload speed and, in debug builds only, also pauses and resumes uploads on a duty cycle when a native transfer ignores that cap; `showQuitPrompt` opens the Quit dialog for a live text check; `quit` calls the same `NSApplication.terminate` the dialog's Quit button does, and the app commits every SDK transfer cache in `applicationWillTerminate`. Later tickets add the rest. A debug build reads `DebugSwitches.json` in the app group, and each macOS 27 branch keeps `if #available(macOS 27, *), !forceMacOS26` at the branch site so the compiler's availability refinement stays.
 - Two-writer scenarios use a test CLI built on Kumo's SDK adapter, signed in as its own session to either test account. MEGAcmd stays for seeding and inspecting by hand. The MEGA web app is for manual checks only.
 - Each `if #available(macOS 27, *)` branch gets a debug switch that forces the macOS 26 path, so tests cover both paths on this Mac, which runs macOS 27. System behaviour that differs on macOS 26 stays unobserved.
 
@@ -49,7 +49,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - `mise run test-stress` runs the logic suite 20 times and stops at the first failure, so the timing budgets can be checked under load before CI relies on them.
 - `mise run extension-tests` runs the extension class against temporary item stores, in a test process with no fileproviderd.
 - `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
-- `mise run live-reset` quits Kumo Dev, removes `kumo-debug` and every Account domain in its `Accounts.json`, and relaunches it so resume re-adds each Account's domain with the same identifier and item store. That recovery path is untested until its first real use.
+- `mise run live-reset` quits Kumo Dev, removes `kumo-debug` and every Account domain in its `Accounts.json`, and relaunches it so resume re-adds each Account's domain with the same identifier and item store. That recovery path is untested until its first real use (see [the stall's issue](https://github.com/ranokay/kumo/issues/131)).
 - `mise run live-tests` runs the live suite against Kumo Dev installed at `~/Applications/Kumo Dev/Kumo.app`. Add `-- --release-gate` to run the `large`-tagged scenarios. Add `-- --only OPEN-1,FEED` to run only the named scenarios and areas, which is how the merge gate runs the areas a change touches. It takes the live lock, builds and installs Kumo Dev from its own worktree, asks the running app for every Drive's `userEnabled` over the debug socket before any scenario work, and stops naming each turned-off Drive and its Finder folder. It reads `kumo-test-mega`'s password from the login keychain, sends it to the app's `signIn` command, and never retries a failed test. It saves `/usr/bin/log show --info` for the run window to `build/live/<run id>/kumo-window.log` beside its results.
 - `mise run cli -- list kumo-test-mega /Documents` signs in as its own session, lists that folder, and logs out; add `--recursive` to walk below it. `mise run cli -- versions kumo-test-mega "/Kumo tests/<run>/<file>"` lists a file's Version chain, current first, through MEGA's `getVersions`. `mise run cli -- sessions kumo-test-mega` lists the account's sessions, including the CLI's own. `mise run cli -- mkdir|add|version|rename|move|remove ...` are the write commands a second writer uses; `version` uploads a local file as a new Version of the file at the path. Each refuses any path outside `/Kumo tests/`, so the read-only fixtures cannot be changed or deleted. `scripts/run-live-tests.sh` builds this CLI before the live suite, and `KUMO_MEGA_CLI` overrides its path.
 - Each SDK or live run works only inside `/Kumo tests/<run id>/` in the test account's Cloud Drive, and deletes that folder for good when done. Each run first deletes run folders older than a day.
@@ -59,7 +59,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - A live run launches Kumo Dev and signs in once, and every test borrows that app. A test that quits Kumo Dev leaves the next one to launch it and sign in again. Each test first waits until the Drive is stable. A healthy Drive answers in a few seconds, so the run's first wait allows 90 seconds and later ones 120. Once a wait goes unanswered, every remaining test fails at once with that reason instead of waiting out its own limit.
 - Tests assert on state: the item store through the debug socket, `fileproviderctl evaluate`, the files on disk, and MEGA through the test CLI. They never assert on log lines. Each live run saves `/usr/bin/log show --info` for its window beside its results, outside `~/Library/CloudStorage/`.
 - The runner never retries a failed live test. A test that passes on a second try is waiting on the wrong thing, or Kumo has a race. A failed live test saves Kumo Dev's Diagnostics export, with names included, beside its results (ADR-0011).
-- On 2026-11-04 one live run left its Drive's `waitForStabilization` unanswered (`build/live/2026-11-04T16-12-26Z-live`). UPLOAD-3 was running, and its first `waitUntilStable` timed out at 18:17:53. fileproviderd had logged `FSTree stable` and `FPTree stable` at 18:16:14, then `waiting for db stabilization ... mode 0` and `waiting for engine stabilization`, and never logged `engine is stable and flushed`. The upload before it, UPLOAD-13, had committed at 18:16:13 after a 2 min 27 s `update-item`; the extension answered both `enumerateChanges` calls (`count=2`, then `count=0`) and had no call outstanding. The wait stayed unanswered across app and fileproviderd restarts and every later run's first wait (`16-20`, `16-27`, `16-36`, `16-41`) until the Drive was removed and the Account signed in again. The same UPLOAD-13 on `66b6a1c`, run from a temporary worktree, committed after a 58 s `update-item` and the next `waitUntilStable` answered in 3.5 s, so `origin/main` did not reproduce it in that run. The stuck state is fileproviderd's engine stabilization after a long edit, not a Kumo call: the only request Kumo had outstanding was `waitForStabilization` itself. Recovery by hand was removing the Drive's domain, the step Remove Account takes, then signing in again so a fresh Drive arrived, and the live suite then passed. `mise run live-reset` instead removes `kumo-debug` and every Account domain listed in Kumo Dev's `Accounts.json`, then relaunches Kumo Dev so resume adds each Account's domain back with the same `domainIdentifier` and item store. That re-add has not been run against this wedge, so it is untested until its first real use. An unanswered wait is a failed run, not a retry.
+- An unanswered wait is a failed run, not a retry. On 2026-11-04 one Drive's `waitForStabilization` stayed unanswered across restarts until the Drive was removed and the Account signed in again. [The stall's issue](https://github.com/ranokay/kumo/issues/131) holds what was seen and what to record when it happens again, including whether `mise run live-reset` recovers the Drive.
 - Scenarios that move the 602 MB video or another large file carry a `large` tag and run only at the release gate. Conflicts during a long upload use the debug stop point instead.
 
 ## Gates
@@ -135,116 +135,23 @@ Kumo's rule folds names the way the volume does, which
 MEGA's own byte-exact comparison, so a Mac file that differs from a MEGA item
 only in case or normalization is a collision and Finder renames it.
 
-CONF-10 and CONF-13 ran live on 2026-11-06 (`build/live/2026-11-06T19-02-54Z-live`):
+CONF-10, CONF-11 and CONF-13 ran live on 2026-11-06 and 2026-11-07, and
+[live-run-findings](research/live-run-findings.md) holds what each run showed.
+Three results shape the code:
 
-- CONF-10: the working-set signal was held while `kumo-mega add` put
-  `conflict-3F557879.txt` on MEGA and the store held it as `c4360c3f5e118cd6`.
-  The Mac's copy was then written into the Drive. fileproviderd bounced the
-  **Mac's file** to `conflict-3F557879 2.txt`, and the retry uploaded under that
-  name: the store and Finder held it there, `kumo-mega list` held both files,
-  `versions` printed one Version for each, and MEGA's item kept its name and
-  handle with no `update-item`. The earlier attempts renamed MEGA's item
-  instead; the run at `build/live/2026-11-06T18-09-20Z-live` has those
-  `bounce-item` and `create-item ... orig-name` lines, and the fixed retry is
-  the one that uses the system's free name.
-  The retry carries the **original** name, not the bounced one. On
-  `build/live/2026-11-06T21-08-55Z-live` (`d83a435`, CONF-10 passed) the window
-  log shows `extension received a create … name=conflict-<hash>.txt` at
-  23:09:18.268, then `app sent collision` (23:09:18.307), then the same create
-  again with the original name (23:09:18.324). Kumo uploaded under
-  `conflict-<hash> 2.txt` (`Transfer (UPLOAD) starting`, 23:09:18.355). Its
-  completion `c{15}B 2.txt` was applied to the Mac's file
-  (`FS snapshot mutation: update … n:"c{15}B 2.txt"`, 23:09:18.966). So the
-  retry needs `collided` and the free-name plan. `91fa237` had neither, so the
-  original-name retry collided on MEGA's own node again
-  (`app sent collision … identifier=b9e41a11a7ce342a` in
-  `build/live/2026-11-06T18-09-20Z-live/kumo-dev.log`), and fileproviderd then
-  bounced that node (`bounce-item(bounced:<b9e41a…>` in its window log). The
-  `2f43ca9` commit message says the retry carries the bounced name. That was
-  wrong, and this paragraph replaces it.
-- CONF-13: `merged-117616F3` merged under the MEGA folder's identifier
-  `bff1e9bea5a997d2`; MEGA held `mega.txt` with its original handle and one
-  Version, and `local.txt` beside it.
+- The system bounces the **Mac's file** to a free name and retries the create
+  under the **original** name, so the retry needs the pending row's `collided`
+  mark and the free-name plan (CONF-10).
+- MEGA stores a name in NFC, so a normalization pair is an exact-name pair on
+  MEGA. Which member a Version of such a pair replaces is not decided by the
+  name, and the cause is unknown; the contract asserts only that one member is
+  replaced (MEGA-20), and CONF-15's rename keeps a save away from the other.
+- A write to a Placeholder waits for its contents, so the live harness reads a
+  Placeholder and waits for `isDownloaded` before it writes.
 
-CONF-11 ran live on `build/live/2026-11-06T21-06-23Z-live`, on `d83a435` (the
-save rename of CONF-15 included). All three pairs reached the store, and Finder
-showed both items of each: one of each pair bounced on disk (`Case-… 2.txt`,
-`café-… 2.txt`, `duplicate-… 2.txt`). MEGA held both names and handles, which
-`kumo-mega list` checked by bytes. The store rows kept MEGA's names, and nothing
-changed on disk after a 5 s wait. Each pair's Finder rename reached the store and
-MEGA with the same identifier and handle, and the other item stayed untouched
-(`modify received … flag=true flag=false flag=false` at the rename, in the
-window log). The first save of each exposed file renamed it to a free name
-first (CONF-15); a second save of the same file was an ordinary Version. A
-control placeholder that no clash touches also took a Version. Earlier runs:
-`build/live/2026-11-06T20-38-44Z-live` passed all three pairs before the CONF-15
-rename (`d0ae907`), and `build/live/2026-11-06T20-18-13Z-live` failed at the
-first edit, because a write to a placeholder waits for its contents. The
-harness now reads a placeholder and waits for `isDownloaded` before the write
-(`materialize`, LiveTests/NameCollisionLiveTests.swift).
-
-Run `build/live/2026-11-07T00-36-00Z-live` (`5d57e94`, `CONF,MOVE,UPLOAD`) failed
-CONF-11 at the normalization pair, and the cause was a harness race. Its on-disk
-snapshot listed the second item as `temporary-E30462ED.txt` while MEGA already
-held `café-FE855D46.txt`, so the harness took that item for the local one. By
-the time `checkFinderRename` renamed it, the file had moved on, and the app
-answered `NSCocoaErrorDomain 4`, the source does not exist
-(`kumo-dev.log`, 02:40:22). The harness now waits for the on-disk names to hold
-still for three seconds before it reads the local item, and each pair records
-its own failure, so the other pairs still run.
-
-That run's window log was deleted by the runner's secret check.
-
-MOVE-2 also failed once in that run, with `b020452378d81336 never reached the
-Trash` (`EditLiveTests.swift`). Its window log is gone, so the cause is
-unexplained. The later runs on `4dcc268`, `build/live/2026-11-07T06-11-10Z-live`
-and `build/live/2026-11-07T06-21-07Z-live`, passed MOVE-2. This is recorded as
-a single unexplained failure, not as a fix.
-
-Fetch times in that run, from `kumo-dev.log`: `fetchContents` answered 02:39:31.662
-and the download finished at 02:39:32.003 for the control (0.34 s); the clash
-files took 0.28 s and 0.40 s (02:39:51 and 02:39:57). No `reqstat` retry (CURLcode
-90) falls between 02:39:31 and 02:39:58. The retries cluster at 02:36 to 02:38,
-during earlier tests. The 240 s allowance in `materialize` was not used.
-
-A real Finder rename was not performed on this run. The Mac's screen was locked
-(`CGSSessionScreenIsLocked` true), so the rename was refused, and Kumo cannot
-drive Finder until the user unlocks it. The debug `changeItem` rename is not a
-Finder rename. Its only evidence is the system's `modifyItem` with `.filename`
-set (`modify received … flag=true flag=false flag=false`, run
-`build/live/2026-11-06T21-06-23Z-live`). A rename made in Finder itself is
-untested.
-
-On the SDK, MEGA stores a name in NFC: an NFD upload is stored as NFC, so the
-normalization pair is an exact-name pair on MEGA, which is why both live names
-print as `café-…`. MEGA-20 records which node each Version replaces. Every upload carries
-its own bytes, so the SDK cannot take it for a duplicate. The `sdk-tests` run on
-`4dcc268` (gate log `20261107T060620Z-98deb7b861ec`) gave, for each row, two
-Versions per account, one per member:
-- case: the named member in all four.
-- normalization: the named member in three of four. The first account's
-  member 0 replaced the other member.
-- exact: the named member in one of four. The other member in three.
-
-At most one member was replaced in every row. The normalization and exact pairs
-carry one name on MEGA, so the name does not say which member a Version replaces,
-and the cause is unknown. The contract asserts only that one member is replaced
-for those rows. CONF-15 renames the saved file before its upload, so a save does
-not reach the other member.
-
-The earlier table (`3bbce73`) uploaded identical bytes. Its refusals and its
-case rows measured the SDK's duplicate detection, not the landing rule. The fake
-keeps each spelling as sent, so it cannot hold an exact pair, and its
-normalization member lands on the first matching node. The contract asserts
-only what each row can show.
-
-FEED ran live on this branch's head and on `092de8f` on 2026-11-06. Head
-(`build/live/2026-11-06T18-50-36Z-live`) and base
-(`build/live/2026-11-06T19-33-38Z-live`) both passed FEED-1, FEED-2, FEED-3,
-FEED-4, FEED-5 and FEED-14; the CLI add reached Finder in 0.09 s on head and
-0.45 s on base. The second-writer feed therefore works on both, so the missing
-CONF-11 rows were the test's own path bug, not the environment, and no forced
-reload belongs in these scenarios.
+Two things are untested: a rename made in Finder itself for CONF-11, where the
+only evidence is the system's `modifyItem` with `.filename` set, and the cause
+of one MOVE-2 failure on 2026-11-07 whose log was lost.
 
 ### SHARE: Shared folders and Access levels
 
@@ -303,24 +210,14 @@ From ADR-0012, which leaves these to Kumo Dev because the header leaves them ope
 | UPLOAD-17 | Kumo holds one `PreventUserIdleSystemSleep` assertion while any Account's upload runs and releases it when none does | Logic |
 | UPLOAD-18 | Quitting Kumo Dev during a 128 MB upload lets the extension start it again, and the SDK resumes the upload at the bytes it already sent | Logic, Extension, Live |
 
-UPLOAD-5 measured 2026-11-01: with `NSExtensionFileProviderUploadPipelineDepth` absent from the extension's Info.plist, eight 8 MB files placed at once ran at most 4 uploads at a time (`build/live/2026-11-01T05-52-05Z-live/kumo-window.log`). The system's default is 4, and Kumo sets 4 explicitly; the download depth stays 8.
+UPLOAD-1 to UPLOAD-5, UPLOAD-17 and UPLOAD-18 ran live between 2026-11-01 and 2026-11-04, and [live-run-findings](research/live-run-findings.md) holds each run. What they settled:
 
-UPLOAD-3, UPLOAD-4 and UPLOAD-18 ran live on 2026-11-04. Kumo Dev's `setUploadSpeed` command caps the SDK with `setMaxUploadSpeed`; the pinned SDK's native transfer ignored that cap in these runs, so the debug command also pauses and resumes uploads on a 10-second duty cycle, compiled out of release builds. The upload still reported progress inside Kumo's 30-second stall rule.
-
-- UPLOAD-4 (`build/live/2026-11-04T11-12-30Z-live`): a 256 MB file at 128 KB/s ran for 2724.7 s without an interruption. The system neither failed the call nor fetched the file again, so a slow upload that keeps reporting progress is fine.
-
-- UPLOAD-3 (`build/live/2026-11-04T17-03-46Z-live`): a 64 MB file at the 1 MB/s throttle kept its create call open. Saving the file again blocked the write until the first call ended (130.6 s after the first observation), then the second, smaller content became the current Version. The row and `kumo-mega list` held the second bytes; the first save was never replaced while its call was open.
-- UPLOAD-18 (`build/live/2026-11-04T17-03-46Z-live`): a 128 MB upload was throttled until `uploadStates` last saw 1,310,720 bytes, then Kumo Dev was quit through its own quit path. The extension started it again (a new pid answered within 0.6 s; the extension logged `app relaunched for an open upload`). `uploadStates` reported the SDK resumed at the same 1,310,720 of 134,217,728 bytes, and the upload committed at handle `000003bc59563c72` without starting from zero.
-
-UPLOAD-17 and the Quit wording were observed in Kumo Dev on 2026-11-04 while a 256 MB upload ran (`build/live/2026-11-04T11-12-30Z-live`):
-
-- `pmset -g assertions` listed `pid 96207(Kumo): … PreventUserIdleSystemSleep named: "Kumo is uploading a file to MEGA"` (`pmset-during-upload.txt`), and the assertion was gone once the upload finished (`pmset-after-upload.txt`).
-- The Quit dialog read "Quit Kumo Dev? … Kumo Dev will start again to finish 1 unfinished upload." (`quit-dialog.txt`, `quit-dialog.png`). Choosing Keep Running left the upload running.
-
-UPLOAD-1 and UPLOAD-2 ran live on 2026-11-01 (`build/live/2026-11-01T11-25-50Z-live`). A Kumo Dev-only debug command arms the next rename or move of an item to apply another name or existing parent on MEGA and return it, so each run proves what the header leaves open:
-
-- UPLOAD-1: the rename asked for `upload1-FA7BC3B8.txt-asked.txt`, the armed answer was `upload1-FA7BC3B8.txt-returned.txt`, and Finder moved the file to the returned name. The old path was gone, `evaluate` reported the returned name and the item's identifier, and `kumo-mega list` showed MEGA holding the returned name.
-- UPLOAD-2: the move asked for `asked-47A393/`, the armed answer was `hidden-28A198/target-36356E/`, a folder the test CLI created under a folder no Finder window had opened. Finder moved the file into that parent on disk, the store row named it, and `kumo-mega list` showed MEGA holding it there.
+- UPLOAD-1, UPLOAD-2: Finder moves the file on disk to the name or parent a completion returns, including a parent no Finder window had opened.
+- UPLOAD-3: a second save blocks until the first save's call ends, then becomes the current Version.
+- UPLOAD-4: the system does not interrupt a slow upload that keeps reporting progress. A 256 MB file at 128 KB/s ran for 2724.7 s.
+- UPLOAD-5: the system's default is 4 upload slots. Kumo sets 4 explicitly, and the download depth stays 8.
+- UPLOAD-17: `pmset -g assertions` listed Kumo's `PreventUserIdleSystemSleep` assertion while an upload ran, and it was gone once the upload finished.
+- UPLOAD-18: after a quit, the extension starts Kumo again and the SDK resumes the upload at the bytes it already sent.
 
 After an upload the system propagates the local modification date as a `modifyItem` with no content. Kumo acknowledges it with its own row and no second upload, and a rename or move without content applies on MEGA (UPLOAD-8, MOVE-1).
 
@@ -335,11 +232,7 @@ From [Renames, moves and the Trash apply on MEGA](https://github.com/ranokay/kum
 | MOVE-3 | `rm` and Delete Immediately outside the Trash move the item to the Rubbish Bin; only deleting from the Trash deletes it for good, descendants included | Logic, Extension, Live |
 | MOVE-4 | A rename, move, trash or bin-delete MEGA hasn't answered in 10 seconds fails its call with `serverUnreachable` while the request carries on | Logic |
 
-MOVE-1, MOVE-2 and MOVE-3 passed live on 2026-11-01 (`build/live/2026-11-01T11-25-50Z-live`): a rename and a move in Finder, a move to the Trash that reached the Rubbish Bin, a move out of the Trash through fileproviderd that restored it, an `rm` that moved an item to the bin, and a delete from the Trash that deleted it for good. Each was checked with `kumo-mega list` or `kumo-mega rubbish`. The Finder check used `rm` and Option-Cmd-Delete on an already-trashed item. Delete Immediately **outside** the Trash was not run in real Finder; the live test covers that case through `FileManager.removeItem`, which reaches the same `deleteItem` call.
-
-Finder in the real UI enables **File > Put Back** for Kumo's trashed items because they report `.allowsTrashing`; without that bit the menu item is greyed out (`docs/research/put-back.md`). A real Finder Put Back on 2026-11-04 issued `modifyItem` with only `parentItemIdentifier` changed and the original folder as the parent, and the app moved the item on MEGA; `kumo-mega list` then showed it back under `Kumo tests` and `kumo-mega rubbish` no longer held it. The same move out still arrives through fileproviderd when a caller moves an item out of the Trash; MOVE-2 drives that call from the domain's Trash folder.
-
-The other two calls were made in the real Finder on 2026-11-01. Cmd-Delete on `/Kumo tests/finder-check/budget.csv` arrived as `app received socket request answer=modify` and `app changed an item … flag=true`, and `kumo-mega rubbish` then listed the file with its handle under the Rubbish Bin. Option-Cmd-Delete on that trashed item, confirmed in Finder's alert, arrived as `app received socket request answer=delete` and `app deleted an item for good`, after which `kumo-mega rubbish` no longer listed it. The app log lines are in `/usr/bin/log show --info --predicate 'subsystem == "dev.ranokay.kumo.dev"'` around 13:31 and 13:48.
+MOVE-1, MOVE-2 and MOVE-3 passed live on 2026-11-01, and Cmd-Delete, Option-Cmd-Delete and Put Back were made in the real Finder; [live-run-findings](research/live-run-findings.md) holds the runs. Finder enables **File > Put Back** for Kumo's trashed items because they report `.allowsTrashing` (`docs/research/put-back.md`), and a Put Back arrives as a `modifyItem` with only `parentItemIdentifier` changed. Delete Immediately **outside** the Trash was not run in real Finder: the live test covers it through `FileManager.removeItem`, which reaches the same `deleteItem` call.
 
 ### TRANSFER: Pause and Cancel
 
@@ -496,6 +389,7 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-17 | A rename and a move keep the node's handle and change its name or parent | Logic, SDK |
 | MEGA-18 | The Rubbish Bin is a root beside the Cloud Drive; a move into it and back keeps the handle | Logic, SDK |
 | MEGA-19 | Two files in one folder whose names differ only in case, and a second pair that differ only in Unicode normalization, are both listed by `children` with their exact names | Logic, SDK |
+| MEGA-20 | A new Version uploaded under one member's name of a pair that clashes on the Mac replaces exactly one member: the named one for a case pair, and either one for a normalization or exact pair, which carry one name on MEGA | Logic, SDK |
 
 ## Measured once
 
@@ -530,11 +424,9 @@ The user runs it at the release gate.
 | MAN-1 | Hover over a badge with the pointer. Its tooltip lists every state the item has. | [#19](https://github.com/ranokay/kumo/issues/19), [#20](https://github.com/ranokay/kumo/issues/20) |
 | MAN-2 | Install the release build, then open and save one file in your own Drive. Kumo Dev has a different bundle ID and app group, so this is the only check of the release build's signing and container. | ADR-0007 |
 
-## Left to the build
+## Settled during the build
 
 - `waitForStabilization` works for a Personal Team signed app. Measured 2026-10-30 on macOS 27.2 (26B5091g) with Kumo Dev signed by `Apple Development: apple@ranokay.com`, no provisioning profile: the live suite's `waitUntilStable` answered in 0.44 s, and the app logged `drive stabilized id=06ea9fe1-7395-430d-b204-da6106d4c31c` (`build/live/2026-10-30T09-24-20Z-live/kumo-window.log`). Live waits call it with a timeout, then wait Kumo's pending work, and fail at the timeout; the runner does not poll.
 - The extension class runs in a test process outside fileproviderd (measured 2026-10-29). `KumoExtensionTests` instantiates `KumoFileProviderExtension` under `xctest`, lists a folder and looks up an item from a temporary store, so the Extension layer stays and its suite runs in the `mise run gate-full` merge gate.
 - Kumo Dev's bundle ID is `dev.ranokay.kumo.dev`. Its app group is `2W2K6387KJ.group.dev.ranokay.kumo.dev`; the socket and item store live in that group, and its keychain service is `dev.ranokay.kumo.dev.session`.
-- `.swiftlint.yml` turns off the layout rules swift-format owns (`closing_brace`, `closure_parameter_position`, `colon`, `comma`, `control_statement`, `empty_enum_arguments`, `empty_parameters`, `empty_parentheses_with_trailing_closure`, `leading_whitespace`, `line_length`, `opening_brace`, `return_arrow_whitespace`, `statement_position`, `trailing_comma`, `trailing_semicolon`, `trailing_whitespace`, `vertical_parameter_alignment`, `vertical_whitespace`), adds the seven opt-in rules above, and runs `unused_import` and `unused_declaration` from the `mise run gate-full` compiler log. It keeps SwiftLint's default metrics: `file_length` 400/1000, `function_body_length` 50/100, `type_body_length` 250/350, `cyclomatic_complexity` 10/20, `function_parameter_count` 5/8, `nesting` 1/2 and `large_tuple` 2/3.
 - MEGA-10 cancels the first test account's 602 MB `/Videos/large-test-pattern.mp4`, because a cancel needs a download still running. `kumo-test-mega-2` has no file large enough (its largest sample is 183,681 bytes), so the SDK suite runs MEGA-10 against the first account only, and the fake suite runs it against the first account's fixture. MEGA-9 runs against both accounts.
-- `mise run check` runs only the platform-independent steps, and the Check workflow's Linux job calls it. `mise.toml` marks the macOS-only tools with `os = ["macos"]`, so the Linux install skips them; the Check workflow's `swift` job runs `mise run check-swift` on `macos-26`. The fast local gate is `mise run pre-push`, and the merge gate is `mise run gate-full`.

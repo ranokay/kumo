@@ -2,6 +2,8 @@
 
 Read the matching note before re-investigating MEGA, the MEGA SDK, File Provider, Finder, signing or diagnostics.
 
+Spike code is not on `main`. A note that names a path under `spikes/` means that path at the tag `archive/spikes`, unless it names a `research/` or `prototype/` branch. `git worktree add ../kumo-spikes archive/spikes` checks the tag out beside this checkout.
+
 - `docs/research/air-live-drive.md` covers how Air Live Drive (the closest existing product) and MEGAsync integrate with Finder, and which File Provider features Air Live Drive lacks.
 - `docs/research/mega-sdk.md` covers MEGA SDK facts: license, Swift package, ranged reads, thumbnails, change feed.
 - `docs/research/signing.md` covers which signatures macOS accepts for a File Provider and which keychain that signing allows (spikes in `spikes/fp-signing/` and `spikes/keychain-session/`).
@@ -24,4 +26,6 @@ Read the matching note before re-investigating MEGA, the MEGA SDK, File Provider
 - `docs/research/fp-partial-content.md` covers which reads of a Placeholder call `fetchPartialContents`, what the system asks for and keeps on disk, what a larger range and a read-ahead do for video playback, the failure when two readers share a file, and what errors, new versions, Remove Download and Keep Downloaded do to a partly downloaded file (prototype on the branch `prototype/fp-partial-content`).
 - `docs/research/mega-gfx-processor.md` covers handing the MEGA SDK a graphics processor on macOS: why the bindings can't, what an ImageIO and QuickLook processor costs per file, which uploads get images, and the images the SDK adds on download (spike on the branch `research/mega-gfx-processor`).
 - `docs/research/mega-streaming.md` covers how `startStreaming` fetches a byte range, its speed, memory and Download limit, and the SDK's file service.
+- `docs/research/apfs-name-folding.md` covers how APFS on the Drive's volume folds names: which pairs it treats as one name by case and by Unicode normalization, and the test that measured it (MEASURE-5).
+- `docs/research/live-run-findings.md` covers what Kumo Dev's live runs and the checks in the real Finder showed for name collisions (CONF-10, CONF-11, CONF-13), uploads (UPLOAD-1 to UPLOAD-5, UPLOAD-17, UPLOAD-18) and renames, moves and the Trash (MOVE-1 to MOVE-3), with each run's folder and log lines.
 - `docs/research/app-group-socket.md` covers whether the sandboxed extension reaches the sandboxed app over a Unix-domain socket in the app group under Personal Team signing, and how Kumo Dev's debug Drive proved it.

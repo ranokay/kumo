@@ -13,7 +13,5 @@ Kumo.xcodeproj/
 # Kumo's link to the shared MEGA SDK build
 /vendor/
 
-# spike build output
-spikes/*/out-*/
 # Claude Code agent worktrees
 .claude/worktrees/
