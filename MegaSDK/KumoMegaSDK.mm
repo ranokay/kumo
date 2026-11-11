@@ -1749,10 +1749,10 @@ NSString *KumoUserAgent() {
   return _state->activeUploadPaths.find(key) != _state->activeUploadPaths.end();
 }
 
-- (void)cancelActiveUploadAtPath:(NSString *)path {
+- (BOOL)cancelActiveUploadAtPath:(NSString *)path {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   if (!api) {
-    return;
+    return NO;
   }
   int tag = -1;
   {
@@ -1760,11 +1760,12 @@ NSString *KumoUserAgent() {
     std::lock_guard<std::mutex> lock(_state->activeMutex);
     auto found = _state->activeUploadTags.find(key);
     if (found == _state->activeUploadTags.end()) {
-      return;
+      return NO;
     }
     tag = found->second;
   }
   api->cancelTransferByTag(tag);
+  return YES;
 }
 
 - (BOOL)setUploadSpeedLimit:(long long)bytesPerSecond {

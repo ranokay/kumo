@@ -150,14 +150,35 @@ extension MegaSDKAdapter {
 
   /// Stops the SDK transfer at `path` and returns once its finish has arrived,
   /// so a new run cannot start while the old transfer still occupies the path.
+  ///
+  /// The wait resumes on three paths: the transfer's finish callback, no cancel
+  /// having been sent because the client is shut down or holds no transfer at
+  /// the path, and `shutdown` while the finish is awaited.
   public func cancelActiveUpload(at path: URL) async {
     let key = path.path
-    let registered = uploadActivity.withLock { activity -> Bool in
-      guard activity[key] != nil else { return false }
-      client.cancelActiveUpload(atPath: key)
-      return true
+    let sent = uploadActivity.withLock { activity -> Bool? in
+      guard activity[key] != nil else { return nil }
+      return client.cancelActiveUpload(atPath: key)
     }
-    guard registered else { return }
+    guard let sent else { return }
+    guard sent else {
+      // No transfer will report a finish, so this ends the upload the way a
+      // cancelled transfer's callback would.
+      resumedUploadFinished(
+        path: key,
+        node: MegaHandle(MegaSDKAdapter.megaInvalidHandle),
+        total: 0,
+        cancelled: true,
+        failure: nil
+      )
+      return
+    }
+    await waitForUploadFinish(key)
+  }
+
+  /// Parks until the upload at `key` reports its finish. Returns at once when
+  /// the finish already arrived.
+  func waitForUploadFinish(_ key: String) async {
     await withCheckedContinuation { continuation in
       let waiting = uploadActivity.withLock { activity in
         guard activity[key] != nil else { return false }
@@ -201,6 +222,20 @@ extension MegaSDKAdapter {
       uploadThrottle = nil
     #endif
     client.shutdown()
+    // The client has joined its thread, so no transfer runs in this process
+    // or reports a finish after this. A cancel still waiting for one returns
+    // now, and one that arrives later finds no upload to wait on. The SDK's
+    // cache keeps the transfers for the next start.
+    let waiters = uploadActivity.withLock { activity -> [CheckedContinuation<Void, Never>] in
+      activity.removeAll()
+      return uploadFinishWaiters.withLock { waiting in
+        defer { waiting.removeAll() }
+        return waiting.values.flatMap { $0 }
+      }
+    }
+    for waiter in waiters {
+      waiter.resume()
+    }
   }
 
   // The protocol's cancel is async; the SDK call is synchronous.
