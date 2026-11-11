@@ -125,6 +125,15 @@ enum ItemStoreDatabase {
     _ = try step(statement, in: handle)
   }
 
+  /// The schema version the store was last migrated to, or 0 for a store that
+  /// predates the stamp.
+  static func userVersion(_ handle: OpaquePointer) throws -> Int32 {
+    let statement = try prepare(handle, "PRAGMA user_version")
+    defer { sqlite3_finalize(statement) }
+    guard try step(statement, in: handle) else { return 0 }
+    return sqlite3_column_int(statement, 0)
+  }
+
   /// Adds the change-journal column to a store written before this ticket.
   /// A fresh store gets it from `schema`; an older one keeps its rows at
   /// sequence 1, which is below every change this ticket writes.

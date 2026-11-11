@@ -6,6 +6,12 @@ import SQLite3
 /// MEGA change batch as one journal transaction (ADR-0004). Every write opens
 /// its own connection, so no SQLite handle crosses an isolation boundary.
 public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_length
+  /// The schema this build writes, kept in the store's `user_version`. A store
+  /// stamped with it needs no migration, so opening a writer costs one pragma
+  /// read instead of the whole schema and a probe per added column. Raise it
+  /// with every change to `ItemStoreDatabase.schema` or to `migrate`.
+  public static let schemaVersion: Int32 = 1
+
   public let url: URL
 
   public init(url: URL) throws {
@@ -17,7 +23,27 @@ public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_l
 
     let handle = try ItemStoreDatabase.open(url, readOnly: false)
     defer { sqlite3_close(handle) }
+    guard try ItemStoreDatabase.userVersion(handle) < Self.schemaVersion else { return }
+    // WAL can't be set inside a transaction, and it persists in the file.
     try ItemStoreDatabase.execute(handle, "PRAGMA journal_mode=WAL")
+    // One writer migrates at a time: a second one waits here, then finds the
+    // store stamped.
+    try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
+    do {
+      if try ItemStoreDatabase.userVersion(handle) < Self.schemaVersion {
+        try migrate(handle)
+        try ItemStoreDatabase.execute(handle, "PRAGMA user_version = \(Self.schemaVersion)")
+      }
+      try ItemStoreDatabase.execute(handle, "COMMIT")
+    } catch {
+      try? ItemStoreDatabase.execute(handle, "ROLLBACK")
+      throw error
+    }
+  }
+
+  /// Creates a new store's tables and brings an older store up to this build's
+  /// schema. Every step is safe to repeat on a store that already has it.
+  private func migrate(_ handle: OpaquePointer) throws {
     try ItemStoreDatabase.execute(handle, ItemStoreDatabase.schema)
     try ItemStoreDatabase.addSequenceColumnIfNeeded(handle)
     try ItemStoreDatabase.addColumnIfNeeded(

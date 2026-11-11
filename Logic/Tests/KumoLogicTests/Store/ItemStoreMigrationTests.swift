@@ -42,6 +42,37 @@ struct ItemStoreMigrationTests {
     #expect(try reader.item(at: ["new.txt"]) != nil)
   }
 
+  @Test("a new store and a migrated one are stamped with the schema version")
+  func storesAreStampedWithTheSchemaVersion() throws {
+    let directory = try makeTemporaryDirectory("store-stamp")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fresh = directory.appendingPathComponent("fresh.sqlite")
+    _ = try ItemStoreWriter(url: fresh)
+    #expect(userVersion(fresh) == ItemStoreWriter.schemaVersion)
+
+    let old = directory.appendingPathComponent("old.sqlite")
+    try writeOldStore(url: old, root: MegaHandle(0xA100), identifier: ItemIdentifier(rawValue: 1))
+    #expect(userVersion(old) == 0, "the old store fixture is already stamped")
+    _ = try ItemStoreWriter(url: old)
+    #expect(userVersion(old) == ItemStoreWriter.schemaVersion)
+  }
+
+  @Test("a stamped store is opened without running the migration again")
+  func aStampedStoreIsNotMigratedAgain() throws {
+    let directory = try makeTemporaryDirectory("store-stamped")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    _ = try ItemStoreWriter(url: url)
+    // A table the migration would create again if it ran.
+    execute(url, "DROP TABLE version_halves")
+
+    _ = try ItemStoreWriter(url: url)
+
+    #expect(
+      !tableExists(url, "version_halves"),
+      "opening a stamped store ran the schema again")
+  }
+
   @Test func anOldStoreGainsVersionHalves() throws {
     let directory = try makeTemporaryDirectory("store-version-migration")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -165,5 +196,33 @@ struct ItemStoreMigrationTests {
       sqlite3_free(message)
       Issue.record("old store failed: \(text)")
     }
+  }
+
+  private func userVersion(_ url: URL) -> Int32 {
+    query(url, "PRAGMA user_version") { sqlite3_column_int($0, 0) } ?? 0
+  }
+
+  private func tableExists(_ url: URL, _ name: String) -> Bool {
+    query(url, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '\(name)'") { _ in
+      true
+    } ?? false
+  }
+
+  private func execute(_ url: URL, _ sql: String) {
+    var handle: OpaquePointer?
+    #expect(sqlite3_open(url.path, &handle) == SQLITE_OK)
+    defer { sqlite3_close(handle) }
+    #expect(sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK)
+  }
+
+  private func query<T>(_ url: URL, _ sql: String, _ read: (OpaquePointer) -> T) -> T? {
+    var handle: OpaquePointer?
+    #expect(sqlite3_open(url.path, &handle) == SQLITE_OK)
+    defer { sqlite3_close(handle) }
+    var statement: OpaquePointer?
+    #expect(sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK)
+    defer { sqlite3_finalize(statement) }
+    guard sqlite3_step(statement) == SQLITE_ROW, let statement else { return nil }
+    return read(statement)
   }
 }
