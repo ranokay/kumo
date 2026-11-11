@@ -15,3 +15,9 @@ Kumo.xcodeproj/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+
+#Ignore vscode AI rules
+.github/instructions/codacy.instructions.md
+
+.vscode/
