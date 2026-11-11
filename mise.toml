@@ -30,11 +30,11 @@ description = "Run every platform-independent check over the whole tree, as CI d
 run = "hk check --all"
 
 [tasks.lint-swift]
-description = "Lint every tracked Swift file outside spikes with swift-format and SwiftLint"
+description = "Lint every tracked Swift file with swift-format and SwiftLint"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
-git ls-files -z '*.swift' ':(exclude)spikes/**' | xargs -0 xcrun swift-format lint --strict
+git ls-files -z '*.swift' | xargs -0 xcrun swift-format lint --strict
 swiftlint lint --strict
 """
 

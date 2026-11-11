@@ -1,6 +1,6 @@
 # Logs and diagnostics
 
-Tested on 2026-10-22 and 2026-10-23 on macOS 27.2 with Xcode 27. The SDK facts come from MEGA SDK v10.21.0 (the clone in `spikes/mega-sdk-cli/vendor/sdk-cmake`; paths below are relative to it) and a throwaway copy of the `spikes/mega-sdk-cli` tool run against both test accounts. The sandbox facts come from small command-line tools and one app bundle, sandboxed, signed with the Personal Team identity without a provisioning profile, and run from `/tmp`. Neither throwaway tool was kept. What Kumo does with these facts is decided in [What does Export Diagnostics collect, and what must it redact?](https://github.com/ranokay/kumo/issues/27) and ADR-0011.
+Tested on 2026-10-22 and 2026-10-23 on macOS 27.2 with Xcode 27. The SDK facts come from MEGA SDK v10.21.0 (paths below are relative to its source tree, which `mise run mega-sdk` keeps at `~/Library/Caches/dev.ranokay.kumo/megasdk/src/sdk-<commit>`) and a throwaway copy of the `spikes/mega-sdk-cli` tool, from the tag `archive/spikes`, run against both test accounts. The sandbox facts come from small command-line tools and one app bundle, sandboxed, signed with the Personal Team identity without a provisioning profile, and run from `/tmp`. Neither throwaway tool was kept. What Kumo does with these facts is decided in [What does Export Diagnostics collect, and what must it redact?](https://github.com/ranokay/kumo/issues/27) and ADR-0011.
 
 ## MEGA SDK logging
 

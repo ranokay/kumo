@@ -6,10 +6,7 @@ import "package://github.com/jdx/hk/releases/download/v2.8.0/hk@2.8.0#/Builtins.
 // Swift files; the pre-push hook runs the fast macOS gate in mise.toml.
 local linters = new Mapping<String, Step> {
   ["typos"] = Builtins.typos
-  ["shellcheck"] = (Builtins.shellcheck) {
-    // The spike scripts are zsh, which shellcheck can't read.
-    exclude = List("spikes/**")
-  }
+  ["shellcheck"] = Builtins.shellcheck
   ["jactionlint"] = Builtins.jactionlint
   ["pkl"] = Builtins.pkl
   ["no-em-dash"] {
@@ -27,12 +24,10 @@ hooks {
     steps = (linters) {
       ["swift-format"] {
         glob = "**/*.swift"
-        exclude = List("spikes/**")
         check = "xcrun swift-format lint --strict {{files}}"
       }
       ["swiftlint"] {
         glob = "**/*.swift"
-        exclude = List("spikes/**")
         check = "swiftlint lint --strict --quiet {{files}}"
       }
       ["gitleaks"] = (Builtins.gitleaks) { scan = "staged" }
@@ -60,8 +55,8 @@ hooks {
   }
   ["check"] {
     steps = (linters) {
-      // Scan committed history, not the directory: the gitignored SDK and vcpkg
-      // trees under spikes/*/vendor hold thousands of false positives.
+      // Scan committed history, not the directory, so the gitignored build
+      // output and the linked SDK are never scanned.
       ["gitleaks"] = (Builtins.gitleaks) {
         check { command { argv = List("gitleaks", "git", "--redact", "--verbose", "--no-banner", ".") } }
       }

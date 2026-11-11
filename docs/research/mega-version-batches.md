@@ -21,7 +21,7 @@ nodes together:
   `docs/research/mega-node-handles.md` records from the SDK's parser test.
 - Versioning off: the old node removed and the new node added.
 
-The raw output is `spikes/version-batches/results-2026-11-01.txt`.
+The raw output is `spikes/version-batches/results-2026-11-01.txt` at the tag `archive/spikes`.
 
 ## What it means for Kumo
 
@@ -39,8 +39,8 @@ The raw output is `spikes/version-batches/results-2026-11-01.txt`.
 
 ## Method
 
-The spike in `spikes/version-batches/` is a standalone xcodegen test bundle; it
-is outside the app's targets and every gate. `./run.sh` builds the cached SDK,
+The spike in `spikes/version-batches/`, at the tag `archive/spikes`, is a
+standalone xcodegen test bundle; it is outside the app's targets and every gate. `./run.sh` builds the cached SDK,
 generates its project and runs its one test.
 
 - Two `MegaSDKAdapter`s sign in as `kumo-test-mega` in the same process: a
@@ -61,6 +61,9 @@ The test accounts' sessions are ordinary `MegaSDKAdapter` sessions; the harness
 logs both out when it finishes.
 
 ## Rerun
+
+From a checkout of the tag `archive/spikes`, which builds the harness against
+the adapter as it stood at that tag:
 
 ```sh
 spikes/version-batches/run.sh

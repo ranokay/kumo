@@ -1,6 +1,6 @@
 # Signing a File Provider without a paid developer account
 
-Tested on 2026-10-15 on macOS 27 (Darwin 27.2), Xcode 27.0, with the spike in `spikes/fp-signing/`.
+Tested on 2026-10-15 on macOS 27 (Darwin 27.2), Xcode 27.0, with the spike in `spikes/fp-signing/` at the tag `archive/spikes`.
 
 ## Result
 
@@ -20,7 +20,7 @@ Kumo's app and extension share the item stores, the socket and the staging folde
 
 ## Keychain
 
-Tested on 2026-10-22 on macOS 27.2 with the spike in `spikes/keychain-session/`, a sandboxed app signed the same way, with an app group and no provisioning profile.
+Tested on 2026-10-22 on macOS 27.2 with the spike in `spikes/keychain-session/` at the tag `archive/spikes`, a sandboxed app signed the same way, with an app group and no provisioning profile.
 
 - Only the file-based login keychain works. `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate` and `SecItemDelete` all succeed from the sandbox.
 - The data protection keychain (`kSecUseDataProtectionKeychain`) fails with `errSecMissingEntitlement` (-34018), with or without the app group as `kSecAttrAccessGroup`. secd ignores the app-group entitlement "because of invalid application signature or incorrect provisioning profile".

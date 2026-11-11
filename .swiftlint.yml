@@ -37,7 +37,6 @@ analyzer_rules:
 excluded:
   - build
   - Logic/.build
-  - spikes
 
 file_length:
   warning: 400

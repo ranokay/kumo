@@ -1,6 +1,6 @@
 # Building and running the MEGA SDK on macOS
 
-Tested on 2026-10-16 on macOS 27.2 (Apple M3 Pro, 11 cores), Xcode 27.0 and Swift 6.4, against MEGA SDK v10.21.0 (`d1c0cb76`). The CMake and vcpkg build was tested on 2026-10-22 on the same Mac, with CMake 4.4.4 and vcpkg at `788afd74` (tool version 2026-09-26). The spike is in `spikes/mega-sdk-cli/`.
+Tested on 2026-10-16 on macOS 27.2 (Apple M3 Pro, 11 cores), Xcode 27.0 and Swift 6.4, against MEGA SDK v10.21.0 (`d1c0cb76`). The CMake and vcpkg build was tested on 2026-10-22 on the same Mac, with CMake 4.4.4 and vcpkg at `788afd74` (tool version 2026-09-26). The spike is in `spikes/mega-sdk-cli/` at the tag `archive/spikes`.
 
 ## Short answer
 
