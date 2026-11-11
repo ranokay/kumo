@@ -12,6 +12,11 @@ import Synchronization
 /// reloaded tree, so it is dropped. A batch after the `NULL` but before the
 /// reconciliation commits waits and is applied in order afterwards, so it can
 /// never be overwritten by the older tree.
+///
+/// MEGA commits its sequence number whether or not the store write succeeded,
+/// so a failed batch exists only in this queue. The applier retries it for as
+/// long as it fails and sets the store's reconcile marker, so a quit with the
+/// queue still full is made good by the next resume's reconciliation.
 final class StoreChangeApplier: @unchecked Sendable {
   private struct State {
     /// The store does not exist yet, or the sign-in full fetch has not written it.
@@ -29,16 +34,20 @@ final class StoreChangeApplier: @unchecked Sendable {
     var retryAttempts = 0
   }
 
-  /// A transient store failure retries for a few seconds without waiting for
-  /// another batch. A persistent one stops retrying and leaves the queue for
-  /// the next change or the reload ticket's reconciliation.
-  private static let maximumRetries = 5
+  /// A transient store failure retries every second. After this many attempts
+  /// the failure is persistent, such as a full disk, and the retry slows to
+  /// once a minute. It never stops: nothing else would apply the batch.
+  private static let fastRetries = 5
+  private static let fastRetryDelay: TimeInterval = 1
+  private static let slowRetryDelay: TimeInterval = 60
 
   private let storeURL: URL
+  private let marker: ReconcileMarker
   private let clock: any KumoClock
   private let logger: KumoLogger?
   private let claims: UploadClaims
   private let onWrite: @Sendable () -> Void
+  private let onReloadBegan: @Sendable () -> Void
   private let onReload: @Sendable () -> Void
   private let state: Mutex<State>
 
@@ -49,13 +58,18 @@ final class StoreChangeApplier: @unchecked Sendable {
     holding: Bool,
     claims: UploadClaims = UploadClaims(),
     onWrite: @escaping @Sendable () -> Void,
+    onReloadBegan: @escaping @Sendable () -> Void = {
+      // The caller does not bound the reloads MEGA starts.
+    },
     onReload: @escaping @Sendable () -> Void
   ) {
     self.storeURL = storeURL
+    self.marker = ReconcileMarker(storeURL: storeURL)
     self.clock = clock
     self.logger = logger
     self.claims = claims
     self.onWrite = onWrite
+    self.onReloadBegan = onReloadBegan
     self.onReload = onReload
     self.state = Mutex(State(holding: holding))
   }
@@ -65,6 +79,7 @@ final class StoreChangeApplier: @unchecked Sendable {
   /// and batches after it wait for the reconciliation.
   func receive(_ event: MegaNodeEvent) {
     var dropped = false
+    var reloadBegan = false
     var reloadEnded = false
     state.withLock { state in
       switch event {
@@ -73,6 +88,7 @@ final class StoreChangeApplier: @unchecked Sendable {
       case .reloading:
         guard !state.holding, !state.reloadBeforeEnd, !state.reloadAfterEnd else { return }
         state.reloadBeforeEnd = true
+        reloadBegan = true
       case .batchEnded:
         guard !state.holding, state.reloadBeforeEnd else { return }
         state.reloadBeforeEnd = false
@@ -82,6 +98,9 @@ final class StoreChangeApplier: @unchecked Sendable {
     }
     if dropped {
       logger?.info("dropped a change batch superseded by a reload")
+    }
+    if reloadBegan {
+      onReloadBegan()
     }
     if reloadEnded {
       onReload()
@@ -148,6 +167,19 @@ final class StoreChangeApplier: @unchecked Sendable {
     state.withLock { $0.reloadBeforeEnd || $0.reloadAfterEnd }
   }
 
+  /// Gives up on a reload whose `NULL` has not arrived, and returns to live.
+  /// Returns false when the `NULL` did arrive: the reconciliation is then under
+  /// way and ends the reload itself, and letting batches past it would let the
+  /// older tree overwrite them. The batches dropped so far are lost, so the
+  /// caller records that the store owes a reconciliation.
+  func abandonReload() -> Bool {
+    state.withLock { state in
+      guard state.reloadBeforeEnd else { return false }
+      state.reloadBeforeEnd = false
+      return true
+    }
+  }
+
   /// Releases a reload whose fetch failed, applying any batch that arrived
   /// after its `NULL`.
   func cancelReload() {
@@ -202,6 +234,7 @@ final class StoreChangeApplier: @unchecked Sendable {
         state.retryAttempts = 0
       } catch {
         logger?.error("failed to apply a MEGA change batch", .error(error))
+        marker.set()
         scheduleRetry(&state)
         return
       }
@@ -209,12 +242,14 @@ final class StoreChangeApplier: @unchecked Sendable {
   }
 
   private func scheduleRetry(_ state: inout State) {
-    guard !state.retryScheduled, state.retryAttempts < Self.maximumRetries else { return }
+    guard !state.retryScheduled else { return }
+    let delay =
+      state.retryAttempts < Self.fastRetries ? Self.fastRetryDelay : Self.slowRetryDelay
     state.retryAttempts += 1
     state.retryScheduled = true
     Task { [weak self] in
       guard let self else { return }
-      try? await self.clock.sleep(for: 1)
+      try? await self.clock.sleep(for: delay)
       self.retryQueue()
     }
   }

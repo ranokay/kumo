@@ -98,6 +98,86 @@ struct StoreChangeApplierTests {
     #expect(try ItemStoreReader(url: storeURL).item(at: ["Documents", "budget.csv"]) != nil)
   }
 
+  @Test("a failed batch records that the store owes a reconciliation")
+  func aFailedBatchRecordsTheDebt() throws {
+    let directory = try makeTemporaryDirectory("applier-debt")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storeURL = directory.appendingPathComponent("store.sqlite")
+    try FileManager.default.createDirectory(at: storeURL, withIntermediateDirectories: true)
+    let applier = StoreChangeApplier(
+      storeURL: storeURL,
+      clock: ManualKumoClock(),
+      logger: nil,
+      holding: false,
+      onWrite: {
+        // The write never succeeds in this test.
+      },
+      onReload: ignoreReload
+    )
+    let marker = ReconcileMarker(storeURL: storeURL)
+    #expect(!marker.isSet)
+
+    let file = node(0xC100, parent: MegaHandle(0xB100), name: "budget.csv", kind: .file, size: 3)
+    applier.receive(
+      .changes(MegaNodeChangeBatch(changes: [MegaNodeChange(node: file, isRemoved: false)])))
+
+    #expect(marker.isSet, "a batch MEGA has moved past left no record when its write failed")
+  }
+
+  @Test("a batch that keeps failing is retried past the fast attempts, once a minute")
+  func aPersistentFailureKeepsRetrying() async throws {
+    let directory = try makeTemporaryDirectory("applier-persistent")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storeURL = directory.appendingPathComponent("store.sqlite")
+    try FileManager.default.createDirectory(at: storeURL, withIntermediateDirectories: true)
+    let clock = ManualKumoClock()
+    let writes = Mutex(0)
+    let applier = StoreChangeApplier(
+      storeURL: storeURL,
+      clock: clock,
+      logger: nil,
+      holding: false,
+      onWrite: {
+        writes.withLock { $0 += 1 }
+      },
+      onReload: ignoreReload
+    )
+    let root = MegaHandle(0xA100)
+    let folder = node(0xB100, parent: root, name: "Documents", kind: .folder)
+    let file = node(0xC100, parent: folder.handle, name: "budget.csv", kind: .file, size: 3)
+    applier.receive(
+      .changes(MegaNodeChangeBatch(changes: [MegaNodeChange(node: file, isRemoved: false)])))
+
+    // Five fast retries, a second apart, all fail.
+    for _ in 0..<5 {
+      try await waitForSleeper(clock)
+      clock.advance(by: 1)
+    }
+    // The sixth is scheduled a minute out, with no further batch to trigger it.
+    try await waitForSleeper(clock)
+    try FileManager.default.removeItem(at: storeURL)
+    try ItemStoreWriter(url: storeURL).writeFullDrive(root: root, items: [folder])
+    clock.advance(by: 59)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(writes.withLock { $0 } == 0, "the slow retry ran before its minute")
+    clock.advance(by: 1)
+
+    let deadline = Date().addingTimeInterval(2)
+    while writes.withLock({ $0 }) == 0, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(writes.withLock { $0 } == 1, "the batch was never applied once writes worked")
+    #expect(try ItemStoreReader(url: storeURL).item(at: ["Documents", "budget.csv"]) != nil)
+  }
+
+  private func waitForSleeper(_ clock: ManualKumoClock) async throws {
+    let deadline = Date().addingTimeInterval(2)
+    while clock.sleeperCount == 0, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(clock.sleeperCount == 1, "the failure did not schedule a retry")
+  }
+
   private func node(
     _ handle: UInt64,
     parent: MegaHandle?,

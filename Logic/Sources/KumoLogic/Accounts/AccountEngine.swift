@@ -47,6 +47,9 @@ public actor AccountEngine {
   var catchUpTask: Task<CatchUpOutcome, Never>?
   var reloadInProgress = false
   var reloadWaiters: [CheckedContinuation<Void, any Error>] = []
+  /// Reloads reconciled so far, so a wait that reaches its deadline can tell a
+  /// reload that just ended from one another waiter gave up on.
+  var reconciledReloads = 0
   var signalGeneration = 0
   var signalledGeneration = 0
   var signalStarting = false

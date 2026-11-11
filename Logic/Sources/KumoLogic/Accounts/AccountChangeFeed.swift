@@ -31,6 +31,11 @@ extension AccountEngine {
           await self?.storeDidChange()
         }
       },
+      onReloadBegan: { [weak self] in
+        Task { [weak self] in
+          await self?.reloadDidBegin()
+        }
+      },
       onReload: { [weak self] in
         Task { [weak self] in
           await self?.reloadDidEnd()

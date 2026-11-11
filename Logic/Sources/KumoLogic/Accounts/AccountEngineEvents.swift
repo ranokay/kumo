@@ -20,6 +20,28 @@ extension AccountEngine {
     switch event {
     case .woke, .networkRestored:
       _ = startCatchUp()
+      reconcileIfOwed()
+    }
+  }
+
+  /// Whether this Account's store owes a reconciliation with MEGA's tree.
+  nonisolated var reconcileMarker: ReconcileMarker {
+    ReconcileMarker(storeURL: storeURL(for: domainIdentifier))
+  }
+
+  /// The store now matches MEGA's tree, whatever it missed before.
+  private func reloadReconciled(itemCount: Int, changed: Bool) {
+    logger?.info("app reconciled a reload", .count(itemCount), .flag(changed))
+    reconcileMarker.clear()
+    reconciledReloads += 1
+  }
+
+  /// Reloads when a failed store write or an abandoned reload left the store
+  /// owing a reconciliation. Resume pays the same debt at launch.
+  private func reconcileIfOwed() {
+    guard reconcileMarker.isSet, changeApplier?.isReloading == false else { return }
+    Task { [weak self] in
+      try? await self?.forceReload()
     }
   }
 
@@ -80,11 +102,16 @@ extension AccountEngine {
   /// difference to the store as an ordinary change. The SDK's reload reports no
   /// per-node batches, only the `NULL` this waits for, so the engine reads the
   /// tree itself.
+  ///
+  /// The wait resumes on three paths: the reconciliation that follows the
+  /// `NULL`, `reloadTimeout` when the `NULL` never comes, and `shutdown`.
   public func forceReload() async throws {
     guard let mega, record != nil, let applier = changeApplier else {
       throw MegaError.notSignedIn
     }
-    if applier.expectReload() {
+    let asked = applier.expectReload()
+    try await boundedReloadEnd(applier: applier) {
+      guard asked else { return }
       do {
         try await mega.reload()
       } catch {
@@ -92,11 +119,59 @@ extension AccountEngine {
         throw error
       }
     }
-    try await waitForReloadEnd()
+  }
+
+  /// A reload MEGA started has the same bound as one Kumo asked for, so a
+  /// `NULL` that never comes cannot leave every later batch dropped.
+  func reloadDidBegin() async {
+    guard let applier = changeApplier else { return }
+    try? await boundedReloadEnd(applier: applier) {
+      // MEGA started this reload, so there is no request to send.
+    }
   }
 
   func reloadDidEnd() async {
     await reconcileReload()
+  }
+
+  /// Fails every caller waiting on a reload, for a shutdown during the wait.
+  func failReloadWaiters(_ error: any Error) {
+    let waiters = reloadWaiters
+    reloadWaiters.removeAll()
+    for waiter in waiters {
+      waiter.resume(throwing: error)
+    }
+  }
+
+  private func boundedReloadEnd(
+    applier: StoreChangeApplier,
+    request: @escaping @Sendable () async throws -> Void
+  ) async throws {
+    let reconciledBefore = reconciledReloads
+    do {
+      try await CompletionRace.wait(timeout: Self.reloadTimeout, clock: clock) { [weak self] in
+        try await request()
+        try await self?.waitForReloadEnd()
+      }
+    } catch CompletionRace.Failure.timedOut {
+      if applier.abandonReload() {
+        // Batches were dropped while the reload was awaited, and the tree that
+        // was to replace them never came.
+        reconcileMarker.set()
+        logger?.error("app gave up on a reload whose end never came")
+        failReloadWaiters(ReloadError.timedOut)
+        throw ReloadError.timedOut
+      }
+      if reloadInProgress || applier.isReloading {
+        // The `NULL` arrived in time and the reconciliation is running. It is
+        // local work that ends the wait itself.
+        try await waitForReloadEnd()
+        return
+      }
+      // Neither waiting nor reconciling: the reload ended as this deadline
+      // passed, or another waiter gave up on it first.
+      guard reconciledReloads > reconciledBefore else { throw ReloadError.timedOut }
+    }
   }
 
   private func waitForReloadEnd() async throws {
@@ -135,11 +210,7 @@ extension AccountEngine {
           now: clock.now,
           hidden: hidden
         )
-      logger?.info(
-        "app reconciled a reload",
-        .count(items.count),
-        .flag(changed != nil)
-      )
+      reloadReconciled(itemCount: items.count, changed: changed != nil)
       if changed != nil {
         await storeDidChange()
       }
