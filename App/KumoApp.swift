@@ -71,19 +71,24 @@ struct MenuBarIcon: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
   let runtime = AppRuntime()
+  private var isTerminating = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     runtime.start()
   }
 
-  func applicationWillTerminate(_: Notification) {
-    runtime.shutdown()
-  }
-
-  /// A menu-bar app has no Quit menu item to answer, so an Apple Event quit
-  /// must terminate it directly. It leaves the SDK's transfer cache on disk so
-  /// uploads resume on the next start.
-  func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-    .terminateNow
+  /// Every quit, from the panel, the debug socket or an Apple Event, waits
+  /// here until each Account's engine has committed its SDK transfer cache, so
+  /// an unfinished upload resumes on the next start from where it stopped.
+  /// AppKit keeps the run loop going after `.terminateLater`, and the reply
+  /// lets the process exit.
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard !isTerminating else { return .terminateLater }
+    isTerminating = true
+    Task {
+      await runtime.shutdown()
+      sender.reply(toApplicationShouldTerminate: true)
+    }
+    return .terminateLater
   }
 }

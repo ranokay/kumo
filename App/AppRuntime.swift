@@ -196,8 +196,8 @@ final class AppRuntime: ObservableObject {
   }
 
   /// Finishes the SDK clients' cache writes before the process goes away.
-  func shutdown() {
-    service?.shutdown()
+  func shutdown() async {
+    await service?.shutdown()
   }
 
   func performBannerAction(_ action: BannerAction) {

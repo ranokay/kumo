@@ -45,21 +45,19 @@ final class AccountService {
     (try? registry.load()) ?? []
   }
 
-  /// Commits every Account's SDK cache before the process exits. It blocks the
-  /// terminating thread so the writes finish.
-  func shutdown() {
+  /// Commits every Account's SDK cache before the process exits, and returns
+  /// only once every engine has finished. A slow commit is logged, never cut
+  /// off: the app delays its termination until this returns.
+  func shutdown() async {
     guard !didShutdown else { return }
     didShutdown = true
-    let engines = Array(self.engines.values)
-    let group = DispatchGroup()
-    for engine in engines {
-      group.enter()
-      Task.detached {
-        await engine.shutdown()
-        group.leave()
-      }
+    let logger = self.logger
+    let shutdowns = engines.values.map { engine -> @Sendable () async -> Void in
+      { await engine.shutdown() }
     }
-    _ = group.wait(timeout: .now() + 15)
+    await EngineShutdown.run(shutdowns) {
+      logger.error("app shutdown is still committing SDK caches after 15 seconds")
+    }
   }
 
   /// Uploads not yet on MEGA. A finished-but-unclaimed upload has reached MEGA,
