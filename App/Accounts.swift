@@ -45,18 +45,13 @@ final class AccountService {
     (try? registry.load()) ?? []
   }
 
-  /// Commits every Account's SDK cache before the process exits, and returns
-  /// only once every engine has finished. A slow commit is logged, never cut
-  /// off: the app delays its termination until this returns.
-  func shutdown() async {
-    guard !didShutdown else { return }
+  /// Every engine's shutdown, which commits its SDK cache. They are handed
+  /// out once, for the app's termination to run and wait for.
+  func takeEngineShutdowns() -> [@Sendable () async -> Void] {
+    guard !didShutdown else { return [] }
     didShutdown = true
-    let logger = self.logger
-    let shutdowns = engines.values.map { engine -> @Sendable () async -> Void in
+    return engines.values.map { engine in
       { await engine.shutdown() }
-    }
-    await EngineShutdown.run(shutdowns) {
-      logger.error("app shutdown is still committing SDK caches after 15 seconds")
     }
   }
 
