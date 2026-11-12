@@ -1,4 +1,3 @@
-// swiftlint:disable file_length
 import Foundation
 
 // The socket's wire format: one JSON shape per message kind.
@@ -34,8 +33,6 @@ extension SocketRequest: Codable {
     case delete
   }
 
-  // The wire format's one case per message kind.
-  // swiftlint:disable:next function_body_length
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     let id = try container.decode(UUID.self, forKey: .id)
@@ -113,7 +110,6 @@ extension SocketRequest: Codable {
     }
   }
 
-  // swiftlint:disable:next function_body_length
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
@@ -264,7 +260,6 @@ extension SocketAnswer: Codable {
     case uploadFailure
   }
 
-  // swiftlint:disable:next cyclomatic_complexity function_body_length
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     let id = try container.decode(UUID.self, forKey: .id)
@@ -323,7 +318,6 @@ extension SocketAnswer: Codable {
     }
   }
 
-  // swiftlint:disable:next cyclomatic_complexity
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {

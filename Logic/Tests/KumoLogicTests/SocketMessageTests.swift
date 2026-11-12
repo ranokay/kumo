@@ -3,7 +3,7 @@ import Testing
 
 @testable import KumoLogic
 
-struct SocketMessageTests {  // swiftlint:disable:this type_body_length
+struct SocketMessageTests {
   private let id: UUID
 
   init() throws {
@@ -190,7 +190,6 @@ struct SocketMessageTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test
-  // swiftlint:disable:next function_body_length
   func modifyAndDeleteRoundTrip() throws {
     let requests: [SocketMessage] = [
       .request(

@@ -8,11 +8,10 @@ import Testing
 /// resume run the reload/reconcile path, which reads the whole tree back
 /// (UPLOAD-10, ADR-0012).
 @Suite("Account upload recovery")
-struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
+struct AccountUploadRecoveryTests {
   @Test(
     "UPLOAD-10: a crash while a claim holds a foreign change leaves it to the resume reconcile"
   )
-  // swiftlint:disable:next function_body_length
   func aCrashedClaimIsRecoveredByTheReloadPath() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -94,7 +93,6 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-12: a creation MEGA made before a crash is adopted without a second request"
   )
-  // swiftlint:disable:next function_body_length
   func aCrashedFolderCreationIsAdopted() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -176,7 +174,6 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-10: a crash during a new Version reconciles the change its claim held"
   )
-  // swiftlint:disable:next function_body_length
   func aCrashedVersionUploadIsReconciled() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -254,7 +251,6 @@ struct AccountUploadRecoveryTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-10: a superseded run passes its held foreign change to the new claim"
   )
-  // swiftlint:disable:next function_body_length
   func aSupersededRunPassesItsHeldChanges() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

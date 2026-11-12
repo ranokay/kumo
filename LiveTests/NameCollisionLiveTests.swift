@@ -15,7 +15,7 @@ struct NameCollisionLiveTests {
     "CONF-10: a new file whose name MEGA has is bounced, and both files survive",
     .scenario("CONF-10")
   )
-  func aNewFileWhoseNameMegaHas() async throws {  // swiftlint:disable:this function_body_length
+  func aNewFileWhoseNameMegaHas() async throws {
     try await withLiveApp { app, email, run, mega in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
@@ -128,7 +128,7 @@ struct NameCollisionLiveTests {
     }
   }
 
-  private func checkPairs(  // swiftlint:disable:this function_parameter_count
+  private func checkPairs(
     _ app: LiveApp,
     cli: MegaCLI,
     email: String,
@@ -171,7 +171,7 @@ struct NameCollisionLiveTests {
     "CONF-13: a local folder merges into MEGA's folder of the same name",
     .scenario("CONF-13")
   )
-  func aFolderMergesWithMega() async throws {  // swiftlint:disable:this function_body_length
+  func aFolderMergesWithMega() async throws {
     try await withLiveApp { app, email, run, mega in
       let cli = try MegaCLI(service: LiveConfig.load().accountService)
       let drive = try app.driveFolder(for: email)
@@ -260,7 +260,7 @@ extension NameCollisionLiveTests {
   // `NSFileProviderManager.h:110-116` says such names are not synced up to the
   // provider, and ADR-0005 keeps that rule. Names are compared as bytes, because
   // Swift's `==` treats NFC and NFD spellings as equal.
-  // swiftlint:disable:next function_body_length function_parameter_count
+  // swiftlint:disable:next function_body_length
   private func checkPair(
     _ app: LiveApp,
     cli: MegaCLI,
@@ -545,7 +545,7 @@ extension NameCollisionLiveTests {
 
   /// Edits one item on disk and checks that the edit made a Version of that
   /// item alone: the other item keeps its handle and its Version count.
-  private func checkEdit(  // swiftlint:disable:this function_parameter_count
+  private func checkEdit(
     _ app: LiveApp,
     cli: MegaCLI,
     account: String,
@@ -584,7 +584,7 @@ extension NameCollisionLiveTests {
 
   /// Renames the local item in Finder and checks that the store and MEGA take
   /// the new name with the same identifier and handle.
-  private func checkFinderRename(  // swiftlint:disable:this function_parameter_count
+  private func checkFinderRename(
     _ app: LiveApp,
     cli: MegaCLI,
     account: String,

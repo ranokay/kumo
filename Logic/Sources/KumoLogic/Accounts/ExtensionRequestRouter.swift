@@ -108,8 +108,6 @@ public struct ExtensionRequestRouter: Sendable {
     return .cancelled(id: id)
   }
 
-  // The socket request carries the call's fields one by one.
-  // swiftlint:disable:next function_parameter_count
   private func beginCreation(
     id: UUID,
     template: String,

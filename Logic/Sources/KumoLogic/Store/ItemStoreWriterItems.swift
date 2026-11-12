@@ -94,7 +94,6 @@ extension ItemStoreWriter {
     }
   }
 
-  // swiftlint:disable:next function_parameter_count
   private func updateRow(
     _ node: MegaNode,
     parent: ItemIdentifier?,

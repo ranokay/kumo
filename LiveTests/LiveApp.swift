@@ -1,5 +1,3 @@
-// The installed app, its debug socket and its teardown stay together.
-// swiftlint:disable file_length
 import AppKit
 import Foundation
 import KumoLogic
@@ -36,7 +34,7 @@ enum LiveFailure: Error, CustomStringConvertible {
 
 /// One installed Kumo Dev, launched normally and driven through its debug
 /// socket. The runner never passes launch arguments; every command is typed.
-final class LiveApp {  // swiftlint:disable:this type_body_length
+final class LiveApp {
   static let bundleIdentifier = "dev.ranokay.kumo.dev"
 
   let config: LiveConfig

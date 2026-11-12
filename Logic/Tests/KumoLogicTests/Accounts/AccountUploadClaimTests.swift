@@ -3,8 +3,6 @@ import Testing
 
 @testable import KumoLogic
 
-// The claim rules share one fixture and read best together.
-// swiftlint:disable file_length
 /// UPLOAD-15: every retry path applies the call's name and parent, claims the
 /// marker once and leaves no marker behind.
 @Suite("Account upload claims")
@@ -92,7 +90,6 @@ struct AccountUploadClaimTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test("UPLOAD-15: later unclaimed Versions keep the row's original handle hidden")
-  // swiftlint:disable:next function_body_length
   func laterMarkersKeepTheRowsHandleHidden() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

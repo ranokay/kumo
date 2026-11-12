@@ -413,7 +413,6 @@ extension AccountEdits {
     try await run.task.value
   }
 
-  // swiftlint:disable cyclomatic_complexity function_body_length
   /// Deletes the item once no change for it is in flight. The task stays in
   /// `deleting` until this finishes, timeout or not, so a retry joins it and a
   /// change waits for it.
@@ -507,6 +506,5 @@ extension AccountEdits {
     }
     try await performDelete(item: item, row: row, mega: mega)
   }
-  // swiftlint:enable cyclomatic_complexity function_body_length
 }
 // swiftlint:enable file_length

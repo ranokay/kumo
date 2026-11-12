@@ -190,7 +190,6 @@ struct DebugDriveExchange {
     )
   }
 
-  // swiftlint:disable:next cyclomatic_complexity function_body_length
   private func handle(
     _ answer: SocketAnswer,
     pid: Int32,

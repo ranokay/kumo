@@ -100,7 +100,6 @@ public actor AccountEngine {
     }
   }
 
-  // swiftlint:disable function_body_length
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
   public init(
@@ -188,7 +187,6 @@ public actor AccountEngine {
       )
     )
   }
-  // swiftlint:enable function_body_length
 
   /// True once this engine holds the client it signed in or resumed with.
   public var isSignedIn: Bool {

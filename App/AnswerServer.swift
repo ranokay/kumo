@@ -91,7 +91,6 @@ final class AnswerServer: @unchecked Sendable {
     }
   }
 
-  // swiftlint:disable:next cyclomatic_complexity
   nonisolated private static func logAnswer(_ answer: SocketAnswer, logger: KumoLogger) {
     switch answer {
     case .appDescription(let id, let text):
