@@ -68,16 +68,17 @@ xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
 """
 
 [tasks.build-release]
-description = "Generate the project and build Kumo in Release, the build MAN-2 installs"
+description = "Generate the project and clean-build Kumo in Release, the build MAN-2 installs"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
 scripts/build-mega-sdk.sh
 mkdir -p build/logs
 xcodegen generate
+# Clean, so the app that gets installed holds nothing from an earlier build.
 : > build/logs/xcodebuild-kumo-release.log
 xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Release \
-  -derivedDataPath build/DerivedData/KumoRelease build 2>&1 | tee -a build/logs/xcodebuild-kumo-release.log
+  -derivedDataPath build/DerivedData/KumoRelease clean build 2>&1 | tee -a build/logs/xcodebuild-kumo-release.log
 echo "built build/DerivedData/KumoRelease/Build/Products/Release/Kumo.app"
 """
 

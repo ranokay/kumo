@@ -46,7 +46,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 ## Running tests
 
 - `mise run test` runs the logic suite against the fake MEGA, with no SDK and no File Provider.
-- `mise run build-release` builds Kumo in Release into `build/DerivedData/KumoRelease`, the build MAN-2 installs. `mise run gate-full` builds Kumo and Kumo Dev in Release too, because Debug never compiles the code that leaves `KUMO_DEBUG` out.
+- `mise run build-release` clean-builds Kumo in Release into `build/DerivedData/KumoRelease`, the build MAN-2 installs. `mise run gate-full` builds Kumo and Kumo Dev in Release too, because Debug never compiles the code that leaves `KUMO_DEBUG` out.
 - `mise run test-stress` runs the logic suite 20 times and stops at the first failure, so the timing budgets can be checked under load before CI relies on them.
 - `mise run extension-tests` runs the extension class against temporary item stores, in a test process with no fileproviderd.
 - `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
