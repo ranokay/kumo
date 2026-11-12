@@ -5,6 +5,11 @@ KUMO_TEAM_ID = 2W2K6387KJ
 KUMO_APP_GROUP = $(KUMO_TEAM_ID).group.$(KUMO_BUNDLE_ID)
 KUMO_EXTENSION_BUNDLE_ID = $(KUMO_BUNDLE_ID).fileprovider
 
+// The MEGA SDK is built for arm64 only (ADR-0009), so every configuration
+// builds that one architecture. Release would otherwise add x86_64 and fail
+// to link the SDK.
+ARCHS = arm64
+
 DEVELOPMENT_TEAM = $(KUMO_TEAM_ID)
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = Apple Development

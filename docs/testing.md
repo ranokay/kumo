@@ -46,6 +46,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 ## Running tests
 
 - `mise run test` runs the logic suite against the fake MEGA, with no SDK and no File Provider.
+- `mise run build-release` clean-builds Kumo in Release into `build/DerivedData/KumoRelease`, the build MAN-2 installs. `mise run gate-full` builds Kumo and Kumo Dev in Release too, because Debug never compiles the code that leaves `KUMO_DEBUG` out.
 - `mise run test-stress` runs the logic suite 20 times and stops at the first failure, so the timing budgets can be checked under load before CI relies on them.
 - `mise run extension-tests` runs the extension class against temporary item stores, in a test process with no fileproviderd.
 - `mise run sdk-tests` runs the SDK suite against `kumo-test-mega` and `kumo-test-mega-2`. It reads each password from the login keychain through `/usr/bin/security`, so no GUI prompt appears. Before writing, it deletes run folders older than a day, then creates `/Kumo tests/<run id>/`; it deletes that folder for good (never to the Rubbish Bin) and logs out every session it opens.
@@ -68,7 +69,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 |---|---|---|
 | Pre-commit | an hk hook, check-only, on staged files filtered by glob | `shellcheck`, `typos`, `gitleaks`, `jactionlint`, `pkl`, `swift format lint --strict` and SwiftLint |
 | Pre-push | an hk hook, when the pushed commits touch Swift sources, the layer's Objective-C++ sources or headers, `Config/`, `project.yml`, `mise.toml` or `scripts/build-mega-sdk.sh` | `mise run pre-push`: it links the cached SDK, incrementally builds every target, the test CLI and the test bundles without cleaning, runs the logic tests, and runs swift-format and SwiftLint |
-| Merge | before a build PR merges and its ticket closes | `mise run gate-full`: it clean-builds every target, the CLI and the test bundles, runs the logic and extension suites, all seven `swiftlint analyze` passes, swift-format and SwiftLint; then the whole SDK suite, and the live scenarios for the areas the change touches. A change to decorations or Finder actions adds the Finder visual checks. MEGA being down or out of quota fails the gate, and a skip needs a note on the PR. |
+| Merge | before a build PR merges and its ticket closes | `mise run gate-full`: it clean-builds every target, the CLI and the test bundles, builds Kumo and Kumo Dev in Release as well, runs the logic and extension suites, all seven `swiftlint analyze` passes, swift-format and SwiftLint; then the whole SDK suite, and the live scenarios for the areas the change touches. A change to decorations or Finder actions adds the Finder visual checks. MEGA being down or out of quota fails the gate, and a skip needs a note on the PR. |
 | Release | before a build becomes the user's daily Kumo | everything: the full SDK and live suites with `large`, the Finder visual checks, and the manual checklist |
 
 - A supervisor runs `mise run gate-full` before approving a PR; the SDK and live requirements in the Merge row still apply.
@@ -422,11 +423,12 @@ The user runs it at the release gate.
 | ID | Check | Source |
 |---|---|---|
 | MAN-1 | Hover over a badge with the pointer. Its tooltip lists every state the item has. | [#19](https://github.com/ranokay/kumo/issues/19), [#20](https://github.com/ranokay/kumo/issues/20) |
-| MAN-2 | Install the release build, then open and save one file in your own Drive. Kumo Dev has a different bundle ID and app group, so this is the only check of the release build's signing and container. | ADR-0007 |
+| MAN-2 | Install the release build from `mise run build-release`, then open and save one file in your own Drive. Kumo Dev has a different bundle ID and app group, so this is the only check of the release build's signing and container. | ADR-0007 |
 
 ## Settled during the build
 
 - `waitForStabilization` works for a Personal Team signed app. Measured 2026-10-30 on macOS 27.2 (26B5091g) with Kumo Dev signed by `Apple Development: apple@ranokay.com`, no provisioning profile: the live suite's `waitUntilStable` answered in 0.44 s, and the app logged `drive stabilized id=06ea9fe1-7395-430d-b204-da6106d4c31c` (`build/live/2026-10-30T09-24-20Z-live/kumo-window.log`). Live waits call it with a timeout, then wait Kumo's pending work, and fail at the timeout; the runner does not poll.
 - The extension class runs in a test process outside fileproviderd (measured 2026-10-29). `KumoExtensionTests` instantiates `KumoFileProviderExtension` under `xctest`, lists a folder and looks up an item from a temporary store, so the Extension layer stays and its suite runs in the `mise run gate-full` merge gate.
+- Release builds link since 2026-11-11. Before that no gate built one, and the first attempt failed: Release also builds x86_64, which the arm64-only SDK (ADR-0009) lacks. `Config/Base.xcconfig` now sets `ARCHS = arm64` for every configuration.
 - Kumo Dev's bundle ID is `dev.ranokay.kumo.dev`. Its app group is `2W2K6387KJ.group.dev.ranokay.kumo.dev`; the socket and item store live in that group, and its keychain service is `dev.ranokay.kumo.dev.session`.
 - MEGA-10 cancels the first test account's 602 MB `/Videos/large-test-pattern.mp4`, because a cancel needs a download still running. `kumo-test-mega-2` has no file large enough (its largest sample is 183,681 bytes), so the SDK suite runs MEGA-10 against the first account only, and the fake suite runs it against the first account's fixture. MEGA-9 runs against both accounts.
