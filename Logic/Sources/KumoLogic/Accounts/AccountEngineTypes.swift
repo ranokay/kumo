@@ -94,6 +94,25 @@ extension AccountEngine {
     }
   }
 
+  public enum ReloadError: Error, Equatable, CustomStringConvertible {
+    case timedOut
+    case shutDown
+
+    public var description: String {
+      switch self {
+      case .timedOut:
+        return "MEGA did not finish the reload before the timeout"
+      case .shutDown:
+        return "Kumo shut down during the reload"
+      }
+    }
+  }
+
+  /// A reload fetches the whole Account again and ends with a `NULL` batch
+  /// that nothing guarantees. The wait is long because a large Account's fetch
+  /// is, and bounded because every batch is dropped while it lasts.
+  public static let reloadTimeout: TimeInterval = 300
+
   /// The SDK's `catchup` has no timeout of its own
   /// (`docs/research/mega-sdk-resume-and-accounts.md`), so every catch-up is
   /// bounded here and a stuck Account never holds another one.

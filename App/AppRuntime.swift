@@ -195,9 +195,10 @@ final class AppRuntime: ObservableObject {
     logger.info("app opened mega.nz", .flag(opened))
   }
 
-  /// Finishes the SDK clients' cache writes before the process goes away.
-  func shutdown() {
-    service?.shutdown()
+  /// The work that finishes the SDK clients' cache writes before the process
+  /// goes away.
+  func takeEngineShutdowns() -> [@Sendable () async -> Void] {
+    service?.takeEngineShutdowns() ?? []
   }
 
   func performBannerAction(_ action: BannerAction) {

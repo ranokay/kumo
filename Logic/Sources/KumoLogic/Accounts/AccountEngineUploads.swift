@@ -141,6 +141,8 @@ extension AccountEngine {
   /// exits, so an unfinished upload resumes on the next start.
   public func shutdown() async {
     await uploads.stopObserving()
+    // The SDK is going away, so no `NULL` will end a reload still awaited.
+    failReloadWaiters(ReloadError.shutDown)
     mega?.shutdown()
   }
 }

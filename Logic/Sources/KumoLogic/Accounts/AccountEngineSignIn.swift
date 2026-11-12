@@ -31,6 +31,7 @@ extension AccountEngine {
         at: URL(fileURLWithPath: url.path + suffix)
       )
     }
+    ReconcileMarker(storeURL: url).clear()
   }
 }
 
@@ -63,10 +64,13 @@ extension AccountEngine {
     // holding. The reload path reads the whole tree and writes every difference,
     // so those changes return (ADR-0012). A store written before the Trash was
     // synced has no Rubbish Bin handle and reconciles for the same reason, so
-    // items already in the bin appear in Finder's Trash.
+    // items already in the bin appear in Finder's Trash. So does a store whose
+    // last run left it owing a reconciliation: a change batch it could not
+    // write, or a reload that never ended.
     let reader = ItemStoreReader(url: storeFileURL)
     let hadPendingUploads = ((try? reader.pendingUploadCount()) ?? 0) > 0
     let needsTrashMigration = (try? reader.rubbishHandle()) == nil
+    let owesReconcile = reconcileMarker.isSet
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     await uploads.setAccountEmail(record.email)
@@ -103,7 +107,7 @@ extension AccountEngine {
       startObservingMacEvents()
       await downloads.sweepStaleFiles()
       await uploads.sweepStaleFiles()
-      if hadPendingUploads || needsTrashMigration {
+      if hadPendingUploads || needsTrashMigration || owesReconcile {
         do {
           try await forceReload()
           if hadPendingUploads {
@@ -112,7 +116,7 @@ extension AccountEngine {
             // template, and a resumed transfer keeps its own edit marker.
             try? await uploads.clearRecoveredEditMarkers()
           }
-          logger?.info("app reconciled the store after upgrading or a pending upload")
+          logger?.info("app reconciled the store on resume")
         } catch {
           logger?.error(
             "app failed to reconcile the store on resume",

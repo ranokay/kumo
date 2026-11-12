@@ -379,8 +379,9 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Whether the SDK is uploading `path` outside a call in this process.
 - (BOOL)hasActiveUploadAtPath:(NSString *)path;
 
-/// Cancels that upload. It does nothing when none runs.
-- (void)cancelActiveUploadAtPath:(NSString *)path;
+/// Cancels that upload. Returns NO when it sent no cancel, because the client
+/// is shut down or no transfer runs at `path`: no finish callback follows then.
+- (BOOL)cancelActiveUploadAtPath:(NSString *)path;
 
 /// Caps upload speed in bytes per second; <= 0 means unlimited.
 - (BOOL)setUploadSpeedLimit:(long long)bytesPerSecond;

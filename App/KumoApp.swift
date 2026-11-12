@@ -71,19 +71,39 @@ struct MenuBarIcon: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
   let runtime = AppRuntime()
+  private var isTerminating = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     runtime.start()
   }
 
-  func applicationWillTerminate(_: Notification) {
-    runtime.shutdown()
-  }
-
-  /// A menu-bar app has no Quit menu item to answer, so an Apple Event quit
-  /// must terminate it directly. It leaves the SDK's transfer cache on disk so
-  /// uploads resume on the next start.
+  /// Every quit, from the panel, the debug socket or an Apple Event, waits
+  /// here until each Account's engine has committed its SDK transfer cache, so
+  /// an unfinished upload resumes on the next start from where it stopped.
+  ///
+  /// The wait runs off the main actor and answers through the run loop, never
+  /// through the main dispatch queue. AppKit waits for the answer in a nested
+  /// run loop, and when the quit itself started in a block on that queue, as
+  /// the debug socket's does, the queue is not drained until the block
+  /// returns: a main-actor task that was to answer never ran, and Kumo Dev kept
+  /// uploading instead of quitting (UPLOAD-18,
+  /// `build/live/2026-11-11T20-15-12Z-live`).
   func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-    .terminateNow
+    guard !isTerminating else { return .terminateLater }
+    isTerminating = true
+    let shutdowns = runtime.takeEngineShutdowns()
+    let logger = runtime.logger
+    Task.detached {
+      await EngineShutdown.run(shutdowns) {
+        logger.error("app shutdown is still committing SDK caches after 15 seconds")
+      }
+      CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
+        MainActor.assumeIsolated {
+          NSApp.reply(toApplicationShouldTerminate: true)
+        }
+      }
+      CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+    return .terminateLater
   }
 }

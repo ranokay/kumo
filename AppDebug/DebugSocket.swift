@@ -137,8 +137,8 @@
         }
         return .quitPromptShown(id: id)
       case .quit(let id):
-        // The same call the dialog's Quit button makes. `applicationWillTerminate`
-        // commits every SDK transfer cache on the way out.
+        // The same call the dialog's Quit button makes. The app answers the
+        // termination once every engine has committed its SDK transfer cache.
         DispatchQueue.main.async {
           NSApplication.shared.terminate(nil)
         }
