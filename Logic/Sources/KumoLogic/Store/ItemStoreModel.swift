@@ -134,6 +134,9 @@ public enum ItemStoreError: Error, Equatable, CustomStringConvertible {
   /// The anchor is from another epoch or below the pruned tombstone floor
   /// (ADR-0004).
   case syncAnchorExpired
+  /// A newer build stamped the store with a schema this build does not know,
+  /// so writing to it could break what that build stored.
+  case unsupportedSchema(found: Int32, supported: Int32)
   case sqlite(code: Int32, message: String)
 
   public var description: String {
@@ -144,6 +147,8 @@ public enum ItemStoreError: Error, Equatable, CustomStringConvertible {
     case .rootIsNotAnItem(let handle): return "the root \(handle) was written as an item"
     case .corruptedRow(let detail): return "an item row is corrupt: \(detail)"
     case .syncAnchorExpired: return "the sync anchor is past the change journal"
+    case .unsupportedSchema(let found, let supported):
+      return "the item store has schema \(found), and this build writes up to \(supported)"
     case .sqlite(let code, let message): return "SQLite error \(code): \(message)"
     }
   }

@@ -23,7 +23,11 @@ public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_l
 
     let handle = try ItemStoreDatabase.open(url, readOnly: false)
     defer { sqlite3_close(handle) }
-    guard try ItemStoreDatabase.userVersion(handle) < Self.schemaVersion else { return }
+    let stamped = try ItemStoreDatabase.userVersion(handle)
+    guard stamped <= Self.schemaVersion else {
+      throw ItemStoreError.unsupportedSchema(found: stamped, supported: Self.schemaVersion)
+    }
+    guard stamped < Self.schemaVersion else { return }
     // WAL can't be set inside a transaction, and it persists in the file.
     try ItemStoreDatabase.execute(handle, "PRAGMA journal_mode=WAL")
     // One writer migrates at a time: a second one waits here, then finds the

@@ -73,6 +73,24 @@ struct ItemStoreMigrationTests {
       "opening a stamped store ran the schema again")
   }
 
+  @Test("a store stamped by a newer build is refused, not written")
+  func aNewerStoreIsRefused() throws {
+    let directory = try makeTemporaryDirectory("store-newer")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    _ = try ItemStoreWriter(url: url)
+    let newer = ItemStoreWriter.schemaVersion + 1
+    execute(url, "PRAGMA user_version = \(newer)")
+
+    #expect(
+      throws: ItemStoreError.unsupportedSchema(
+        found: newer, supported: ItemStoreWriter.schemaVersion)
+    ) {
+      _ = try ItemStoreWriter(url: url)
+    }
+    #expect(userVersion(url) == newer, "the refused store was stamped down")
+  }
+
   @Test func anOldStoreGainsVersionHalves() throws {
     let directory = try makeTemporaryDirectory("store-version-migration")
     defer { try? FileManager.default.removeItem(at: directory) }
