@@ -72,7 +72,7 @@ struct AccountEditTimeoutTests {
       try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
     }
     #expect(await harness.server.edits.waitUntilHeld(.remove, named: budget.name))
-    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    try await advance(harness.clock, pastTimerOf: AccountUploads.contentlessTimeout)
     var error: (any Error)?
     do { try await first.value } catch let failure { error = failure }
     #expect(error as? UploadFailure == .serverUnreachable)
@@ -98,7 +98,7 @@ struct AccountEditTimeoutTests {
         item: budget.identifier, recursive: false, version: version)
     }
     #expect(await harness.server.edits.waitUntilHeld(.move, named: budget.name))
-    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    try await advance(harness.clock, pastTimerOf: AccountUploads.contentlessTimeout)
     var error: (any Error)?
     do { try await first.value } catch let failure { error = failure }
     #expect(error as? UploadFailure == .serverUnreachable)
@@ -207,6 +207,9 @@ struct AccountEditTimeoutTests {
       await waitForQueuedChange(harness.engine, budget.identifier),
       "the second rename never queued behind the held one")
     #expect(harness.server.edits.requestCount(.rename, named: budget.name) == 1)
+    try await waitForTimer(
+      harness.clock, of: AccountUploads.contentlessTimeout, count: 2,
+      "the two calls never started their ten seconds")
     harness.clock.advance(by: AccountUploads.contentlessTimeout)
 
     var firstError: (any Error)?
@@ -248,7 +251,7 @@ struct AccountEditTimeoutTests {
 
     let task = Task { try await call(harness, budget) }
     #expect(await harness.server.edits.waitUntilHeld(kind, named: budget.name))
-    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    try await advance(harness.clock, pastTimerOf: AccountUploads.contentlessTimeout)
     var error: (any Error)?
     do { try await task.value } catch let failure { error = failure }
     #expect(error as? UploadFailure == .serverUnreachable)

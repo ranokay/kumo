@@ -5,6 +5,7 @@ import Foundation
 import KumoLogic
 import KumoMegaFake
 import Synchronization
+import Testing
 
 /// Records the File Provider calls the engine makes and reads the store at the
 /// moment a domain is added, so a test can show the store was already full.
@@ -188,9 +189,15 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
 
 /// A clock tests move by hand, so the 30-second download rule takes no time.
 final class ManualKumoClock: KumoClock, @unchecked Sendable {
+  private struct Sleeper {
+    let id: UUID
+    let deadline: Date
+    let continuation: CheckedContinuation<Void, any Error>
+  }
+
   private struct State {
     var now: Date
-    var sleepers: [(deadline: Date, continuation: CheckedContinuation<Void, any Error>)] = []
+    var sleepers: [Sleeper] = []
   }
 
   private let state = Mutex(State(now: Date(timeIntervalSince1970: 1_800_000_000)))
@@ -199,24 +206,46 @@ final class ManualKumoClock: KumoClock, @unchecked Sendable {
     state.withLock { $0.now }
   }
 
+  /// Wakes when `advance` reaches the deadline. Cancelling the task ends the
+  /// sleep with `CancellationError`, as `Task.sleep` does on the system clock.
   func sleep(for interval: TimeInterval) async throws {
     let deadline = now.addingTimeInterval(interval)
-    try await withCheckedThrowingContinuation { continuation in
-      let ready = state.withLock { state -> Bool in
-        if state.now >= deadline {
-          return true
+    let id = UUID()
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        enum Start { case sleep, wake, cancel }
+        let start = state.withLock { state -> Start in
+          if Task.isCancelled { return .cancel }
+          if state.now >= deadline { return .wake }
+          state.sleepers.append(Sleeper(id: id, deadline: deadline, continuation: continuation))
+          return .sleep
         }
-        state.sleepers.append((deadline, continuation))
-        return false
+        switch start {
+        case .sleep: break
+        case .wake: continuation.resume()
+        case .cancel: continuation.resume(throwing: CancellationError())
+        }
       }
-      if ready {
-        continuation.resume()
+    } onCancel: {
+      let cancelled = state.withLock { state -> Sleeper? in
+        guard let index = state.sleepers.firstIndex(where: { $0.id == id }) else { return nil }
+        return state.sleepers.remove(at: index)
       }
+      cancelled?.continuation.resume(throwing: CancellationError())
     }
   }
 
   var sleeperCount: Int {
     state.withLock { $0.sleepers.count }
+  }
+
+  /// The sleepers that wake exactly when the clock moves `interval` forward:
+  /// timers of that length started since the last `advance`.
+  func sleeperCount(wakingAfter interval: TimeInterval) -> Int {
+    state.withLock { state in
+      let deadline = state.now.addingTimeInterval(interval)
+      return state.sleepers.count { abs($0.deadline.timeIntervalSince(deadline)) < 0.001 }
+    }
   }
 
   func advance(by interval: TimeInterval) {
@@ -338,4 +367,43 @@ final class SignalGate: @unchecked Sendable {
       }
     }
   }
+}
+
+/// Waits until a timer of `interval` sleeps on `clock`, so advancing by
+/// `interval` wakes it. A test that advances first races the code under test:
+/// a timer that starts after the advance still has its whole interval to go,
+/// and nothing ends it. Waiting for any sleeper is not enough either, because
+/// a timer of another length may be the one asleep.
+func waitForTimer(
+  _ clock: ManualKumoClock,
+  of interval: TimeInterval,
+  count: Int = 1,
+  _ failure: Comment,
+  timeout: TimeInterval = 10
+) async throws {
+  let deadline = Date().addingTimeInterval(timeout)
+  while Date() < deadline {
+    if clock.sleeperCount(wakingAfter: interval) >= count {
+      return
+    }
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  Issue.record(failure)
+  // Stop the test: advancing now would leave the call it waits on unfinished.
+  throw TimerNeverStarted()
+}
+
+/// Thrown by `waitForTimer` after it records its failure.
+struct TimerNeverStarted: Error {}
+
+/// Moves `clock` past a timer of `interval` once that timer sleeps.
+func advance(_ clock: ManualKumoClock, pastTimerOf interval: TimeInterval) async throws {
+  try await waitForTimer(clock, of: interval, "no \(Int(interval))-second timer started")
+  clock.advance(by: interval)
+}
+
+/// Waits until the working-set signal task sleeps for `delay`: 1 second before
+/// a signal, or 60 between retries after five failures.
+func waitForSignalSleeper(_ clock: ManualKumoClock, delay: TimeInterval = 1) async throws {
+  try await waitForTimer(clock, of: delay, "the signal task never slept on the clock")
 }

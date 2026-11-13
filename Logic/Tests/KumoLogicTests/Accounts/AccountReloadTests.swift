@@ -346,10 +346,7 @@ extension AccountReloadTests {
   }
 
   func signalAfterReload(_ harness: Harness) async throws {
-    let deadline = Date().addingTimeInterval(10)
-    while harness.clock.sleeperCount == 0, Date() < deadline {
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    try await waitForSignalSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(1))
   }

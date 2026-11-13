@@ -214,7 +214,7 @@ struct AccountUploadTests {
       )
     }
     #expect(await harness.server.uploads.waitUntilCreateFolderHeld(named: "Slow Folder"))
-    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    try await advance(harness.clock, pastTimerOf: AccountUploads.contentlessTimeout)
 
     var firstError: (any Error)?
     do { _ = try await first.value } catch { firstError = error }
@@ -274,7 +274,7 @@ struct AccountUploadTests {
       )
     }
     #expect(await harness.server.uploads.waitUntilCreateFolderHeld(named: "Once"))
-    harness.clock.advance(by: AccountUploads.contentlessTimeout)
+    try await advance(harness.clock, pastTimerOf: AccountUploads.contentlessTimeout)
     var firstError: (any Error)?
     do { _ = try await first.value } catch { firstError = error }
     #expect(firstError as? UploadFailure == .serverUnreachable)

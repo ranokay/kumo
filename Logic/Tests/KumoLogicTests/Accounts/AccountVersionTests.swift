@@ -58,24 +58,11 @@ struct AccountVersionTests {
       !page.deleted.contains(original.identifier),
       "the item took a tombstone instead of keeping its identifier")
 
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     #expect(harness.manager.workingSetSignals.isEmpty, "the signal came before its second")
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(1))
     try? await writer.logout()
   }
 
-  private func waitForSleeper(
-    _ clock: ManualKumoClock,
-    timeout: TimeInterval = 10
-  ) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if clock.sleeperCount > 0 {
-        return
-      }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    Issue.record("the signal task never slept on the clock")
-  }
 }

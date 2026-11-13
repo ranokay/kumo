@@ -132,9 +132,13 @@ struct AccountReloadTimeoutTests {
     FileManager.default.fileExists(atPath: markerPath(harness, session))
   }
 
+  /// Waits for `count` reload limits. Other timers, such as a change signal's
+  /// 1 second, don't count: advancing past the limit before the forced
+  /// reload's own wait starts would leave that wait with nothing to end it.
   private func waitForSleepers(_ clock: ManualKumoClock, count: Int) async throws {
-    try await waitUntil("the clock never reached \(count) sleepers") {
-      clock.sleeperCount >= count
+    let limit = AccountEngine.reloadTimeout
+    try await waitUntil("the clock never reached \(count) reload limits") {
+      clock.sleeperCount(wakingAfter: limit) >= count
     }
   }
 
