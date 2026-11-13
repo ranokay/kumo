@@ -98,7 +98,8 @@ public final class KumoLogger: @unchecked Sendable {
     enqueue(entry)
   }
 
-  /// Waits until every queued line reached disk. Tests and quit paths use it.
+  /// Waits until every queued line reached disk. Tests and the app's quit
+  /// path use it.
   public func flush() {
     lock.lock()
     let pipeline = self.pipeline
