@@ -281,55 +281,6 @@ final class LiveApp {
     print("live set upload speed to \(bytesPerSecond) bytes/s")
   }
 
-  /// Quits the installed Kumo Dev through its own Quit path and waits for it to
-  /// exit. It never launches it again: the extension must do that.
-  func terminateForRestart(oldPID: pid_t?) throws {
-    let quitAt = Date()
-    do {
-      let answer = try sendDebug(.quit(id: UUID()), timeout: 30)
-      print("live quit answer: \(answer)")
-    } catch {
-      print("live quit send failed: \(error)")
-    }
-    let deadline = Date().addingTimeInterval(20)
-    while runningPID() == oldPID, Date() < deadline {
-      Thread.sleep(forTimeInterval: 0.1)
-    }
-    guard runningPID() != oldPID else {
-      throw LiveFailure.unexpected("Kumo Dev did not quit normally")
-    }
-    // A crash ends the process as a quit does. ReportCrash writes the report a
-    // moment after the exit, so wait for one before calling the quit clean.
-    let reportDeadline = Date().addingTimeInterval(5)
-    while Date() < reportDeadline {
-      if let report = Self.crashReports(since: quitAt).first {
-        throw LiveFailure.unexpected(
-          "Kumo Dev crashed while quitting: \(report.lastPathComponent)")
-      }
-      Thread.sleep(forTimeInterval: 0.25)
-    }
-    print("live quit Kumo Dev and waited for the extension to start it")
-  }
-
-  /// Kumo Dev's crash reports written since `date`, told from the user's Kumo
-  /// by the bundle ID on the report's first line.
-  static func crashReports(since date: Date) -> [URL] {
-    let folder = FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent("Library/Logs/DiagnosticReports")
-    let files =
-      (try? FileManager.default.contentsOfDirectory(
-        at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
-    return files.filter { url in
-      guard url.pathExtension == "ips",
-        let created = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate,
-        created >= date,
-        let text = try? String(contentsOf: url, encoding: .utf8),
-        let header = text.split(separator: "\n", maxSplits: 1).first
-      else { return false }
-      return header.contains("\"bundleID\":\"\(bundleIdentifier)\"")
-    }
-  }
-
   /// The PID of the running Kumo Dev, or nil when none answers.
   func runningPID() -> pid_t? {
     NSRunningApplication.runningApplications(withBundleIdentifier: LiveApp.bundleIdentifier)
