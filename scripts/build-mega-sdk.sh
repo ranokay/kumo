@@ -10,8 +10,8 @@ while IFS= read -r var; do
   unset "$var"
 done < <(git rev-parse --local-env-vars)
 
-SDK_TAG=v10.21.0
-SDK_COMMIT=d1c0cb76cb98598d93b9fb0bb89612daeb0fb39c
+SDK_TAG=v10.22.0
+SDK_COMMIT=76771e3b2603bbe0d1b61d0e70861e345ae96af5
 VCPKG_COMMIT=788afd74ebab48bcb0993e68ee7c98d86cd59cae
 TRIPLET=arm64-osx-mega
 # The macros megaapi.h tests. The xcconfig publishes exactly those the library defines.
