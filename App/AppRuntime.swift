@@ -197,7 +197,7 @@ final class AppRuntime: ObservableObject {
 
   /// The work that finishes the SDK clients' cache writes before the process
   /// goes away.
-  func takeEngineShutdowns() -> [@Sendable () async -> Void] {
+  func takeEngineShutdowns() -> [@concurrent @Sendable () async -> Void] {
     service?.takeEngineShutdowns() ?? []
   }
 

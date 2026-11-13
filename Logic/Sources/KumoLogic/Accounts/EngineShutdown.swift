@@ -14,7 +14,7 @@ public enum EngineShutdown {
   /// going after `warning` seconds, so a slow quit is reported and still
   /// completes.
   public static func run(
-    _ shutdowns: [@Sendable () async -> Void],
+    _ shutdowns: [@concurrent @Sendable () async -> Void],
     warning: TimeInterval = warningDelay,
     clock: any KumoClock = SystemKumoClock(),
     overdue: @escaping @Sendable () -> Void

@@ -116,6 +116,8 @@ pkill -f "$install_dir/Kumo.app/Contents/PlugIns/Kumo.appex" 2>/dev/null || true
 sleep 2
 
 start_stamp="$(date '+%Y-%m-%d %H:%M:%S')"
+# Crash reports newer than this marker belong to this run.
+touch "$results/started"
 status=0
 : >build/logs/xcodebuild-live-tests.log
 xcodebuild -project Kumo.xcodeproj -scheme KumoLiveTests -configuration Debug \
@@ -137,6 +139,24 @@ log_status=0
 chmod 600 "$log_file" 2>/dev/null || true
 if ((log_status != 0)); then
   echo "live tests: log show failed with status $log_status" >&2
+  status=1
+fi
+
+# A crash ends Kumo Dev as a quit does, so a scenario that only waits for the
+# process to exit passes through one. Each crash report Kumo Dev or its
+# extension wrote during the run is copied beside the results and fails it.
+# The user's Kumo shares the process name, so the bundle ID tells them apart.
+sleep 3
+crashes=()
+while IFS= read -r -d '' report; do
+  if head -n 1 "$report" | grep -q '"bundleID":"dev\.ranokay\.kumo\.dev'; then
+    cp "$report" "$results/"
+    crashes+=("${report##*/}")
+  fi
+done < <(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name '*.ips' \
+  -newer "$results/started" -print0)
+if ((${#crashes[@]} > 0)); then
+  echo "live tests: Kumo Dev crashed during the run: ${crashes[*]}" >&2
   status=1
 fi
 
