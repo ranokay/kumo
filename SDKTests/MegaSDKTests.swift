@@ -42,7 +42,7 @@ struct MegaSDKTests {
     }
   }
 
-  /// ADR-0010's string, read back from MEGA's own session list.
+  /// MEGA-8: ADR-0010's string, read back from MEGA's own session list.
   @Test(arguments: TestAccount.all)
   func sessionUserAgentNamesKumoAndMacOS(account: TestAccount) async throws {
     let credentials = try account.credentials()

@@ -15,6 +15,7 @@ shellcheck = "0.11.0"
 typos = "1.51.1"
 xcodegen = { version = "2.46.0", os = ["macos"] }
 swiftlint = { version = "0.65.1", os = ["macos"] }
+periphery = { version = "3.8.0", os = ["macos"] }
 
 [tasks.setup]
 description = "Install the pinned tools and the git hooks in this clone"
@@ -99,6 +100,20 @@ for run in $(seq 1 20); do
   echo "test-stress: run $run of 20"
   xcrun swift test --package-path Logic
 done
+"""
+
+[tasks.scenarios]
+description = "List the scenarios in docs/testing.md that no test cites, with the open tickets that name them"
+run = "scripts/scenario-coverage.sh"
+
+[tasks.unused]
+description = "List unused declarations with Periphery; advisory, not part of any gate yet"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+scripts/build-mega-sdk.sh
+xcodegen generate
+periphery scan
 """
 
 [tasks.sdk-tests]

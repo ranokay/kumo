@@ -5,6 +5,7 @@ import Testing
 
 @Suite("Item store")
 struct ItemStoreTests {
+  /// BROWSE-2: a lookup returns the stored row.
   @Test func lookupReturnsTheStoredRow() throws {
     let directory = try makeTemporaryDirectory("store-lookup")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -76,6 +77,7 @@ struct ItemStoreTests {
     #expect(try reader.item(at: []) == nil)
   }
 
+  /// BROWSE-2: keyset pages come in a stable order and miss nothing.
   @Test func keysetPagesAreStableAndComplete() throws {
     let directory = try makeTemporaryDirectory("store-pages")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -116,6 +118,7 @@ struct ItemStoreTests {
     #expect(all == names.sorted())
   }
 
+  /// BROWSE-2: identifiers are 16 hex characters and never reused.
   @Test func identifiersAreSixteenHexAndNeverReused() throws {
     let directory = try makeTemporaryDirectory("store-identifiers")
     defer { try? FileManager.default.removeItem(at: directory) }
