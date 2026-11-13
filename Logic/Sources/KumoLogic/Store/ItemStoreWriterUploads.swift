@@ -6,7 +6,7 @@ import SQLite3
 extension ItemStoreWriter {
   /// Records a creation before MEGA answers. A replay with the same template
   /// identifier returns the row already recorded (ADR-0003).
-  public func beginUpload(  // swiftlint:disable:this function_parameter_count
+  public func beginUpload(
     identifier: ItemIdentifier,
     templateIdentifier: String?,
     parent: ItemIdentifier?,
@@ -34,7 +34,7 @@ extension ItemStoreWriter {
   /// matching the node needs no sequence, and a row another path wrote for the
   /// same handle is re-keyed to the identifier `createItem` minted.
   @discardableResult
-  public func commitUpload(  // swiftlint:disable:this function_body_length
+  public func commitUpload(
     identifier: ItemIdentifier,
     templateIdentifier: String?,
     node: MegaNode,
@@ -101,8 +101,6 @@ extension ItemStoreWriter {
     }
   }
 
-  // The marker's columns travel together into the insert.
-  // swiftlint:disable:next function_parameter_count
   public func recordUnclaimed(  // NOSONAR: the marker's columns travel together.
     identifier: ItemIdentifier,
     templateIdentifier: String?,

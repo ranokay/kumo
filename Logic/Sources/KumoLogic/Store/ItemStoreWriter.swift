@@ -5,7 +5,7 @@ import SQLite3
 /// mints the store's epoch and writes the first full fetch, then applies each
 /// MEGA change batch as one journal transaction (ADR-0004). Every write opens
 /// its own connection, so no SQLite handle crosses an isolation boundary.
-public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_length
+public struct ItemStoreWriter: Sendable {
   /// The schema this build writes, kept in the store's `user_version`. A store
   /// stamped with it needs no migration, so opening a writer costs one pragma
   /// read instead of the whole schema and a probe per added column. Raise it
@@ -268,7 +268,6 @@ public struct ItemStoreWriter: Sendable {  // swiftlint:disable:this type_body_l
     try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(next))
   }
 
-  // swiftlint:disable:next function_parameter_count
   private func insertRows(
     _ handle: OpaquePointer,
     root: MegaHandle,

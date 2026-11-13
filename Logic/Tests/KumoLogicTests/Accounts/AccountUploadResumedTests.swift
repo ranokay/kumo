@@ -9,7 +9,7 @@ import Testing
 /// call stays unclaimed. These tests use the fake's resumed-upload controls;
 /// the live scenario proves the real SDK cache does the same.
 @Suite("Account upload resumption")
-struct AccountUploadResumedTests {  // swiftlint:disable:this type_body_length
+struct AccountUploadResumedTests {
   @Test("UPLOAD-18: a same-content retry joins the resumed transfer without uploading")
   func aRetryJoinsTheResumedRun() async throws {
     let setup = try await makeResumedSetup(name: "resumed.txt")

@@ -57,7 +57,6 @@ enum ItemStoreReload {
     return changes
   }
 
-  // swiftlint:disable function_parameter_count
   /// A stored row the reloaded tree no longer holds leaves the store, unless an
   /// upload still owns its old handle or has finished without a call.
   private static func removals(
@@ -98,7 +97,6 @@ enum ItemStoreReload {
     }
     return changes
   }
-  // swiftlint:enable function_parameter_count
 
   /// A node whose stored row differs from the reloaded tree, or has no row, is
   /// written as an ordinary change.

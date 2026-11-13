@@ -196,7 +196,7 @@ extension MegaContract {
   /// normalization and exact pairs carry one name on MEGA, so a Version replaces
   /// one of the two nodes, not always the named one. Every upload carries bytes
   /// no other upload has. CONF-15 relies on this table.
-  public static func aClashVersionGoesToItsMember(  // swiftlint:disable:this function_body_length
+  public static func aClashVersionGoesToItsMember(
     _ context: MegaContractContext
   ) async {
     await withMega(context) { mega in

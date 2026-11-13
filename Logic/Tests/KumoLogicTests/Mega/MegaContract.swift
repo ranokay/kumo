@@ -35,7 +35,7 @@ public struct MegaContractContext: Sendable {
 
 /// The one scenario suite, written once and run against the fake MEGA in the
 /// logic layer and against the SDK adapter in the SDK layer.
-public enum MegaContract {  // swiftlint:disable:this type_body_length
+public enum MegaContract {
   public static func resumedUploadsStartEmpty(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       #expect(mega.activeUploads().isEmpty)

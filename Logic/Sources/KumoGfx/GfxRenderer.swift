@@ -130,7 +130,7 @@ public final class GfxRenderer: @unchecked Sendable {
   /// JPEG at quality 0.85, the SDK's FreeImage quality
   /// (`src/gfx/freeimage.cpp:143`), except a thumbnail the SDK allows PNG for
   /// when some pixel is not fully opaque. The image carries no metadata.
-  public func imageData(  // swiftlint:disable:this function_parameter_count function_body_length
+  public func imageData(
     width: Int,
     height: Int,
     originX: Int,

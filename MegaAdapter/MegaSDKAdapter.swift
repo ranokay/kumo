@@ -36,7 +36,6 @@ public nonisolated struct MegaSDKSession: Sendable, Equatable {
   }
 }
 
-// swiftlint:disable type_body_length
 /// Kumo's implementation of `MegaProtocol` over the Objective-C++ layer. One
 /// adapter is one Account's `MegaApi`, which the layer constructs itself.
 public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable {
@@ -87,7 +86,6 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 
   let downloadState = Mutex(DownloadState())
 
-  // swiftlint:disable:next function_body_length
   public init(
     cacheDirectory: URL,
     accountLabel: String? = nil,
@@ -361,5 +359,3 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
   }
 
 }
-
-// swiftlint:enable type_body_length

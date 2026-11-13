@@ -56,7 +56,7 @@ nonisolated final class MegaGfxBridge: NSObject, KumoMegaGfxRenderer, @unchecked
 
   func imageHeight() -> Int { renderer.height }
 
-  func imageData(  // swiftlint:disable:this function_parameter_count
+  func imageData(
     forWidth width: Int,
     height: Int,
     px originX: Int,

@@ -87,7 +87,6 @@ struct GfxSDKConcurrencyTests {
     "GFX-8 measurement: two Accounts' render windows overlap without a barrier",
     .enabled(if: GfxMeasurement.isEnabled)
   )
-  // swiftlint:disable:next function_body_length
   func concurrentRenderWindows() async throws {
     let root = try temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }

@@ -225,7 +225,6 @@ extension AccountUploads {
     )
   }
 
-  // swiftlint:disable:next function_body_length
   private func resumedFinished(
     item: ItemIdentifier,
     node: MegaNode?,

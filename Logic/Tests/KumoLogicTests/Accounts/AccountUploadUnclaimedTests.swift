@@ -10,7 +10,6 @@ import Testing
 @Suite("Account upload unclaimed")
 struct AccountUploadUnclaimedTests {
   @Test("UPLOAD-15: no read path exposes a finished upload until its call claims it")
-  // swiftlint:disable:next function_body_length
   func noReadPathExposesAnUnclaimedUpload() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

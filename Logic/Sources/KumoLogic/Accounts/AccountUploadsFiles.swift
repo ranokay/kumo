@@ -1,4 +1,3 @@
-// swiftlint:disable file_length
 import Foundation
 
 /// The upload staging folder's housekeeping and the checks a call makes before
@@ -75,7 +74,6 @@ extension AccountUploads {
   // commit leaves the pending row and a reconciled row. Re-key the row MEGA
   // made to the identifier `createItem` minted, without asking MEGA for a
   // second folder or file.
-  // swiftlint:disable:next function_parameter_count
   func adoptCreationMEGAAlreadyHad(
     item: ItemIdentifier,
     template: String?,
@@ -239,7 +237,7 @@ extension AccountUploads {
   /// The upload then goes under that name, so the lookup can only find the file
   /// itself. Returns the renamed row, or nil when nothing is exposed. A creation
   /// and a call without content are never exposed.
-  func renameExposedSave(  // swiftlint:disable:this function_parameter_count
+  func renameExposedSave(
     item: ItemIdentifier,
     template: String?,
     kind: MegaNodeKind,
@@ -291,7 +289,7 @@ extension AccountUploads {
   /// A creation whose name MEGA already has: a folder meeting a folder merges
   /// under the existing folder's identifier (`NSFileProviderReplicatedExtension.h:442-444`),
   /// and every other meeting is a collision. nil means nothing clashed.
-  func resolveCreationClash(  // swiftlint:disable:this function_body_length
+  func resolveCreationClash(
     plan: Call,
     request: UploadRequest,
     marker: UnclaimedUpload?,
