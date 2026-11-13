@@ -1,0 +1,12 @@
+# Read by `mise run unused`. The Logic package's own tests are not in these
+# schemes, so code only they call is reported until #141 settles how to scan it.
+project: Kumo.xcodeproj
+schemes:
+  - Kumo
+  - Kumo Dev
+  - kumo-mega
+  - KumoSDKTests
+  - KumoExtensionTests
+  - KumoLiveTests
+retain_objc_accessible: true
+relative_results: true

@@ -57,6 +57,7 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-1: a wrong password is refused and mints no Session.
   public static func signInRefusesWrongPassword(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       await expectError(.invalidCredentials) {
@@ -71,6 +72,7 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-2: a Session resumes on another client, and is refused after logout.
   public static func sessionResumesUntilLogout(_ context: MegaContractContext) async {
     var first: (any MegaProtocol)?
     do {
@@ -115,6 +117,7 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-3: a full fetch reports monotonic progress, then the tree reads back.
   public static func fetchReportsProgressAndReadsTree(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       _ = try await mega.signIn(
@@ -166,6 +169,7 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-4: the Account's user handle and email.
   public static func accountDetails(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       _ = try await mega.signIn(
@@ -180,6 +184,7 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-5: reads are refused before `fetchNodes` and work after it.
   public static func readsRequireFetch(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       _ = try await mega.signIn(
@@ -207,6 +212,7 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-6: a folder is created under its parent and removed for good.
   public static func foldersAreCreatedAndRemovedForGood(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       _ = try await mega.signIn(
@@ -243,6 +249,7 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-7: a run cleans up old run folders, makes its own and deletes it.
   public static func runFolderLifecycle(_ context: MegaContractContext) async {
     await withMega(context) { mega in
       _ = try await mega.signIn(

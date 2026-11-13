@@ -47,7 +47,12 @@ final class AccountService {
 
   /// Every engine's shutdown, which commits its SDK cache. They are handed
   /// out once, for the app's termination to run and wait for.
-  func takeEngineShutdowns() -> [@Sendable () async -> Void] {
+  ///
+  /// The element type says `@concurrent` because `EngineShutdown.run` in the
+  /// logic package takes that type. In this target an unmarked async closure
+  /// is `nonisolated(nonsending)`, and passing an array of those across makes
+  /// Swift cast each element at run time. That cast fails and aborts the app.
+  func takeEngineShutdowns() -> [@concurrent @Sendable () async -> Void] {
     guard !didShutdown else { return [] }
     didShutdown = true
     return engines.values.map { engine in

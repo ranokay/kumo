@@ -6,6 +6,7 @@ import Testing
 
 @Suite("Account engine")
 struct AccountEngineTests {
+  /// BROWSE-1: the full fetch fills the store before the Drive's domain is added.
   @Test func signInFillsTheStoreBeforeAddingTheDomain() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -103,6 +104,7 @@ struct AccountEngineTests {
     #expect(second.factory.discardedDomainIdentifiers == second.factory.madeDomainIdentifiers)
   }
 
+  /// BROWSE-1: a failed fetch adds no Drive and logs its Session out.
   @Test func aFailedFetchAddsNoDomainAndLogsOut() async throws {
     let harness = try makeHarness(
       options: HarnessOptions(
@@ -127,6 +129,7 @@ struct AccountEngineTests {
     #expect(harness.factory.discardedDomainIdentifiers == harness.factory.madeDomainIdentifiers)
   }
 
+  /// ACCOUNT-3: a wrong password stores no Session, item store or Drive.
   @Test func aWrongPasswordStoresNothingAndMintsNoSession() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -146,6 +149,7 @@ struct AccountEngineTests {
     #expect(harness.factory.discardedDomainIdentifiers.count == 1)
   }
 
+  /// ACCOUNT-4: a relaunch resumes from the Session without the password.
   @Test func resumeFetchesWithoutRebuildingTheStore() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

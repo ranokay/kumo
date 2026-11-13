@@ -281,25 +281,6 @@ final class LiveApp {
     print("live set upload speed to \(bytesPerSecond) bytes/s")
   }
 
-  /// Quits the installed Kumo Dev through its own Quit path and waits for it to
-  /// exit. It never launches it again: the extension must do that.
-  func terminateForRestart(oldPID: pid_t?) throws {
-    do {
-      let answer = try sendDebug(.quit(id: UUID()), timeout: 30)
-      print("live quit answer: \(answer)")
-    } catch {
-      print("live quit send failed: \(error)")
-    }
-    let deadline = Date().addingTimeInterval(20)
-    while runningPID() == oldPID, Date() < deadline {
-      Thread.sleep(forTimeInterval: 0.1)
-    }
-    guard runningPID() != oldPID else {
-      throw LiveFailure.unexpected("Kumo Dev did not quit normally")
-    }
-    print("live quit Kumo Dev and waited for the extension to start it")
-  }
-
   /// The PID of the running Kumo Dev, or nil when none answers.
   func runningPID() -> pid_t? {
     NSRunningApplication.runningApplications(withBundleIdentifier: LiveApp.bundleIdentifier)

@@ -97,6 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       await EngineShutdown.run(shutdowns) {
         logger.error("app shutdown is still committing SDK caches after 15 seconds")
       }
+      // The live suite reads this line as proof that the quit was clean. The
+      // process exits right after the reply, so the queued lines go first.
+      logger.info("app shut down every engine", .count(shutdowns.count))
+      logger.flush()
       CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
         MainActor.assumeIsolated {
           NSApp.reply(toApplicationShouldTerminate: true)
