@@ -145,8 +145,9 @@ struct AccountUploadStallTests {
         stagedPath: staged
       )
     }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(harness.server.uploads.cancelledUploads == 1, "the older transfer was not stopped")
+    try await eventually("the older transfer was not stopped") {
+      harness.server.uploads.cancelledUploads == 1
+    }
     harness.server.uploads.releaseUploads()
     _ = try? await first.value
     let row = try await second.value

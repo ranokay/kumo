@@ -77,10 +77,7 @@ struct ThumbnailWaitTests {
       )
       answer.withLock { $0 = value }
     }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(
-      await waiting.thumbnailWaiters.count == 1,
-      "the request did not park at the gate")
+    try await waitUntilParked(at: waiting)
 
     do {
       try await waiting.resume(record)
@@ -128,10 +125,7 @@ struct ThumbnailWaitTests {
       )
       answer.withLock { $0 = value }
     }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(
-      await waiting.thumbnailWaiters.count == 1,
-      "the request did not park at the gate")
+    try await waitUntilParked(at: waiting)
 
     do {
       try await waiting.resume(record)
@@ -170,10 +164,7 @@ struct ThumbnailWaitTests {
       )
       answer.withLock { $0 = value }
     }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(
-      await waiting.thumbnailWaiters.count == 1,
-      "the request did not park at the gate")
+    try await waitUntilParked(at: waiting)
 
     #expect(
       await router.handle(
@@ -213,6 +204,13 @@ struct ThumbnailWaitTests {
         send: ignoreProgress
       ) == .cancelled(id: callID))
     #expect(await waiting.thumbnailWaiters.isEmpty)
+  }
+
+  /// Waits for a request to park at the gate of an engine that is not ready.
+  private func waitUntilParked(at engine: AccountEngine) async throws {
+    try await eventually("the request did not park at the gate") {
+      await engine.thumbnailWaiters.count == 1
+    }
   }
 
   private func waitUntil(

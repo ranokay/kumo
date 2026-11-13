@@ -135,8 +135,9 @@ struct AccountUploadResumedTests {
       await setup.restarted.engine.uploads.resumedStartWaiters[setup.pending.identifier]?.count
         == 2)
     setup.harness.server.announceResumedUpload(path: setup.staged)
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(await counter.value == 2, "a waiter was overwritten and never resumed")
+    try await eventually("a waiter was overwritten and never resumed") {
+      await counter.value == 2
+    }
     setup.harness.clock.advance(by: 6)
   }
 
