@@ -39,7 +39,7 @@ extension AccountEngine {
   /// Resumes an Account without its password. It migrates an older store,
   /// fetches the nodes and registers the change feed before the fetch, so the
   /// action packets MEGA replayed while Kumo was quit reach the store (ADR-0004).
-  public func resume(  // swiftlint:disable:this function_body_length
+  public func resume(
     _ record: AccountRecord,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in
       // The caller does not need progress.

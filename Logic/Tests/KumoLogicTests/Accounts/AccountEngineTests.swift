@@ -314,7 +314,6 @@ final class RecordingNotifications: NotificationRecording, @unchecked Sendable {
   }
 }
 
-// swiftlint:disable:next function_body_length
 func makeHarness(
   directory: URL? = nil,
   domainIdentifier: String? = nil,

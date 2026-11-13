@@ -1,6 +1,4 @@
 #if KUMO_DEBUG
-  // The debug protocol is one Codable pair per message kind.
-  // swiftlint:disable file_length
   import Foundation
 
   extension DebugRequest: Codable {
@@ -43,7 +41,7 @@
     }
 
     // The wire format's one case per message kind.
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    // swiftlint:disable:next function_body_length
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       let id = try container.decode(UUID.self, forKey: .id)
@@ -143,7 +141,7 @@
     }
 
     // The wire format's one case per message kind.
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    // swiftlint:disable:next function_body_length
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       switch self {
@@ -265,8 +263,6 @@
       case failure
     }
 
-    // The wire format's one case per answer kind.
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       let id = try container.decode(UUID.self, forKey: .id)
@@ -322,8 +318,6 @@
       }
     }
 
-    // The wire format's one case per answer kind.
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       switch self {

@@ -63,7 +63,6 @@ func uploadSecondClient(_ harness: Harness) async throws -> FakeMega {
   return client
 }
 
-// swiftlint:disable function_parameter_count
 /// Runs an upload whose call times out, waits for the finished marker it leaves,
 /// and returns it. The transfer finished with no call waiting.
 func finishWithNoCall(
@@ -101,7 +100,6 @@ func finishWithNoCall(
   }
   return marker
 }
-// swiftlint:enable function_parameter_count
 
 /// The stamp a staged clone would have when the app starts its upload.
 func uploadStamp(_ url: URL) throws -> UploadStamp {

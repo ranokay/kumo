@@ -1,6 +1,4 @@
 #if KUMO_DEBUG
-  // The typed debug commands share one dispatch switch.
-  // swiftlint:disable file_length
   import AppKit
   import Foundation
   import KumoLogic
@@ -86,7 +84,6 @@
     }
 
     @MainActor
-    // swiftlint:disable:next function_body_length cyclomatic_complexity
     func handleDebug(
       _ request: DebugRequest
     ) async -> DebugAnswer {

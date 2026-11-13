@@ -14,7 +14,7 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
   private let sourceContents = Data("the file the user saved".utf8)
 
   @Test("UPLOAD-8: createItem clones under the answered identifier and forwards it")
-  func createItemClonesAndForwards() throws {  // swiftlint:disable:this function_body_length
+  func createItemClonesAndForwards() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
     let handle = MegaHandle(0xFFFF_0000_0000_0001)

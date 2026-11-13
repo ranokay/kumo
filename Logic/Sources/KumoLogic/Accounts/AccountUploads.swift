@@ -626,8 +626,6 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     )
   }
 
-  // The socket request carries the call's fields one by one.
-  // swiftlint:disable:next function_body_length
   private func makeCall(
     _ request: UploadRequest,
     marker: UnclaimedUpload?,

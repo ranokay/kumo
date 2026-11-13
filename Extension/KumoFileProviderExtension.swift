@@ -203,8 +203,6 @@ final class KumoFileProviderExtension:
     )
   }
 
-  // The File Provider protocol fixes this signature.
-  // swiftlint:disable:next function_parameter_count
   func modifyItem(
     _ item: NSFileProviderItem,
     baseVersion version: NSFileProviderItemVersion,
