@@ -1,5 +1,3 @@
-// The launch, retry and request paths stay beside the socket client.
-// swiftlint:disable file_length
 import AppKit
 import Foundation
 import KumoLogic
@@ -42,7 +40,7 @@ struct WorkspaceAppLauncher: AppLaunching {
 /// creates or uploads an item; the app's progress messages feed the call's
 /// `Progress`. When nothing listens, it starts Kumo once a minute and waits for
 /// its socket.
-struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
+struct AppConnection: Sendable {
   enum Failure: Error, Equatable {
     case serverUnreachable
     case cancelled
@@ -161,7 +159,6 @@ struct AppConnection: Sendable {  // swiftlint:disable:this type_body_length
 
   // Records the creation and returns the identifier the call must use. A
   // replayed `createItem` gets the identifier recorded before a crash.
-  // swiftlint:disable:next function_parameter_count
   func beginCreation(
     id: UUID,
     domain: String,

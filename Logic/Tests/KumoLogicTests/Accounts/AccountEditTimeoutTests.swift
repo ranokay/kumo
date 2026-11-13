@@ -7,7 +7,7 @@ import Testing
 /// ADR-0012's ten-second rule for a change without content: MEGA hasn't
 /// answered, the call fails, and the request carries on (MOVE-4).
 @Suite("Account edit timeouts")
-struct AccountEditTimeoutTests {  // swiftlint:disable:this type_body_length
+struct AccountEditTimeoutTests {
   @Test("MOVE-4: a rename MEGA hasn't answered in ten seconds fails its call and carries on")
   func aRenameTimesOut() async throws {
     try await expectTimeout(kind: .rename) { harness, budget in

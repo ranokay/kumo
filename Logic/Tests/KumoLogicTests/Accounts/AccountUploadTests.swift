@@ -9,7 +9,7 @@ import Testing
 /// at ten seconds while its request carries on (UPLOAD-8, UPLOAD-9, UPLOAD-11,
 /// UPLOAD-12).
 @Suite("Account uploads")
-struct AccountUploadTests {  // swiftlint:disable:this type_body_length
+struct AccountUploadTests {
 
   @Test("UPLOAD-8: a new file uploads, its row holds MEGA's handle, and it reports progress")
   func aNewFileUploads() async throws {
@@ -249,7 +249,6 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-12: a folder replayed after its commit keeps its identifier and asks MEGA once"
   )
-  // swiftlint:disable:next function_body_length
   func aFolderReplayAfterCommitKeepsItsIdentifier() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

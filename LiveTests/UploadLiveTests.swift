@@ -1,5 +1,3 @@
-// The upload scenarios share one app and one set of wait helpers.
-// swiftlint:disable file_length
 import Foundation
 import KumoLogic
 import Testing
@@ -9,7 +7,7 @@ import Testing
 /// the item's identifier, and Finder shows the upload until the call ends
 /// (ADR-0012).
 @Suite("Uploads live", .serialized)
-struct UploadLiveTests {  // swiftlint:disable:this type_body_length
+struct UploadLiveTests {
   @Test(
     "UPLOAD-8: a file and a folder created in the Drive upload to MEGA",
     .scenario("UPLOAD-8")

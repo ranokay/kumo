@@ -1,6 +1,4 @@
 @preconcurrency import FileProvider
-// The create, modify and change paths share one staging and error mapping.
-// swiftlint:disable file_length
 import Foundation
 import KumoLogic
 
@@ -12,7 +10,7 @@ import KumoLogic
 /// identifier and asks the app to upload it. The call completes only once MEGA
 /// has the node and the app wrote its row (ADR-0012).
 extension KumoFileProviderExtension {
-  func forwardCreate(  // swiftlint:disable:this function_body_length
+  func forwardCreate(
     basedOn itemTemplate: NSFileProviderItem,
     contents url: URL?,
     completionHandler:
@@ -143,7 +141,6 @@ extension KumoFileProviderExtension {
     return progress
   }
 
-  // swiftlint:disable:next function_body_length
   func forwardModify(
     _ item: NSFileProviderItem,
     changedFields: NSFileProviderItemFields,
@@ -266,7 +263,6 @@ private struct ChangeRequest: Sendable {
   let logger: KumoLogger
 }
 
-// swiftlint:disable:next function_body_length
 private func performCreate(_ request: CreateRequest) {
   do {
     let identifierHex = try request.connection.beginCreation(

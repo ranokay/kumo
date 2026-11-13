@@ -311,8 +311,6 @@ public enum MegaFixtures {
     )
   }
 
-  // The fields come straight from a MEGA node; a struct here would just rename them.
-  // swiftlint:disable:next function_parameter_count
   private static func file(
     handle: UInt64,
     parent: UInt64,

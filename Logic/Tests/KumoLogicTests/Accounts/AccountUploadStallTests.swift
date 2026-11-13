@@ -11,7 +11,6 @@ import Testing
 @Suite("Account upload stall")
 struct AccountUploadStallTests {
   @Test("UPLOAD-14: a 30-second stall fails the call, and the retry joins and renames")
-  // swiftlint:disable:next function_body_length
   func aStallFailsAndTheRetryRenames() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -103,7 +102,6 @@ struct AccountUploadStallTests {
   }
 
   @Test("UPLOAD-14: a same-size save 1 ms newer supersedes the running upload")
-  // swiftlint:disable:next function_body_length
   func aSameSizeNewerSaveSupersedes() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -162,7 +160,6 @@ struct AccountUploadStallTests {
   }
 
   @Test("UPLOAD-17: two Accounts share one sleep assertion")
-  // swiftlint:disable:next function_body_length
   func twoAccountsShareTheSleepAssertion() async throws {
     let sleep = RecordingUploadSleepPrevention()
     let first = try makeHarness(options: HarnessOptions(sleepPrevention: sleep))

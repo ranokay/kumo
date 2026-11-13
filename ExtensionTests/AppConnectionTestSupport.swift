@@ -63,7 +63,7 @@ final class FetchExpectation: @unchecked Sendable {
 /// A fake app on the extension's socket. It reports 38 of 76 bytes, optionally
 /// holds the call until a test releases or cancels it, then answers with a
 /// staged file or a committed row.
-final class FakeExtensionApp: @unchecked Sendable {  // swiftlint:disable:this type_body_length
+final class FakeExtensionApp: @unchecked Sendable {
   let stagedPath: URL
   let creationIdentifier: ItemIdentifier
 
@@ -253,8 +253,6 @@ final class FakeExtensionApp: @unchecked Sendable {  // swiftlint:disable:this t
     return [.answer(.cancelled(id: id))]
   }
 
-  // The socket request's fields arrive one by one.
-  // swiftlint:disable:next function_parameter_count
   private func beginCreation(
     id: UUID,
     domain: String,
@@ -278,8 +276,6 @@ final class FakeExtensionApp: @unchecked Sendable {  // swiftlint:disable:this t
     return [.answer(.creationBegun(id: id, item: creationIdentifier.hex))]
   }
 
-  // The socket request's fields arrive one by one.
-  // swiftlint:disable:next function_body_length
   private func upload(
     _ request: SocketRequest,
     send: @escaping @Sendable (SocketMessage) -> Void

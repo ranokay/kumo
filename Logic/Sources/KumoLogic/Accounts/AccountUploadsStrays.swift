@@ -19,7 +19,6 @@ extension AccountUploads {
     }
   }
 
-  // swiftlint:disable function_body_length
   /// Moves every creation no call claimed within 24 hours to the Rubbish Bin,
   /// forgets its template so a late retry uploads the file again, and records
   /// one Notifications entry.
@@ -83,5 +82,4 @@ extension AccountUploads {
       scheduleStraySweep(item: marker.identifier, mega: mega)
     }
   }
-  // swiftlint:enable function_body_length
 }

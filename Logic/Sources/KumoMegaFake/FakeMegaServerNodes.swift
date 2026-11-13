@@ -3,8 +3,6 @@ import KumoLogic
 
 /// Node construction for the fake's tree, shared by its write operations.
 extension FakeMegaServer {
-  // The field list mirrors MegaNode's initializer.
-  // swiftlint:disable:next function_parameter_count
   static func makeNode(
     kind: MegaNodeKind,
     parent: MegaHandle,

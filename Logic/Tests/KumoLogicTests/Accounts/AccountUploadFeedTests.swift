@@ -9,7 +9,7 @@ import Testing
 /// the held change to the resume reconcile. UPLOAD-11's replay re-clones over a
 /// stale staged file.
 @Suite("Account upload feed")
-struct AccountUploadFeedTests {  // swiftlint:disable:this type_body_length
+struct AccountUploadFeedTests {
 
   @Test(
     "UPLOAD-10: the feed reporting Kumo's own new file changes nothing and requests no download"
@@ -194,7 +194,6 @@ struct AccountUploadFeedTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-11: a replayed create re-clones over the staged file and the newer content wins"
   )
-  // swiftlint:disable:next function_body_length
   func aReplayedCloneSupersedesTheStaleUpload() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -261,7 +260,6 @@ struct AccountUploadFeedTests {  // swiftlint:disable:this type_body_length
   @Test(
     "UPLOAD-10: a cancel that lands during a supersede keeps the held changes until the commit"
   )
-  // swiftlint:disable:next function_body_length
   func aCancelDuringSupersedeKeepsTheHeldChanges() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

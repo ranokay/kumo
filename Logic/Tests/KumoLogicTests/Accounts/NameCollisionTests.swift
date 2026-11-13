@@ -198,7 +198,6 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test("CONF-10: a create retry after the collision uploads under the bounced name")
-  // swiftlint:disable:next function_body_length
   func aCollisionRetryUsesTheBouncedName() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -461,7 +460,6 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test("CONF-13: a new folder whose name MEGA has merges under its identifier")
-  // swiftlint:disable:next function_body_length
   func aSameNameFolderMerges() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -533,7 +531,6 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
   }
 
   @Test("CONF-13: a folder meeting a file and a file meeting a folder are collisions")
-  // swiftlint:disable:next function_body_length
   func kindsDoNotMerge() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

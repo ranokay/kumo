@@ -1,5 +1,3 @@
-// The fake server keeps its state and test controls together.
-// swiftlint:disable file_length
 import Foundation
 import KumoLogic
 import Synchronization
@@ -20,7 +18,7 @@ public struct FakeMegaAccount: Sendable {
 /// `FakeMega` client talks to one server, so a Session minted on one client can
 /// be resumed on another, as it can on MEGA. A mutation made by one client
 /// reaches every listening client as one change batch.
-public final class FakeMegaServer: Sendable {  // swiftlint:disable:this type_body_length
+public final class FakeMegaServer: Sendable {
   struct Account {
     let password: String
     let userHandle: MegaHandle

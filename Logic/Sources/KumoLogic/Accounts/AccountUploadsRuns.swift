@@ -96,7 +96,7 @@ extension AccountUploads {
     }
   }
 
-  // swiftlint:disable cyclomatic_complexity function_body_length
+  // swiftlint:disable function_body_length
   /// Commits a finished run: a call waiting gets the row and one journal entry;
   /// no call waiting leaves a marker and no item. The run, claim and sleep
   /// assertion end either way.
@@ -204,7 +204,7 @@ extension AccountUploads {
       return .failure(error)
     }
   }
-  // swiftlint:enable cyclomatic_complexity function_body_length
+  // swiftlint:enable function_body_length
 
   func resume(_ waiters: [UUID: Waiter], result: Result<StoredItem, any Error>) {
     for waiter in waiters.values {
