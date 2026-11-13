@@ -388,7 +388,7 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
     _ = try #require(await waitForRow(context.reader, ["Documents", name]))
     // Drain the signal the first row started, so the count below holds only
     // signals the retry causes.
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(1))
 
@@ -416,7 +416,7 @@ struct NameCollisionTests {  // swiftlint:disable:this type_body_length
         parent: context.documents.identifier, name: name, kind: .file, stagedPath: staged)
     }
     #expect(await harness.server.uploads.waitUntilUploadHeld())
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(
       await harness.manager.waitForWorkingSetSignals(before + 1),
@@ -1092,18 +1092,6 @@ extension NameCollisionTests {
       try await Task.sleep(for: .milliseconds(5))
     }
     throw UploadFailure.itemMissing
-  }
-
-  /// Waits until the working-set signal task sleeps on the manual clock.
-  private func waitForSleeper(_ clock: ManualKumoClock, timeout: TimeInterval = 10) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if clock.sleeperCount > 0 {
-        return
-      }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    Issue.record("the signal task never slept on the clock")
   }
 
   private func refusal(_ body: () async throws -> StoredItem) async throws -> (any Error)? {

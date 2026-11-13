@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import Testing
 
@@ -45,6 +46,38 @@ struct CompletionRaceTests {
     }
     // The deadline already resumed the caller. The box ignores this resume.
     late.fire()
+  }
+
+  @Test("an operation that finishes first stops the timer instead of leaving it asleep")
+  func aFinishedOperationStopsTheTimer() async throws {
+    let clock = ManualKumoClock()
+    try await CompletionRace.wait(timeout: 10, clock: clock) {
+      // Finishes at once.
+    }
+    try await waitUntilNoSleepers(clock)
+  }
+
+  @Test("an operation that outlasts the timeout on the clock times out")
+  func anOperationThatOutlastsTheClockTimesOut() async throws {
+    let clock = ManualKumoClock()
+    let gate = AsyncStream<Void>.makeStream()
+    let race = Task {
+      try await CompletionRace.wait(timeout: 10, clock: clock) {
+        for await _ in gate.stream {}
+      }
+    }
+    try await waitForTimer(clock, of: 10, "the race never started its timer")
+    clock.advance(by: 10)
+    await #expect(throws: CompletionRace.Failure.timedOut) { try await race.value }
+    gate.continuation.finish()
+  }
+
+  private func waitUntilNoSleepers(_ clock: ManualKumoClock) async throws {
+    let deadline = Date().addingTimeInterval(5)
+    while clock.sleeperCount > 0, Date() < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(clock.sleeperCount == 0, "the timer is still asleep after the operation finished")
   }
 }
 

@@ -161,7 +161,7 @@ struct AccountUploadDeleteTests {
       )
     }
     #expect(await harness.server.uploads.waitUntilUploadHeld())
-    harness.clock.advance(by: AccountUploads.uploadIdleTimeout)
+    try await advance(harness.clock, pastTimerOf: AccountUploads.uploadIdleTimeout)
     let failed = ResultFlag()
     Task {
       do { _ = try await upload.value } catch { failed.fail(error) }

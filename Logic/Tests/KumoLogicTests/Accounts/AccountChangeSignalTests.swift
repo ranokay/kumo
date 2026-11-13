@@ -20,7 +20,7 @@ struct AccountChangeSignalTests {
 
     try await waitUntil { (try? reader.item(at: ["Documents", "first.txt"])) != nil }
     #expect(writer.handle != MegaHandle(0))
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     #expect(harness.manager.workingSetSignals.isEmpty, "the signal came before its second")
 
     harness.clock.advance(by: 0.9)
@@ -52,7 +52,7 @@ struct AccountChangeSignalTests {
     harness.manager.holdWorkingSetSignals()
 
     _ = try await uploadAsSecondWriter(harness, name: "held.txt")
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(1))
 
@@ -62,7 +62,7 @@ struct AccountChangeSignalTests {
     #expect(harness.manager.workingSetSignals.count == 1)
 
     harness.manager.releaseWorkingSetSignals()
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(2))
     #expect(harness.manager.maxSignalsInFlight == 1, "two signals overlapped")
@@ -79,15 +79,15 @@ struct AccountChangeSignalTests {
     harness.manager.failSignals = true
 
     _ = try await uploadAsSecondWriter(harness, name: "retry.txt")
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(1))
 
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(2))
 
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
     harness.manager.failSignals = false
     harness.clock.advance(by: 1)
     #expect(await harness.manager.waitForWorkingSetSignals(3))
@@ -109,12 +109,12 @@ struct AccountChangeSignalTests {
 
     _ = try await uploadAsSecondWriter(harness, name: "recover.txt")
     for _ in 1...5 {
-      try await waitForSleeper(harness.clock)
+      try await waitForSignalSleeper(harness.clock)
       harness.clock.advance(by: 1)
     }
     #expect(await harness.manager.waitForWorkingSetSignals(5))
 
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock, delay: 60)
     harness.manager.failSignals = false
     harness.clock.advance(by: 60)
     #expect(
@@ -133,7 +133,7 @@ struct AccountChangeSignalTests {
     )
 
     _ = try await uploadAsSecondWriter(harness, name: "stable.txt")
-    try await waitForSleeper(harness.clock)
+    try await waitForSignalSleeper(harness.clock)
 
     let stable = Task { try await harness.engine.waitUntilStable(timeout: 30) }
     try await Task.sleep(for: .milliseconds(150))
@@ -226,17 +226,6 @@ extension AccountChangeSignalTests {
       try await Task.sleep(for: .milliseconds(5))
     }
     Issue.record("condition never became true")
-  }
-
-  func waitForSleeper(_ clock: ManualKumoClock, timeout: TimeInterval = 10) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
-      if clock.sleeperCount > 0 {
-        return
-      }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    Issue.record("the signal task never slept on the clock")
   }
 
   func makeNode(

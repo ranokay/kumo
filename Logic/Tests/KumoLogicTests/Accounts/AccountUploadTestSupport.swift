@@ -85,20 +85,17 @@ func finishWithNoCall(
     )
   }
   #expect(await harness.server.uploads.waitUntilUploadHeld())
-  harness.clock.advance(by: AccountUploads.uploadIdleTimeout)
+  try await advance(harness.clock, pastTimerOf: AccountUploads.uploadIdleTimeout)
   let failed = ResultFlag()
   Task {
     do { _ = try await call.value } catch { failed.fail(error) }
   }
-  guard await poll({ failed.isFailed }) else {
-    throw UploadFailure.serverUnreachable
-  }
+  try #require(await poll({ failed.isFailed }), "the first call never timed out")
   harness.server.uploads.releaseUploads()
   let reader = ItemStoreReader(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
-  guard let marker = await waitForUnclaimed(reader, item, timeout: 3) else {
-    throw UploadFailure.itemMissing
-  }
-  return marker
+  return try #require(
+    await waitForUnclaimed(reader, item, timeout: 3),
+    "the transfer left no finished marker")
 }
 
 /// The stamp a staged clone would have when the app starts its upload.

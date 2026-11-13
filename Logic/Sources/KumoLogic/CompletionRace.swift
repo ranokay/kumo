@@ -29,7 +29,8 @@ public enum CompletionRace {
 
   /// Races an async operation that may never return against a deadline on the
   /// given clock. The caller resumes exactly once; a completion after the
-  /// deadline is ignored.
+  /// deadline is ignored. A completion before it cancels the timer, so no task
+  /// stays asleep for the rest of the timeout.
   public static func wait(
     timeout: TimeInterval,
     clock: any KumoClock,
@@ -37,6 +38,14 @@ public enum CompletionRace {
   ) async throws {
     try await withCheckedThrowingContinuation { continuation in
       let box = ContinuationBox(continuation)
+      let timer = Task {
+        do {
+          try await clock.sleep(for: max(timeout, 0))
+        } catch {
+          return
+        }
+        box.resume(.failure(Failure.timedOut))
+      }
       Task {
         do {
           try await operation()
@@ -44,10 +53,7 @@ public enum CompletionRace {
         } catch {
           box.resume(.failure(error))
         }
-      }
-      Task {
-        try? await clock.sleep(for: max(timeout, 0))
-        box.resume(.failure(Failure.timedOut))
+        timer.cancel()
       }
     }
   }
