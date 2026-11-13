@@ -16,7 +16,8 @@ final class AccountService {
   private let macEvents: any MacEvents
   private let logger: KumoLogger
   private let sleepPrevention = UploadSleepHolder()
-  private let notifications = NotificationLog()
+  private let notificationPoster: SystemNotificationPoster
+  private let notifier: NotificationCentre
   private var engines: [String: AccountEngine] = [:]
   private var didShutdown = false
   /// Calls waiting for an Account a Drive named but the app doesn't know yet,
@@ -30,6 +31,14 @@ final class AccountService {
   init(variant: Variant, logger: KumoLogger) {
     self.variant = variant
     self.logger = logger
+    let log = NotificationLog()
+    let poster = SystemNotificationPoster(logger: logger)
+    notificationPoster = poster
+    notifier = NotificationCentre(
+      log: log,
+      poster: poster,
+      settings: { NotificationSettings(defaults: .standard) }
+    )
     registry = AccountRegistry(url: variant.accountRegistryURL)
     sessions = KeychainSessionStore(service: variant.keychainService)
     fileProvider = KumoFileProviderManager(logger: logger)
@@ -40,6 +49,25 @@ final class AccountService {
     )
     macEvents = SystemMacEvents(logger: logger)
   }
+
+  /// The Notifications tab's history, and each line as it arrives.
+  var notificationEntries: [KumoNotification] {
+    notifier.recorded
+  }
+
+  var notificationChanges: AsyncStream<KumoNotification> {
+    notifier.changes
+  }
+
+  func requestNotificationAuthorization() async {
+    await notificationPoster.requestAuthorization()
+  }
+
+  #if KUMO_DEBUG
+    func deliveredNotifications() async -> SystemNotificationPoster.DeliveredNotifications {
+      await SystemNotificationPoster.delivered()
+    }
+  #endif
 
   func accounts() -> [AccountRecord] {
     (try? registry.load()) ?? []
@@ -279,7 +307,7 @@ final class AccountService {
         sessions: sessions,
         fileProvider: fileProvider,
         sleepPrevention: sleepPrevention,
-        notifications: notifications
+        notifier: notifier
       ),
       macEvents: macEvents,
       logger: logger

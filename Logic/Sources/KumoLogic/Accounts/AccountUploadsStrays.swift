@@ -49,14 +49,8 @@ extension AccountUploads {
         }
         try? FileManager.default.removeItem(
           at: stagingURL.appendingPathComponent(marker.identifier.hex))
-        await notifications.record(
-          KumoNotification(
-            kind: .strayUpload,
-            account: accountEmail,
-            text:
-              "Moved \(row.name) to the Rubbish Bin because no call picked it up within 24 hours.",
-            date: now
-          )
+        await notifier.notify(
+          .strayUpload(account: accountEmail, name: row.name, date: now)
         )
         await callbacks.storeDidChange()
         logger?.info(

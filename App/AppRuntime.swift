@@ -23,6 +23,16 @@ final class AppRuntime: ObservableObject {
   @Published var selectedChip: PanelFilter = .all
   @Published var showAllBanners = false
   @Published var panelTab: PanelTab = .transfers
+  /// The Notifications tab's history, in the order Kumo recorded it.
+  @Published var notificationEntries: [KumoNotification] = []
+  /// Settings › General's two notification switches. The status model reads
+  /// them from the saved values when an event arrives.
+  @Published var notifyConflictsAndErrors: Bool {
+    didSet { saveNotificationSettings() }
+  }
+  @Published var notifyFinishedUploads: Bool {
+    didSet { saveNotificationSettings() }
+  }
   @Published var appearance: KumoAppearance {
     didSet {
       UserDefaults.standard.set(appearance.rawValue, forKey: KumoAppearance.defaultsKey)
@@ -37,10 +47,14 @@ final class AppRuntime: ObservableObject {
   var signInWindow: SignInWindowController?
   var settingsWindow: SettingsWindowController?
   var startupTask: Task<Void, Never>?
+  private var notificationTask: Task<Void, Never>?
   private var tidyTask: Task<Void, Never>?
   var panelAccountTasks: [String: Task<Void, Never>] = [:]
 
   init() {
+    let savedNotifications = NotificationSettings(defaults: .standard)
+    notifyConflictsAndErrors = savedNotifications.conflictsAndErrors
+    notifyFinishedUploads = savedNotifications.finishedUploads
     appearance = KumoAppearance(
       savedValue: UserDefaults.standard.string(forKey: KumoAppearance.defaultsKey)
     )
@@ -58,6 +72,7 @@ final class AppRuntime: ObservableObject {
           panelAccounts[record.domainIdentifier] ?? PanelAccount(record: record)
         },
         banners: [],
+        notifications: notificationEntries,
         paused: false,
         selectedChip: selectedChip,
         showAllBanners: showAllBanners
@@ -96,6 +111,13 @@ final class AppRuntime: ObservableObject {
       self.service = service
       accounts = service.accounts()
       logger.info("app loaded its Accounts", .count(self.accounts.count))
+      notificationEntries = service.notificationEntries
+      notificationTask = Task { [weak self] in
+        for await entry in service.notificationChanges {
+          self?.notificationEntries.append(entry)
+        }
+      }
+      Task { await service.requestNotificationAuthorization() }
 
       if accounts.isEmpty {
         status = "No Account yet"
@@ -210,6 +232,13 @@ final class AppRuntime: ObservableObject {
 
   private func applyAppearance() {
     NSApp.appearance = appearance.nsAppearance
+  }
+
+  private func saveNotificationSettings() {
+    NotificationSettings(
+      conflictsAndErrors: notifyConflictsAndErrors,
+      finishedUploads: notifyFinishedUploads
+    ).save(to: .standard)
   }
 
   func progressHandler() -> @Sendable (MegaFetchProgress) -> Void {

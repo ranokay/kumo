@@ -82,11 +82,12 @@ public enum PanelFilter: Sendable, Hashable {
   case account(String)
 }
 
-/// Everything the status model needs. The app collects Account values and the
-/// three panel flags; it makes no decisions of its own.
+/// Everything the status model needs. The app collects Account values, the
+/// Notifications history and the panel flags; it makes no decisions of its own.
 public struct PanelInput: Sendable, Equatable {
   public let accounts: [PanelAccount]
   public let banners: [PanelBanner]
+  public let notifications: [KumoNotification]
   public let paused: Bool
   public let selectedChip: PanelFilter
   public let showAllBanners: Bool
@@ -94,12 +95,14 @@ public struct PanelInput: Sendable, Equatable {
   public init(
     accounts: [PanelAccount],
     banners: [PanelBanner],
+    notifications: [KumoNotification] = [],
     paused: Bool,
     selectedChip: PanelFilter,
     showAllBanners: Bool
   ) {
     self.accounts = accounts
     self.banners = banners
+    self.notifications = notifications
     self.paused = paused
     self.selectedChip = selectedChip
     self.showAllBanners = showAllBanners
@@ -157,6 +160,27 @@ public enum PanelBannerRow: Sendable, Equatable {
   case showMore(count: Int)
 }
 
+/// One Notifications tab line after the chip filter and the email rule.
+public struct RenderedNotification: Sendable, Equatable {
+  public let kind: KumoNotification.Kind
+  /// The Account's email, shown only when Kumo has several Accounts.
+  public let email: String?
+  public let text: String
+  public let date: Date
+
+  public init(
+    kind: KumoNotification.Kind,
+    email: String?,
+    text: String,
+    date: Date
+  ) {
+    self.kind = kind
+    self.email = email
+    self.text = text
+    self.date = date
+  }
+}
+
 /// The storage bar's colour, derived from MEGA's own storage state.
 public enum StorageTone: Sendable, Equatable {
   case normal
@@ -205,17 +229,20 @@ public enum MenuBarState: Sendable, Equatable {
 public struct PanelSnapshot: Sendable, Equatable {
   public let chips: [PanelChip]
   public let banners: [PanelBannerRow]
+  public let notifications: [RenderedNotification]
   public let footer: [PanelFooterRow]
   public let menuBar: MenuBarState
 
   public init(
     chips: [PanelChip],
     banners: [PanelBannerRow],
+    notifications: [RenderedNotification] = [],
     footer: [PanelFooterRow],
     menuBar: MenuBarState
   ) {
     self.chips = chips
     self.banners = banners
+    self.notifications = notifications
     self.footer = footer
     self.menuBar = menuBar
   }
@@ -249,6 +276,8 @@ public enum StatusModel {
     return PanelSnapshot(
       chips: chips(input.accounts, selected: input.selectedChip),
       banners: rows,
+      notifications: notificationRows(
+        input.notifications, filter: input.selectedChip, manyAccounts: manyAccounts),
       footer: input.accounts.map(footerRow),
       menuBar: menuBarState(banners: input.banners, paused: input.paused)
     )
@@ -266,6 +295,38 @@ public enum StatusModel {
       // to no single Account, so an Account's chip keeps them.
       return banners.filter { $0.account == nil || $0.account == email }
     }
+  }
+
+  private static func notificationRows(
+    _ notifications: [KumoNotification],
+    filter: PanelFilter,
+    manyAccounts: Bool
+  ) -> [RenderedNotification] {
+    notifications
+      .filter { notification in
+        switch filter {
+        case .all:
+          return true
+        case .account(let email):
+          // A problem that belongs to no single Account, such as the Mac being
+          // offline, stays under every chip.
+          return notification.account == nil || notification.account == email
+        }
+      }
+      .sorted { lhs, rhs in
+        if lhs.date != rhs.date {
+          return lhs.date > rhs.date
+        }
+        return lhs.text < rhs.text
+      }
+      .map { notification in
+        RenderedNotification(
+          kind: notification.kind,
+          email: manyAccounts ? notification.account : nil,
+          text: notification.text,
+          date: notification.date
+        )
+      }
   }
 
   private static func order(_ banners: [PanelBanner]) -> [PanelBanner] {

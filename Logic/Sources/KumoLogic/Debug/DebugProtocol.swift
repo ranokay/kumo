@@ -49,6 +49,13 @@
     case uploadStates(id: UUID, account: String)
     /// Caps the SDK's upload speed for UPLOAD-4 and UPLOAD-18.
     case setUploadSpeed(id: UUID, account: String, bytesPerSecond: Int64)
+    /// Sets the two Notifications switches the way Settings › General does.
+    /// NOTIF-5 uses it to compare a finished upload with each switch value.
+    case setNotificationSwitches(
+      id: UUID, conflictsAndErrors: Bool, finishedUploads: Bool)
+    /// The macOS notifications Kumo has delivered, with the authorization status
+    /// the system reports. NOTIF-5 asserts on this state.
+    case deliveredNotifications(id: UUID)
     /// Asks the app to quit through the same `NSApplication.terminate` path the
     /// panel's Quit item uses. UPLOAD-18 restarts it from the extension.
     case quit(id: UUID)
@@ -76,6 +83,8 @@
       case .armEdit: return "armEdit"
       case .uploadStates: return "uploadStates"
       case .setUploadSpeed: return "setUploadSpeed"
+      case .setNotificationSwitches: return "setNotificationSwitches"
+      case .deliveredNotifications: return "deliveredNotifications"
       case .quit: return "quit"
       case .showQuitPrompt: return "showQuitPrompt"
       }
@@ -98,6 +107,8 @@
         .armEdit(let id, _, _, _, _),
         .uploadStates(let id, _),
         .setUploadSpeed(let id, _, _),
+        .setNotificationSwitches(let id, _, _),
+        .deliveredNotifications(let id),
         .quit(let id),
         .showQuitPrompt(let id):
         return id
@@ -141,6 +152,11 @@
       case .setUploadSpeed(let id, let account, let bytesPerSecond):
         return
           "setUploadSpeed(id: \(id.uuidString), account: \(account), bytesPerSecond: \(bytesPerSecond))"
+      case .setNotificationSwitches(let id, let conflictsAndErrors, let finishedUploads):
+        return
+          "setNotificationSwitches(id: \(id.uuidString), conflictsAndErrors: \(conflictsAndErrors), finishedUploads: \(finishedUploads))"
+      case .deliveredNotifications(let id):
+        return "deliveredNotifications(id: \(id.uuidString))"
       case .quit(let id):
         return "quit(id: \(id.uuidString))"
       case .showQuitPrompt(let id):
@@ -174,6 +190,9 @@
     case editArmed(id: UUID)
     case uploads(id: UUID, uploads: [DebugUpload])
     case uploadSpeedSet(id: UUID, applied: Bool)
+    case notificationSwitchesSet(id: UUID)
+    case deliveredNotifications(
+      id: UUID, notifications: [DebugDeliveredNotification], authorization: String)
     case quitting(id: UUID)
     case quitPromptShown(id: UUID)
     case failure(id: UUID, reason: String)
@@ -202,6 +221,17 @@
       self.total = total
       self.resumedFrom = resumedFrom
       self.running = running
+    }
+  }
+
+  /// One delivered macOS notification, as NOTIF-5 reads it.
+  public struct DebugDeliveredNotification: Codable, Sendable, Equatable {
+    public let title: String
+    public let body: String
+
+    public init(title: String, body: String) {
+      self.title = title
+      self.body = body
     }
   }
 

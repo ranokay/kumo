@@ -96,7 +96,8 @@ extension AccountUploads {
     }
   }
 
-  // swiftlint:disable function_body_length
+  // The commit's branches are the state machine's, not incidental complexity.
+  // swiftlint:disable cyclomatic_complexity function_body_length
   /// Commits a finished run: a call waiting gets the row and one journal entry;
   /// no call waiting leaves a marker and no item. The run, claim and sleep
   /// assertion end either way.
@@ -144,6 +145,7 @@ extension AccountUploads {
     }
     do {
       var row: StoredItem?
+      var finishedName: String?
       if hasWaiters {
         let committed = try ItemStoreWriter(url: storeURL).commitUpload(
           identifier: call.item,
@@ -154,6 +156,7 @@ extension AccountUploads {
           now: clock.now
         )
         row = committed
+        finishedName = committed.name
         if let stagedPath = call.stagedPath {
           try? FileManager.default.removeItem(at: stagedPath)
         }
@@ -170,6 +173,7 @@ extension AccountUploads {
           inTrash: call.targetDestination == .trash,
           now: clock.now
         )
+        finishedName = node.name
         if call.template != nil {
           scheduleStraySweep(item: call.item, mega: call.mega)
         }
@@ -183,6 +187,13 @@ extension AccountUploads {
       // back out of the Trash.
       let owned = Set([node.handle, call.oldHandle, call.rowHandle].compactMap { $0 })
       callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
+      // Notify before a waiting call resumes, so a live check that sees the
+      // upload complete already knows the notification was decided.
+      if call.kind == .file, let finishedName {
+        await notifier.notify(
+          .finishedUpload(account: accountEmail, name: finishedName, date: clock.now)
+        )
+      }
       if hasWaiters, let row {
         resume(waiters, result: .success(row))
       }
@@ -204,7 +215,7 @@ extension AccountUploads {
       return .failure(error)
     }
   }
-  // swiftlint:enable function_body_length
+  // swiftlint:enable cyclomatic_complexity function_body_length
 
   func resume(_ waiters: [UUID: Waiter], result: Result<StoredItem, any Error>) {
     for waiter in waiters.values {
