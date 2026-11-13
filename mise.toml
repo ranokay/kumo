@@ -67,6 +67,21 @@ xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
   -derivedDataPath build/DerivedData/KumoDev build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
 """
 
+[tasks.build-release]
+description = "Generate the project and clean-build Kumo in Release, the build MAN-2 installs"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+scripts/build-mega-sdk.sh
+mkdir -p build/logs
+xcodegen generate
+# Clean, so the app that gets installed holds nothing from an earlier build.
+: > build/logs/xcodebuild-kumo-release.log
+xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Release \
+  -derivedDataPath build/DerivedData/KumoRelease clean build 2>&1 | tee -a build/logs/xcodebuild-kumo-release.log
+echo "built build/DerivedData/KumoRelease/Build/Products/Release/Kumo.app"
+"""
+
 [tasks.mega-sdk]
 description = "Build MEGA SDK v10.21.0 into the shared cache and link vendor/megasdk"
 run = "scripts/build-mega-sdk.sh"
@@ -138,7 +153,7 @@ description = "Quit Kumo Dev, remove its Drives, and relaunch it for the next li
 run = "scripts/live-reset.sh"
 
 [tasks.gate-full]
-description = "The clean build matrix, both test bundles, the logic suite and swiftlint analyze"
+description = "The clean build matrix in Debug and Release, both test bundles, the logic suite and swiftlint analyze"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
@@ -153,6 +168,14 @@ xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Debug \
 : > build/logs/xcodebuild-kumo-dev.log
 xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Debug \
   -derivedDataPath build/DerivedData/KumoDev clean build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev.log
+# Release compiles what Debug never does: Kumo and the logic package without
+# KUMO_DEBUG, and Kumo Dev without its debug socket.
+: > build/logs/xcodebuild-kumo-release.log
+xcodebuild -project Kumo.xcodeproj -scheme Kumo -configuration Release \
+  -derivedDataPath build/DerivedData/KumoRelease clean build 2>&1 | tee -a build/logs/xcodebuild-kumo-release.log
+: > build/logs/xcodebuild-kumo-dev-release.log
+xcodebuild -project Kumo.xcodeproj -scheme "Kumo Dev" -configuration Release \
+  -derivedDataPath build/DerivedData/KumoDevRelease clean build 2>&1 | tee -a build/logs/xcodebuild-kumo-dev-release.log
 : > build/logs/xcodebuild-cli.log
 xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
   -derivedDataPath build/DerivedData/CLI clean build 2>&1 | tee -a build/logs/xcodebuild-cli.log
