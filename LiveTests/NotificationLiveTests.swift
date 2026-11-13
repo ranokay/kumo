@@ -13,6 +13,18 @@ struct NotificationLiveTests {
   )
   func aFinishedUploadPostsOnlyWithItsSwitchOn() async throws {
     try await withLiveApp { app, email, run, _ in
+      // A denied app can deliver nothing, so the switch-off half would pass
+      // without testing anything. Fail before placing a file, naming the status.
+      let authorization = try app.deliveredNotifications()
+      guard
+        authorization.authorization == "authorized"
+          || authorization.authorization == "provisional"
+      else {
+        throw LiveFailure.unexpected(
+          "notification authorization is \(authorization.authorization); NOTIF-5 cannot observe a delivered notification"
+        )
+      }
+
       let drive = try app.driveFolder(for: email)
       let runPath = "/Kumo tests/\(run.name)"
       _ = try await waitForUploadRow(app, account: email, path: runPath)
@@ -58,9 +70,6 @@ struct NotificationLiveTests {
         app, named: onName, timeout: 30)
       let matching = delivered.notifications.filter { $0.body.contains(onName) }
       #expect(matching.count == 1, "the switched-on upload delivered \(matching.count) posts")
-      #expect(
-        delivered.authorization == "authorized" || delivered.authorization == "provisional",
-        "notification authorization is \(delivered.authorization)")
       print(
         "NOTIF-5: switch on, delivered \(matching.first?.title ?? "?") / \(matching.first?.body ?? "?") (authorization \(delivered.authorization))"
       )
