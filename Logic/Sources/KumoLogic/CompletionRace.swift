@@ -42,6 +42,11 @@ public enum CompletionRace {
         do {
           try await clock.sleep(for: max(timeout, 0))
         } catch {
+          // Cancelled once the operation finished, so the box already resumed
+          // and ignores this. A clock that fails for another reason ends the
+          // wait instead of leaving the caller to an operation that may never
+          // return.
+          box.resume(.failure(error))
           return
         }
         box.resume(.failure(Failure.timedOut))

@@ -389,7 +389,12 @@ func waitForTimer(
     try await Task.sleep(for: .milliseconds(5))
   }
   Issue.record(failure)
+  // Stop the test: advancing now would leave the call it waits on unfinished.
+  throw TimerNeverStarted()
 }
+
+/// Thrown by `waitForTimer` after it records its failure.
+struct TimerNeverStarted: Error {}
 
 /// Moves `clock` past a timer of `interval` once that timer sleeps.
 func advance(_ clock: ManualKumoClock, pastTimerOf interval: TimeInterval) async throws {

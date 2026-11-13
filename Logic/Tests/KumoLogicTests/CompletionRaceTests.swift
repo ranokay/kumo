@@ -51,9 +51,17 @@ struct CompletionRaceTests {
   @Test("an operation that finishes first stops the timer instead of leaving it asleep")
   func aFinishedOperationStopsTheTimer() async throws {
     let clock = ManualKumoClock()
-    try await CompletionRace.wait(timeout: 10, clock: clock) {
-      // Finishes at once.
+    let gate = AsyncStream<Void>.makeStream()
+    let race = Task {
+      try await CompletionRace.wait(timeout: 10, clock: clock) {
+        for await _ in gate.stream {}
+      }
     }
+    // The timer is asleep before the operation finishes, so the check below
+    // sees cancellation remove it, not a timer that never started.
+    try await waitForTimer(clock, of: 10, "the race never started its timer")
+    gate.continuation.finish()
+    try await race.value
     try await waitUntilNoSleepers(clock)
   }
 
