@@ -16,6 +16,7 @@ struct StoreBackedExtensionTests {
     #expect(item.contentType == .folder)
   }
 
+  /// BROWSE-4: a single item is looked up from the store.
   @Test func itemLookupReadsASingleRow() async throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -48,6 +49,7 @@ struct StoreBackedExtensionTests {
     #expect(byName.items == fixture.rootNames.sorted())
   }
 
+  /// BROWSE-4: the working set lists every item and reports the current anchor.
   @Test func workingSetListsEveryItemAndReportsTheAnchor() async throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -64,6 +66,7 @@ struct StoreBackedExtensionTests {
     #expect(anchor.rawValue == (try fixture.reader.anchor()).data)
   }
 
+  /// BROWSE-4: a folder lists in pages.
   @Test func folderPagesUseTheSortKeyAndIdentifierAsTheToken() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -229,6 +232,7 @@ struct StoreBackedExtensionTests {
     #expect(enumerator is StoreEnumerator)
   }
 
+  /// BROWSE-4: changes from another epoch expire.
   @Test func changesFromAnotherEpochExpire() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }

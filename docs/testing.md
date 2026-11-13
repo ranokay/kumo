@@ -79,6 +79,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - swift-format owns layout. SwiftLint runs with its layout rules off (`opening_brace`, `trailing_comma`, `vertical_whitespace`, `line_length` and the like). It starts from its defaults and adds `force_unwrapping`, `implicitly_unwrapped_optional`, `unhandled_throwing_task`, `unowned_variable_capture`, `weak_delegate`, `fatal_error_message` and `async_without_await`. `swiftlint analyze` runs `unused_import` and `unused_declaration` from the `mise run gate-full` build's compiler log. Its size limits are set in `.swiftlint.yml` where a violation is an outlier, not at SwiftLint's defaults: `file_length` 500, `function_body_length` 80, `type_body_length` 320, `function_parameter_count` 7 and `cyclomatic_complexity` 13 with `case` statements left out. Code past a limit carries its own `swiftlint:disable` with the reason beside it.
 - The Finder visual checks take over a Finder window on the user's screen, which is why they run only at the merge and release gates. Finder keeps old badges until a window reopens, so each check closes and reopens the window first.
 - An SDK bump runs the whole SDK suite and every live scenario (ADR-0009).
+- Before a build ticket closes, `mise run scenarios` lists each scenario below that no test cites, with the open tickets that name it. A test cites its ID in its name or doc comment. An ID with neither a test nor an open ticket is a gap, and `mise run scenarios -- --strict` fails on it.
 
 ## Scenarios
 
@@ -196,7 +197,6 @@ From ADR-0012, which leaves these to Kumo Dev because the header leaves them ope
 | UPLOAD-2 | The same, when the parent is a folder the system hasn't enumerated yet | Live |
 | UPLOAD-3 | What the system does when a file is saved again during its upload | Live |
 | UPLOAD-4 | Whether, and when, the system interrupts a slow upload that still reports progress | Live |
-| UPLOAD-5 | The default number of upload slots | Live |
 | UPLOAD-6 | Whether Finder shows Kumo's own text for each error code, a paused upload's included | Live |
 | UPLOAD-7 | A cloud version written right after a renaming completion doesn't collide with the file before Finder renames it | Live |
 | UPLOAD-8 | A file and a folder created in the Drive upload; `createItem` completes only after MEGA has the node and the store holds its handle, and the answer's content version is that handle | Logic, Extension, Live |
@@ -403,6 +403,11 @@ Each runs once, in the build ticket for its feature, and its result goes into a 
 | MEASURE-3 | Whether `requestDownloadForItem` on a file brings in parent folders that haven't been enumerated | [#17](https://github.com/ranokay/kumo/issues/17) |
 | MEASURE-4 | Whether a sandboxed extension reaches the sandboxed app over a Unix-domain socket in the app group under Personal Team signing | [#13](https://github.com/ranokay/kumo/issues/13), ADR-0002 |
 | MEASURE-5 | How APFS on the Drive's volume folds names, including case, normalization and the pairs in [apfs-name-folding](research/apfs-name-folding.md) | [#67](https://github.com/ranokay/kumo/issues/67), ADR-0005 |
+| UPLOAD-5 | The default number of upload slots when Info.plist sets none | [#64](https://github.com/ranokay/kumo/issues/64), ADR-0012 |
+
+UPLOAD-5 ran on 2026-11-01: with no pipeline depth set, the system ran at
+most 4 uploads at a time, and Kumo now sets 4 explicitly. The run is in
+[live-run-findings](research/live-run-findings.md).
 
 MEASURE-1 ran on 2026-11-01: 40 new Versions, 20 in each versioning mode, all
 arrived in one callback and none more than 1 second apart. The method, the

@@ -56,9 +56,11 @@ hooks {
   ["check"] {
     steps = (linters) {
       // Scan committed history, not the directory, so the gitignored build
-      // output and the linked SDK are never scanned.
+      // output and the linked SDK are never scanned. Only branches, tags and
+      // remotes: T3 Code's checkpoint refs snapshot untracked files, which
+      // once included a whole SDK tree.
       ["gitleaks"] = (Builtins.gitleaks) {
-        check { command { argv = List("gitleaks", "git", "--redact", "--verbose", "--no-banner", ".") } }
+        check { command { argv = List("gitleaks", "git", "--redact", "--verbose", "--no-banner", "--log-opts=--branches --tags --remotes", ".") } }
       }
     }
   }
