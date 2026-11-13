@@ -6,7 +6,7 @@ import KumoMega
 import Synchronization
 
 /// The MEGA error codes this layer maps, from `include/megaapi.h`'s
-/// `ErrorCodes` enum at the pinned SDK (v10.21.0).
+/// `ErrorCodes` enum, unchanged from v10.21.0 to v10.22.0.
 nonisolated enum MegaAPIError {
   /// API_ENOENT: resource does not exist.
   static let notFound = -9

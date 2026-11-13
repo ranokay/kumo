@@ -83,7 +83,7 @@ echo "built build/DerivedData/KumoRelease/Build/Products/Release/Kumo.app"
 """
 
 [tasks.mega-sdk]
-description = "Build MEGA SDK v10.21.0 into the shared cache and link vendor/megasdk"
+description = "Build the pinned MEGA SDK into the shared cache and link vendor/megasdk"
 run = "scripts/build-mega-sdk.sh"
 
 [tasks.test]
