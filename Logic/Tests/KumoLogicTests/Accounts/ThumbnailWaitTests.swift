@@ -77,10 +77,9 @@ struct ThumbnailWaitTests {
       )
       answer.withLock { $0 = value }
     }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(
-      await waiting.thumbnailWaiters.count == 1,
-      "the request did not park at the gate")
+    try await eventually("the request did not park at the gate") {
+      await waiting.thumbnailWaiters.count == 1
+    }
 
     do {
       try await waiting.resume(record)
@@ -128,10 +127,9 @@ struct ThumbnailWaitTests {
       )
       answer.withLock { $0 = value }
     }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(
-      await waiting.thumbnailWaiters.count == 1,
-      "the request did not park at the gate")
+    try await eventually("the request did not park at the gate") {
+      await waiting.thumbnailWaiters.count == 1
+    }
 
     do {
       try await waiting.resume(record)
@@ -170,10 +168,9 @@ struct ThumbnailWaitTests {
       )
       answer.withLock { $0 = value }
     }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(
-      await waiting.thumbnailWaiters.count == 1,
-      "the request did not park at the gate")
+    try await eventually("the request did not park at the gate") {
+      await waiting.thumbnailWaiters.count == 1
+    }
 
     #expect(
       await router.handle(

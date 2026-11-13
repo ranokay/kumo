@@ -346,15 +346,22 @@ func setStoredHandle(
   }
 }
 
-/// Polls a condition that a background download completes.
+/// Waits for a state another task is about to reach, and records an issue
+/// when `timeout` passes first. A fixed sleep before the assertion is a guess
+/// at how long that takes: UPLOAD-14's supersede check slept 100 ms and failed
+/// while another worktree ran a clean build.
+///
+/// It is for an effect that must happen. A check that something did not
+/// happen still needs its sleep.
 func eventually(
+  _ failure: Comment? = nil,
   timeout: TimeInterval = 5,
-  _ condition: () -> Bool
+  _ condition: () async -> Bool
 ) async throws {
   let deadline = Date().addingTimeInterval(timeout)
   while Date() < deadline {
-    if condition() { return }
+    if await condition() { return }
     try await Task.sleep(for: .milliseconds(20))
   }
-  Issue.record("the condition did not hold within \(timeout) seconds")
+  Issue.record(failure ?? "the condition did not hold within \(timeout) seconds")
 }

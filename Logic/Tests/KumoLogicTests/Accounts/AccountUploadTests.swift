@@ -233,6 +233,8 @@ struct AccountUploadTests {  // swiftlint:disable:this type_body_length
         stagedPath: nil
       )
     }
+    // The retry needs this long to attach to the running request. The count
+    // was already 1, so the check is that the retry sent no second one.
     try await Task.sleep(for: .milliseconds(50))
     #expect(harness.server.uploads.createFolderRequests(named: "Slow Folder") == 1)
 

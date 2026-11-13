@@ -132,6 +132,8 @@ struct AccountEditTimeoutTests {  // swiftlint:disable:this type_body_length
     let second = Task {
       try await harness.engine.deleteItem(item: budget.identifier, recursive: false)
     }
+    // The retry needs this long to attach to the running request. The count
+    // was already 1, so the check is that the retry sent no second one.
     try await Task.sleep(for: .milliseconds(20))
     #expect(harness.server.edits.requestCount(.remove, named: budget.name) == 1)
 
