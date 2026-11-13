@@ -26,7 +26,7 @@ fi
 uncited=0
 gaps=0
 while read -r id; do
-  if git grep -qwF -- "$id" -- Logic/Tests ExtensionTests LiveTests SDKTests; then
+  if git grep -qwF -e "$id" -- Logic/Tests ExtensionTests LiveTests SDKTests; then
     continue
   fi
   uncited=$((uncited + 1))
