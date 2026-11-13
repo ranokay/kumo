@@ -5,14 +5,14 @@
 # job never installs them; its `swift` job on macOS does.
 
 [tools]
-cmake = { version = "4.4.4", os = ["macos"] }
+cmake = { version = "4.4.5", os = ["macos"] }
 ninja = { version = "1.13.2", os = ["macos"] }
 gitleaks = "8.30.1"
-hk = "2.8.0"
-jactionlint = "2.3.0"
-pkl = "0.32.2"
+hk = "2.12.0"
+jactionlint = "2.5.0"
+pkl = "0.33.0"
 shellcheck = "0.11.0"
-typos = "1.51.1"
+typos = "1.52.2"
 xcodegen = { version = "2.46.0", os = ["macos"] }
 swiftlint = { version = "0.65.1", os = ["macos"] }
 
