@@ -404,7 +404,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     name: String,
     kind: MegaNodeKind,
     deletionConflicted: Bool = false,
-    mega: any MegaProtocol? = nil
+    mega: (any MegaProtocol)? = nil
   ) async throws -> PendingUpload {
     let reader = ItemStoreReader(url: storeURL)
     var parent = parent
