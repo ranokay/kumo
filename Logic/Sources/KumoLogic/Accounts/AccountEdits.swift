@@ -343,8 +343,17 @@ extension AccountEdits {
       }
       try await refuseNameClash(
         item: item, name: name, destination: destination, mega: mega)
+      // Both checks suspend, so another call for this item may have started a
+      // run or changed the row meanwhile. Joining it, or starting from a fresh
+      // row, happens in one actor step.
+      if running[item] != nil {
+        continue
+      }
+      guard let fresh = try reader.item(item) else {
+        throw UploadFailure.noSuchItem
+      }
       let run = start(
-        item: item, row: current, name: name, destination: destination, mega: mega)
+        item: item, row: fresh, name: name, destination: destination, mega: mega)
       running[item] = run
       return try await Self.stored(from: await run.task.value)
     }

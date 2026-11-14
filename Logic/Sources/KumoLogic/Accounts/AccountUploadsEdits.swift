@@ -20,24 +20,33 @@ extension AccountUploads {
   /// The cloud version that is current for the item, or nil when MEGA no
   /// longer has it. With versioning on, the row's node becomes a child of the
   /// node that replaced it, so following that parent finds the current
-  /// version even when the feed has not written it yet.
+  /// version even when the feed has not written it yet. A lookup that fails
+  /// for any reason but a missing node is thrown: a transient error must never
+  /// read as a permanent deletion (CONF-7).
   func currentCloudNode(
     for row: StoredItem,
     folder: MegaHandle,
     mega: any MegaProtocol
   ) async throws -> MegaNode? {
-    if let node = try? await mega.node(row.handle) {
-      var current = node
-      while let parent = current.parent, let parentNode = try? await mega.node(parent),
-        parentNode.kind == .file
-      {
+    do {
+      var current = try await mega.node(row.handle)
+      while let parent = current.parent {
+        let parentNode: MegaNode
+        do {
+          parentNode = try await mega.node(parent)
+        } catch MegaError.nodeNotFound {
+          // The chain is broken; the node found so far is the newest one.
+          break
+        }
+        guard parentNode.kind == .file else { break }
         current = parentNode
       }
       return current
+    } catch MegaError.nodeNotFound {
+      // With versioning off the old node is deleted; the file keeps its name.
+      let children = try await mega.children(of: folder)
+      return children.first { $0.kind == .file && MacName.isSame($0.name, row.name) }
     }
-    // With versioning off the old node is deleted; the file keeps its name.
-    let children = (try? await mega.children(of: folder)) ?? []
-    return children.first { $0.kind == .file && MacName.isSame($0.name, row.name) }
   }
 
   /// The first and the second check (ADR-0005). Content handles only: a

@@ -60,18 +60,32 @@ enum AccountRemovedItems {
     return row
   }
 
-  /// Creates the folder, or finds the one another restore or a second writer
-  /// already made under the same parent.
+  /// The folder another restore or a second writer already made under the
+  /// parent, so a create cannot make a duplicate beside it.
+  private static func existingFolder(
+    named name: String,
+    in parent: MegaHandle,
+    mega: any MegaProtocol
+  ) async throws -> MegaNode? {
+    let children = try await mega.children(of: parent)
+    return children.first { $0.kind == .folder && $0.name == name }
+  }
+
+  /// The folder at that path, adopting one MEGA already has before creating a
+  /// new one.
   private static func folderNode(
     named name: String,
     in parent: MegaHandle,
     mega: any MegaProtocol
   ) async throws -> MegaNode {
+    if let existing = try await existingFolder(named: name, in: parent, mega: mega) {
+      return existing
+    }
     do {
       return try await mega.createFolder(named: name, in: parent)
     } catch MegaError.alreadyExists {
-      let children = try await mega.children(of: parent)
-      guard let existing = children.first(where: { $0.kind == .folder && $0.name == name })
+      guard
+        let existing = try await existingFolder(named: name, in: parent, mega: mega)
       else {
         throw MegaError.alreadyExists(name)
       }

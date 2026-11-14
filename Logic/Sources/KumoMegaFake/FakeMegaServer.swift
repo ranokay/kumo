@@ -84,6 +84,8 @@ public final class FakeMegaServer: Sendable {
     /// A failure the next server-side copy ends with, so a test can see what a
     /// failed Conflicted copy upload leaves on the Mac.
     var failNextCopy: MegaError?
+    /// One node read a test makes fail, as a transient server error does.
+    var failNextNode: MegaError?
   }
 
   let state: Mutex<State>
@@ -174,6 +176,11 @@ public final class FakeMegaServer: Sendable {
     for stream in streams {
       stream.yield(newState)
     }
+  }
+
+  /// Makes one later node read fail, as a transient server error does.
+  public func failNextNodeRead(_ error: MegaError) {
+    state.withLock { $0.failNextNode = error }
   }
 
   /// Removes a node without a change event, as another client's deletion does
@@ -339,6 +346,10 @@ public final class FakeMegaServer: Sendable {
 
   func node(_ handle: MegaHandle, email: String) throws -> MegaNode {
     try state.withLock { state in
+      if let failure = state.failNextNode {
+        state.failNextNode = nil
+        throw failure
+      }
       guard let account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }

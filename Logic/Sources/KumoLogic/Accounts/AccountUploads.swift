@@ -447,12 +447,17 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       try writer.deleteCreatedItem(templateIdentifier: template)
     }
     var identifier = ItemIdentifier.random()
-    if deletionConflicted, let templateIdentifier = ItemIdentifier(hex: template),
-      (try? reader.removedItem(templateIdentifier)) != nil
-    {
-      // The deleted item's identifier keeps Finder's item and the new file's
-      // parent identifier valid (ADR-0005, CONF-7).
-      identifier = templateIdentifier
+    if deletionConflicted, let templateIdentifier = ItemIdentifier(hex: template) {
+      if (try? reader.item(templateIdentifier)) != nil {
+        // MEGA deleted the item before its feed reached the store: forget the
+        // dead row now, with its path, so the create can keep its identifier.
+        try writer.deleteItemRows(identifier: templateIdentifier, now: clock.now)
+        identifier = templateIdentifier
+      } else if (try? reader.removedItem(templateIdentifier)) != nil {
+        // The deleted item's identifier keeps Finder's item and the new file's
+        // parent identifier valid (ADR-0005, CONF-7).
+        identifier = templateIdentifier
+      }
     }
     return try writer.beginUpload(
       identifier: identifier,

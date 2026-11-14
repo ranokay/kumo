@@ -98,7 +98,7 @@ struct DeletionLiveTests {
       try app.holdWorkingSetSignal(account: email)
       let source = try app.placeSource(
         Data("the other writer's edit \(UUID().uuidString)".utf8), name: row.name)
-      _ = try cli.run(["version", row.name, source.path, "--rubbish"])
+      _ = try cli.run(["version", row.name, source.path, "--rubbish", "--handle", trashed.handle])
       let foreign = try await app.waitForRow(
         account: email, identifier: row.identifier, timeout: 120,
         where: { $0.handle != trashed.handle })

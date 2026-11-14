@@ -94,8 +94,77 @@ struct DeletedFileConflictTests {
     try? await client.logout()
   }
 
+  @Test("CONF-7: a transient MEGA failure is not a deletion")
+  func aTransientLookupIsNotADeletion() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    harness.server.failNextNodeRead(.mega(code: -3, message: "transient"))
+
+    let staged = try stageUpload(Data("the Mac's edit".utf8), for: budget.identifier, in: harness)
+    let error = await failure {
+      try await harness.engine.upload(
+        item: budget.identifier,
+        template: nil,
+        parent: budget.parent,
+        name: budget.name,
+        kind: .file,
+        stagedPath: staged,
+        baseVersion: SocketItemVersion(
+          content: Data(budget.handle.hex.utf8), metadata: Data("m".utf8))
+      )
+    }
+
+    // A failed lookup is thrown, not read as a permanent deletion: the row and
+    // the Mac's bytes stay, and nothing is staged.
+    #expect(error as? MegaError == .mega(code: -3, message: "transient"))
+    #expect(try context.reader.item(budget.identifier) != nil, "the row went")
+    #expect(try context.reader.stagedEdit(identifier: budget.identifier) == nil)
+    #expect(try Data(contentsOf: staged) == Data("the Mac's edit".utf8))
+  }
+
+  @Test("CONF-7: a deletion-conflicted create keeps a live row's identifier")
+  func aDeletionConflictedCreateKeepsALiveRowsIdentifier() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    let client = try await uploadSecondClient(harness)
+    // MEGA deletes the file, but its feed has not reached the store yet: the
+    // row is still there when the create arrives.
+    harness.server.forgetNode(budget.handle, for: harness.fixture.account.email)
+
+    let pending = try await harness.engine.beginCreation(
+      template: budget.identifier.hex,
+      parent: budget.parent,
+      name: budget.name,
+      kind: .file,
+      deletionConflicted: true
+    )
+
+    #expect(pending.identifier == budget.identifier, "the create minted a new identifier")
+    #expect(try context.reader.item(budget.identifier) == nil, "the dead row stayed")
+    #expect(try context.reader.removedItem(budget.identifier)?.name == budget.name)
+
+    let staged = try stageUpload(Data("the Mac's edit".utf8), for: pending.identifier, in: harness)
+    let row = try await harness.engine.upload(
+      item: pending.identifier,
+      template: budget.identifier.hex,
+      parent: budget.parent,
+      name: budget.name,
+      kind: .file,
+      stagedPath: staged
+    )
+    #expect(row.identifier == budget.identifier)
+    let node = try await client.node(row.handle)
+    #expect(node.parent == context.documents.handle)
+    #expect(node.name == budget.name)
+    try? await client.logout()
+  }
+
   @Test(
-    "CONF-7: a deletion-conflicted create re-creates the folder and keeps the file\'s identifier")
+    "CONF-7: a deletion-conflicted create re-creates the folder and keeps the file's identifier")
   func aDeletionConflictedCreateRestoresTheFolder() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }

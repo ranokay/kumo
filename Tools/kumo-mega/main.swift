@@ -24,13 +24,14 @@ enum KumoMegaCLIError: Swift.Error, CustomStringConvertible {
                kumo-mega download <keychain-service> <path> <destination>
                kumo-mega mkdir <keychain-service> <parent-path> <name>
                kumo-mega add <keychain-service> <parent-path> <local-file>
-               kumo-mega version <keychain-service> <path> <local-file> [--rubbish]
+               kumo-mega version <keychain-service> <path> <local-file> [--rubbish --handle <hex>]
                kumo-mega rename <keychain-service> <path> <new-name>
                kumo-mega move <keychain-service> <path> <destination-folder-path>
-               kumo-mega remove <keychain-service> <path> [--rubbish]
+               kumo-mega remove <keychain-service> <path> [--rubbish --handle <hex>]
 
         Write commands refuse any path outside /Kumo tests/. --rubbish names
-        a file in the Rubbish Bin by its name, for a live run's trashed item.
+        a trashed item by its name and handle, so a live run can only change
+        the item it created; the Rubbish Bin may hold another of the same name.
         """
     case .missing(let component, let path):
       return "\(path) has no item named \(component)"
@@ -127,7 +128,8 @@ enum KumoMegaCLI {
       guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
       try await version(
         service: arguments[1], path: arguments[2], file: arguments[3],
-        rubbish: arguments.contains("--rubbish"))
+        rubbish: arguments.contains("--rubbish"),
+        handle: option("--handle", in: arguments))
     case "rename":
       guard arguments.count >= 4 else { throw KumoMegaCLIError.usage }
       try await rename(service: arguments[1], path: arguments[2], name: arguments[3])
@@ -138,7 +140,8 @@ enum KumoMegaCLI {
       guard arguments.count >= 3 else { throw KumoMegaCLIError.usage }
       try await remove(
         service: arguments[1], path: arguments[2],
-        rubbish: arguments.contains("--rubbish"))
+        rubbish: arguments.contains("--rubbish"),
+        handle: option("--handle", in: arguments))
     default:
       throw KumoMegaCLIError.usage
     }
@@ -208,12 +211,14 @@ enum KumoMegaCLI {
 
   /// Uploads `file` as a new Version of the file at `path`: MEGA keeps the
   /// name and parent and gives the content a new node handle. With `rubbish`,
-  /// `path` is a trashed file's name, for the live run's own item.
+  /// `path` is a trashed file's name and `handle` must name it, so a live run
+  /// only changes its own item.
   static func version(
     service: String,
     path: String,
     file: String,
-    rubbish: Bool = false
+    rubbish: Bool = false,
+    handle: String? = nil
   ) async throws {
     if !rubbish {
       try requireTestPath(path)
@@ -222,13 +227,8 @@ enum KumoMegaCLI {
       try await mega.fetchNodes(progress: noFetchProgress)
       let node: MegaNode
       if rubbish {
-        let bin = try await mega.rubbishNode()
-        let children = try await mega.children(of: bin.handle)
-        guard let found = children.first(where: { $0.name == path && $0.kind == .file })
-        else {
-          throw KumoMegaCLIError.missing(component: path, path: "Rubbish Bin")
-        }
-        node = found
+        node = try await rubbishNode(
+          named: path, handle: handle, kind: .file, in: mega)
       } else {
         node = try await resolve(path, in: mega)
       }
@@ -263,9 +263,14 @@ enum KumoMegaCLI {
     }
   }
 
-  /// Deletes an item for good. With `rubbish`, `path` is a trashed file's
-  /// name, for a live run's own item.
-  static func remove(service: String, path: String, rubbish: Bool = false) async throws {
+  /// Deletes an item for good. With `rubbish`, `path` is a trashed item's name
+  /// and `handle` must name it, so a live run only deletes its own item.
+  static func remove(
+    service: String,
+    path: String,
+    rubbish: Bool = false,
+    handle: String? = nil
+  ) async throws {
     if !rubbish {
       try requireTestPath(path)
     }
@@ -273,18 +278,45 @@ enum KumoMegaCLI {
       try await mega.fetchNodes(progress: noFetchProgress)
       let node: MegaNode
       if rubbish {
-        let bin = try await mega.rubbishNode()
-        let children = try await mega.children(of: bin.handle)
-        guard let found = children.first(where: { $0.name == path }) else {
-          throw KumoMegaCLIError.missing(component: path, path: "Rubbish Bin")
-        }
-        node = found
+        node = try await rubbishNode(named: path, handle: handle, in: mega)
       } else {
         node = try await resolve(path, in: mega)
       }
       try await mega.remove(node.handle)
       print("REMOVED \(hex(node.handle)) \(path)")
     }
+  }
+
+  /// A trashed item, found by name and handle. The handle keeps a live run from
+  /// changing an unrelated item that shares the name, which the bin allows.
+  static func rubbishNode(
+    named name: String,
+    handle: String?,
+    kind: MegaNodeKind? = nil,
+    in mega: any MegaProtocol
+  ) async throws -> MegaNode {
+    guard let handle, let wanted = MegaHandle(hex: handle) else {
+      throw KumoMegaCLIError.usage
+    }
+    let bin = try await mega.rubbishNode()
+    let children = try await mega.children(of: bin.handle)
+    guard let found = children.first(where: { $0.handle == wanted && $0.name == name }) else {
+      throw KumoMegaCLIError.missing(component: name, path: "Rubbish Bin")
+    }
+    if let kind, found.kind != kind {
+      throw KumoMegaCLIError.notAFile(path: name)
+    }
+    return found
+  }
+
+  /// The value following `--name`, when the caller passed one.
+  static func option(_ name: String, in arguments: [String]) -> String? {
+    guard let index = arguments.firstIndex(of: name),
+      arguments.indices.contains(index + 1)
+    else {
+      return nil
+    }
+    return arguments[index + 1]
   }
 
   static func requireTestPath(_ path: String) throws {
