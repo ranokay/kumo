@@ -121,8 +121,8 @@ reload belongs in these scenarios.
 
 From the run for [Moves and deletions on both sides never discard an edit](https://github.com/ranokay/kumo/issues/69).
 
-CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T20-32-20Z-live`, and
-`2026-11-14T19-45-31Z-live`, `19-19-40Z-live` and `18-32-35Z-live`):
+CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T21-39-35Z-live`, and
+`2026-11-14T20-32-20Z-live`, `19-45-31Z-live`, `19-19-40Z-live` and `18-32-35Z-live`):
 
 - CONF-7, a save against a permanent deletion. A folder and the file inside it
   were placed through the app, `upload-commit` held the Mac's save, and
@@ -136,9 +136,13 @@ CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T20-32-20Z-li
   re-upload is a new file, not a Version of the deleted node. The create's
   template is the deleted item's identifier and its parent is the deleted
   folder's identifier, which is why the tombstone path (`tombstones.name` and
-  `parent_identifier`) is enough to rebuild the folder. When a second writer
-  already made a folder at that path, the restore uses the row that folder
-  already has rather than writing a second row for its handle.
+  `parent_identifier`) is enough to rebuild the folder. fileproviderd then also
+  sends the deleted folder's own `createItem` with `.deletionConflicted`; Kumo
+  answers it with the row another create already restored, or the row a second
+  writer's folder has, rather than creating or merging the folder again. The
+  run at `2026-11-14T21-39-35Z-live` added that case: before it, the folder's
+  own create merged into the restored folder and the reappearing file could not
+  be found at its path.
 - CONF-7, a permanent delete after a newer Version. With the working-set signal
   held, `kumo-mega version <name> <file> --rubbish` gave a trashed file a new
   Version, and a delete from the Trash arrived with Finder's older version. The

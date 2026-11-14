@@ -174,8 +174,9 @@ CONF-6 are Logic only. What the run settled:
   `NSFileProviderCreateItemDeletionConflicted`, its template is the deleted
   item's identifier, and its parent is the deleted folder's identifier. Kumo
   re-creates the folder from its tombstone, then uploads the file, so the edit
-  lands at its old path. A folder a second writer already made at that path is
-  used through the row it already has (CONF-7).
+  lands at its old path. The folder's own `.deletionConflicted` create, which
+  follows, is answered with the row already restored; a folder a second writer
+  made at that path is used through the row it already has (CONF-7).
 - A permanent delete from the Trash whose version moved on answers
   `deletionRejected` built with `fileProviderErrorForRejectedDeletionOfItem:`
   and the row's current item (`NSFileProviderError.h:51-54`, `197`). The system
