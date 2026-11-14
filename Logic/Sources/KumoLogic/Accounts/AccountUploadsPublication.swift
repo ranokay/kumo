@@ -102,6 +102,11 @@ extension AccountUploads {
       task.cancel()
     }
     publicationTasks.removeAll()
+    // A task cancelled before it ran never reached its own cleanup.
+    for hold in cloudHolds.values {
+      _ = claims.endHold(hold)
+    }
+    cloudHolds.removeAll()
   }
 
   /// Restarts every pending publication after a launch; each one waits for the
