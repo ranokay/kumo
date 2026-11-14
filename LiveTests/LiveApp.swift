@@ -32,6 +32,12 @@ enum LiveFailure: Error, CustomStringConvertible {
   }
 }
 
+/// One Kumo Dev's delivered macOS notifications, as NOTIF-5 reads them.
+struct LiveDeliveredNotifications: Sendable {
+  let authorization: String
+  let notifications: [DebugDeliveredNotification]
+}
+
 /// One installed Kumo Dev, launched normally and driven through its debug
 /// socket. The runner never passes launch arguments; every command is typed.
 final class LiveApp {
@@ -279,6 +285,37 @@ final class LiveApp {
       throw LiveFailure.unexpected("the SDK refused the upload speed limit")
     }
     print("live set upload speed to \(bytesPerSecond) bytes/s")
+  }
+
+  /// Sets Settings › General's two notification switches the way the user does.
+  func setNotificationSwitches(conflictsAndErrors: Bool, finishedUploads: Bool) throws {
+    let answer = try sendDebug(
+      .setNotificationSwitches(
+        id: UUID(),
+        conflictsAndErrors: conflictsAndErrors,
+        finishedUploads: finishedUploads
+      ),
+      timeout: 30
+    )
+    guard case .notificationSwitchesSet = answer else {
+      throw LiveFailure.unexpected("unexpected notification-switches answer \(answer)")
+    }
+    print(
+      "live set notifications: conflicts \(conflictsAndErrors), finished uploads \(finishedUploads)"
+    )
+  }
+
+  /// The macOS notifications Kumo has delivered, and the system's authorization
+  /// status. NOTIF-5 asserts on both.
+  func deliveredNotifications() throws -> LiveDeliveredNotifications {
+    let answer = try sendDebug(.deliveredNotifications(id: UUID()), timeout: 30)
+    guard case .deliveredNotifications(_, let notifications, let authorization) = answer else {
+      throw LiveFailure.unexpected("unexpected delivered-notifications answer \(answer)")
+    }
+    return LiveDeliveredNotifications(
+      authorization: authorization,
+      notifications: notifications
+    )
   }
 
   /// The PID of the running Kumo Dev, or nil when none answers.

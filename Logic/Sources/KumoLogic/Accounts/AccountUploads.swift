@@ -246,7 +246,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   let logger: KumoLogger?
   let callbacks: AccountWriteCallbacks
   let sleepPrevention: any UploadSleepPrevention
-  let notifications: any NotificationRecording
+  let notifier: any Notifying
   var accountEmail: String?
   var running: [ItemIdentifier: Run] = [:]
   /// The row a superseded call can answer with when the newer run already
@@ -271,7 +271,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     logger: KumoLogger? = nil,
     callbacks: AccountWriteCallbacks,
     sleepPrevention: any UploadSleepPrevention = NoUploadSleepPrevention(),
-    notifications: any NotificationRecording = NoNotifications()
+    notifier: any Notifying = NoNotifications()
   ) {
     self.storeURL = storeURL
     self.stagingURL = stagingURL
@@ -281,7 +281,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     self.logger = logger
     self.callbacks = callbacks
     self.sleepPrevention = sleepPrevention
-    self.notifications = notifications
+    self.notifier = notifier
   }
 
   func setAccountEmail(_ email: String?) {

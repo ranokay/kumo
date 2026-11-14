@@ -130,3 +130,60 @@ func writeEvidence(_ row: DebugRow, item: EvaluatedItem, to directory: URL) thro
     options: .atomic
   )
 }
+
+/// The Drive folder for a slash-separated run path.
+func uploadDriveURL(_ drive: URL, _ path: String) -> URL {
+  var url = drive
+  for component in path.split(separator: "/", omittingEmptySubsequences: true) {
+    url.appendPathComponent(String(component))
+  }
+  return url
+}
+
+func waitForUploadRow(
+  _ app: LiveApp,
+  account: String,
+  path: String,
+  timeout: TimeInterval = 120,
+  where predicate: (DebugRow) -> Bool = { _ in true }
+) async throws -> DebugRow {
+  let deadline = Date().addingTimeInterval(timeout)
+  while Date() < deadline {
+    if let row = try app.row(account: account, path: path), predicate(row) {
+      return row
+    }
+    try await Task.sleep(for: .milliseconds(250))
+  }
+  throw LiveFailure.unexpected("the upload of \(path) never reached the store")
+}
+
+func waitForUploadedItem(
+  _ app: LiveApp,
+  url: URL,
+  identifier: String? = nil,
+  uploaded: Bool? = nil,
+  timeout: TimeInterval
+) async throws -> EvaluatedItem {
+  let deadline = Date().addingTimeInterval(timeout)
+  // The last answer of `fileproviderctl evaluate`, so a timeout says what Finder
+  // reported instead of only that it never matched.
+  var last = "no answer"
+  while Date() < deadline {
+    do {
+      let item = try app.evaluate(path: url)
+      if identifier == nil || item.identifier == identifier,
+        uploaded == nil || item.isUploaded == uploaded
+      {
+        return item
+      }
+      let identifierSeen = String(describing: item.identifier)
+      last = "itemIdentifier \(identifierSeen), isUploaded \(String(describing: item.isUploaded))"
+    } catch {
+      last = "evaluate failed: \(error)"
+    }
+    try await Task.sleep(for: .milliseconds(250))
+  }
+  throw LiveFailure.unexpected(
+    "Finder never showed \(url.path) as uploaded=\(String(describing: uploaded)); last answer: \(last)"
+  )
+}

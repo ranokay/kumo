@@ -34,7 +34,7 @@ struct SettingsView: View {
           Label("General", systemImage: "gearshape")
         }
     }
-    .frame(width: 480, height: 220)
+    .frame(width: 480, height: 380)
   }
 }
 
@@ -53,6 +53,18 @@ private struct GeneralSettingsView: View {
         )
         .font(.caption)
         .foregroundStyle(.secondary)
+      }
+      Section {
+        Toggle("Conflicts and errors", isOn: $runtime.notifyConflictsAndErrors)
+        Text(
+          "A notification when an error starts, a Conflicted copy appears or an edit goes to the Recovered folder."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        Toggle("Finished uploads", isOn: $runtime.notifyFinishedUploads)
+        Text("A notification each time a file finishes uploading.")
+          .font(.caption)
+          .foregroundStyle(.secondary)
       }
       Section {
         Picker("Appearance:", selection: $runtime.appearance) {

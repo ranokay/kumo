@@ -144,10 +144,14 @@ struct AccountUploadUnclaimedTests {
     #expect(trashed.inTrash)
     #expect(try reader.unclaimedUpload(identifier: pending.identifier) == nil)
     #expect(try reader.createdItem(templateIdentifier: template) == nil)
-    let notifications = (harness.notifications as? RecordingNotifications)?.recorded ?? []
-    #expect(notifications.count == 1)
-    #expect(notifications.first?.kind == .strayUpload)
-    #expect(notifications.first?.account == harness.fixture.account.email)
+    let events = (harness.notifier as? RecordingNotifier)?.events ?? []
+    let strays = events.compactMap { event -> (String?, String)? in
+      guard case .strayUpload(let account, let name, _) = event else { return nil }
+      return (account, name)
+    }
+    #expect(strays.count == 1)
+    #expect(strays.first?.0 == harness.fixture.account.email)
+    #expect(strays.first?.1 == "stray.txt")
 
     // A late createItem retry mints a new item and uploads the file again, so
     // the user's file is live again rather than being answered with the trash.
@@ -187,6 +191,12 @@ struct AccountUploadUnclaimedTests {
     await harness.engine.sweepStrayUploads()
     #expect(try context.reader.unclaimedUpload(identifier: original.identifier) != nil)
     #expect(harness.server.rubbishBinHandles(for: harness.fixture.account.email).isEmpty)
-    #expect((harness.notifications as? RecordingNotifications)?.recorded.isEmpty == true)
+    let events = (harness.notifier as? RecordingNotifier)?.events ?? []
+    #expect(
+      !events.contains { event in
+        if case .strayUpload = event { return true }
+        return false
+      },
+      "an edit strayed")
   }
 }

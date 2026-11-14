@@ -128,6 +128,23 @@
       case .setUploadSpeed(let id, let account, let bytesPerSecond):
         return await handleSetUploadSpeed(
           id: id, account: account, bytesPerSecond: bytesPerSecond)
+      case .setNotificationSwitches(let id, let conflictsAndErrors, let finishedUploads):
+        notifyConflictsAndErrors = conflictsAndErrors
+        notifyFinishedUploads = finishedUploads
+        logger.info(
+          "debug set the notification switches",
+          .flag(conflictsAndErrors),
+          .flag(finishedUploads)
+        )
+        return .notificationSwitchesSet(id: id)
+      case .deliveredNotifications(let id):
+        guard let service else { return serviceFailure(id: id) }
+        let delivered = await service.deliveredNotifications()
+        return .deliveredNotifications(
+          id: id,
+          notifications: delivered.notifications,
+          authorization: delivered.authorization
+        )
       case .showQuitPrompt(let id):
         DispatchQueue.main.async { [weak self] in
           self?.confirmQuit()

@@ -34,7 +34,7 @@ public actor AccountEngine {
   let uploadClaims = UploadClaims()
   private let uploadCallbacks = AccountWriteCallbacks()
   let sleepPrevention: any UploadSleepPrevention
-  let notifications: any NotificationRecording
+  let notifier: any Notifying
   let pending = PendingWork()
   let clock: any KumoClock
   let logger: KumoLogger?
@@ -81,7 +81,7 @@ public actor AccountEngine {
     public let sessions: any SessionStore
     public let fileProvider: any FileProviderManaging
     public let sleepPrevention: any UploadSleepPrevention
-    public let notifications: any NotificationRecording
+    public let notifier: any Notifying
 
     public init(
       megaFactory: any MegaFactory,
@@ -89,14 +89,14 @@ public actor AccountEngine {
       sessions: any SessionStore,
       fileProvider: any FileProviderManaging,
       sleepPrevention: any UploadSleepPrevention = NoUploadSleepPrevention(),
-      notifications: any NotificationRecording = NoNotifications()
+      notifier: any Notifying = NoNotifications()
     ) {
       self.megaFactory = megaFactory
       self.registry = registry
       self.sessions = sessions
       self.fileProvider = fileProvider
       self.sleepPrevention = sleepPrevention
-      self.notifications = notifications
+      self.notifier = notifier
     }
   }
 
@@ -118,7 +118,7 @@ public actor AccountEngine {
     let sessions = ports.sessions
     let fileProvider = ports.fileProvider
     self.sleepPrevention = ports.sleepPrevention
-    self.notifications = ports.notifications
+    self.notifier = ports.notifier
     self.domainIdentifier = domainIdentifier ?? UUID().uuidString.lowercased()
     self.megaFactory = megaFactory
     self.storeDirectory = storeDirectory
@@ -166,7 +166,7 @@ public actor AccountEngine {
       logger: logger,
       callbacks: uploadCallbacks,
       sleepPrevention: sleepPrevention,
-      notifications: notifications
+      notifier: notifier
     )
     self.edits = AccountEdits(
       storeURL: storeURL,

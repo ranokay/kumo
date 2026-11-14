@@ -18,6 +18,8 @@
       case name
       case parentPath
       case bytesPerSecond
+      case conflictsAndErrors
+      case finishedUploads
     }
 
     private enum Kind: String, Codable {
@@ -36,6 +38,8 @@
       case armEdit
       case uploadStates
       case setUploadSpeed
+      case setNotificationSwitches
+      case deliveredNotifications
       case quit
       case showQuitPrompt
     }
@@ -133,6 +137,14 @@
           account: try container.decode(String.self, forKey: .account),
           bytesPerSecond: try container.decode(Int64.self, forKey: .bytesPerSecond)
         )
+      case .setNotificationSwitches:
+        self = .setNotificationSwitches(
+          id: id,
+          conflictsAndErrors: try container.decode(Bool.self, forKey: .conflictsAndErrors),
+          finishedUploads: try container.decode(Bool.self, forKey: .finishedUploads)
+        )
+      case .deliveredNotifications:
+        self = .deliveredNotifications(id: id)
       case .quit:
         self = .quit(id: id)
       case .showQuitPrompt:
@@ -219,6 +231,14 @@
         try container.encode(id, forKey: .id)
         try container.encode(account, forKey: .account)
         try container.encode(bytesPerSecond, forKey: .bytesPerSecond)
+      case .setNotificationSwitches(let id, let conflictsAndErrors, let finishedUploads):
+        try container.encode(Kind.setNotificationSwitches, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(conflictsAndErrors, forKey: .conflictsAndErrors)
+        try container.encode(finishedUploads, forKey: .finishedUploads)
+      case .deliveredNotifications(let id):
+        try container.encode(Kind.deliveredNotifications, forKey: .kind)
+        try container.encode(id, forKey: .id)
       case .quit(let id):
         try container.encode(Kind.quit, forKey: .kind)
         try container.encode(id, forKey: .id)
@@ -241,6 +261,8 @@
       case reason
       case uploads
       case applied
+      case notifications
+      case authorization
     }
 
     private enum Kind: String, Codable {
@@ -258,6 +280,8 @@
       case editArmed
       case uploads
       case uploadSpeedSet
+      case notificationSwitchesSet
+      case deliveredNotifications
       case quitting
       case quitPromptShown
       case failure
@@ -306,6 +330,15 @@
       case .uploadSpeedSet:
         self = .uploadSpeedSet(
           id: id, applied: try container.decode(Bool.self, forKey: .applied))
+      case .notificationSwitchesSet:
+        self = .notificationSwitchesSet(id: id)
+      case .deliveredNotifications:
+        self = .deliveredNotifications(
+          id: id,
+          notifications: try container.decode(
+            [DebugDeliveredNotification].self, forKey: .notifications),
+          authorization: try container.decode(String.self, forKey: .authorization)
+        )
       case .quitting:
         self = .quitting(id: id)
       case .quitPromptShown:
@@ -370,6 +403,14 @@
         try container.encode(Kind.uploadSpeedSet, forKey: .kind)
         try container.encode(id, forKey: .id)
         try container.encode(applied, forKey: .applied)
+      case .notificationSwitchesSet(let id):
+        try container.encode(Kind.notificationSwitchesSet, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .deliveredNotifications(let id, let notifications, let authorization):
+        try container.encode(Kind.deliveredNotifications, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(notifications, forKey: .notifications)
+        try container.encode(authorization, forKey: .authorization)
       case .quitting(let id):
         try container.encode(Kind.quitting, forKey: .kind)
         try container.encode(id, forKey: .id)

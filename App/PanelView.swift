@@ -27,7 +27,7 @@ struct PanelView: View {
       if !snapshot.banners.isEmpty {
         banners(snapshot)
       }
-      tabs
+      tabs(snapshot)
       Divider()
       footer(snapshot)
     }
@@ -117,7 +117,7 @@ struct PanelView: View {
     )
   }
 
-  private var tabs: some View {
+  private func tabs(_ snapshot: PanelSnapshot) -> some View {
     VStack(spacing: 0) {
       Picker("", selection: $runtime.panelTab) {
         Text("Transfers").tag(PanelTab.transfers)
@@ -127,9 +127,47 @@ struct PanelView: View {
       .labelsHidden()
       .padding(.horizontal, 10)
       .padding(.vertical, 8)
-      Color.clear
-        .frame(height: 120)
+      switch runtime.panelTab {
+      case .transfers:
+        Color.clear
+          .frame(height: 120)
+      case .notifications:
+        notifications(snapshot.notifications)
+      }
     }
+  }
+
+  /// The Notifications history. Every line, its Account and its time come from
+  /// the status model's snapshot; the view applies no rules.
+  private func notifications(_ rows: [RenderedNotification]) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 8) {
+        if rows.isEmpty {
+          Text("Nothing yet.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+          VStack(alignment: .leading, spacing: 2) {
+            if let email = row.email {
+              Text(email)
+                .font(.caption.weight(.semibold))
+            }
+            Text(row.text)
+              .font(.callout)
+              .fixedSize(horizontal: false, vertical: true)
+            Text(row.date, format: .dateTime.month().day().hour().minute())
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 4)
+    }
+    .frame(height: 120)
   }
 
   private func footer(_ snapshot: PanelSnapshot) -> some View {

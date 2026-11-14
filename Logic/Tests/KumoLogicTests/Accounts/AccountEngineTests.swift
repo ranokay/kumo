@@ -259,7 +259,7 @@ struct Harness {
   let uploadsBase: URL
   let storeDirectory: URL
   let sleepPrevention: any UploadSleepPrevention
-  let notifications: any NotificationRecording
+  let notifier: any Notifying
 
   var sleepPreventionActive: Int {
     (sleepPrevention as? RecordingUploadSleepPrevention)?.activeCount ?? 0
@@ -273,7 +273,7 @@ struct HarnessOptions {
   var manager: RecordingFileProviderManager?
   var macEvents: any MacEvents = NoMacEvents()
   var sleepPrevention: RecordingUploadSleepPrevention?
-  var notifications: RecordingNotifications?
+  var notifier: RecordingNotifier?
 }
 
 /// Records the upload sleep assertion's active count.
@@ -304,17 +304,17 @@ final class RecordingUploadSleepPrevention: UploadSleepPrevention, @unchecked Se
   }
 }
 
-/// Records the Notifications entries the engine writes.
-final class RecordingNotifications: NotificationRecording, @unchecked Sendable {
-  private let entries = Mutex<[KumoNotification]>([])
+/// Records the notification events the engine sends.
+final class RecordingNotifier: Notifying, @unchecked Sendable {
+  private let storage = Mutex<[NotificationEvent]>([])
 
-  var recorded: [KumoNotification] {
-    entries.withLock { $0 }
+  var events: [NotificationEvent] {
+    storage.withLock { $0 }
   }
 
   // swiftlint:disable:next async_without_await
-  func record(_ notification: KumoNotification) async {
-    entries.withLock { $0.append(notification) }
+  func notify(_ event: NotificationEvent) async {
+    storage.withLock { $0.append(event) }
   }
 }
 
@@ -343,7 +343,7 @@ func makeHarness(
   let clock = clock ?? ManualKumoClock()
   let sleepPrevention =
     options.sleepPrevention ?? RecordingUploadSleepPrevention()
-  let notifications = options.notifications ?? RecordingNotifications()
+  let notifier = options.notifier ?? RecordingNotifier()
   let engine = AccountEngine(
     domainIdentifier: domainIdentifier,
     paths: .init(
@@ -354,7 +354,7 @@ func makeHarness(
       sessions: sessions,
       fileProvider: manager,
       sleepPrevention: sleepPrevention,
-      notifications: notifications
+      notifier: notifier
     ),
     clock: clock,
     macEvents: options.macEvents
@@ -377,7 +377,7 @@ func makeHarness(
     uploadsBase: uploadsBase,
     storeDirectory: storeDirectory,
     sleepPrevention: sleepPrevention,
-    notifications: notifications
+    notifier: notifier
   )
 }
 
