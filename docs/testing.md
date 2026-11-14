@@ -283,7 +283,7 @@ From [The Notifications tab and macOS notifications](https://github.com/ranokay/
 | NOTIF-2 | Clearing a problem logs how long it lasted and what resumed, such as "MEGA reachable again after 2 h." | Logic |
 | NOTIF-3 | The conflicts-and-errors switch gates errors and Conflicted copies, and the finished-uploads switch gates finished uploads, each exactly as named, while the history records every entry | Logic |
 | NOTIF-4 | The Notifications tab lists synced items, Conflicted copies, strays and cleared problems, newest first, and the Account chips filter it | Logic |
-| NOTIF-5 | With notification authorization granted, a finished upload posts a macOS notification only with its finished-uploads switch on, read back through `deliveredNotifications`. The check fails at once, naming the authorization status, when the app cannot deliver one | Live |
+| NOTIF-5 | With notification authorization granted, a finished upload posts a macOS notification only with its finished-uploads switch on, read back through `deliveredNotifications`. The switch-off half watches for a bounded interval before saying no post arrived, and the check fails at once, naming the authorization status, when the app cannot deliver one | Live |
 | NOTIF-6 | Settings › General's two switches default to on and off and keep a saved value | Logic |
 
 ### ACCOUNT: signing in and out

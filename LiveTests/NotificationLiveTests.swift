@@ -47,12 +47,14 @@ struct NotificationLiveTests {
       _ = try await waitForUploadedItem(
         app, url: runURL.appendingPathComponent(offName), identifier: offRow.identifier,
         timeout: 60)
-      let offState = try app.deliveredNotifications()
+      let offObservation = try await observeNoDeliveredNotification(
+        app, named: offName, within: 5)
       #expect(
-        !offState.notifications.contains { $0.body.contains(offName) },
-        "a switched-off upload posted a notification, authorization \(offState.authorization)")
+        offObservation.found == nil,
+        "a switched-off upload posted \(offObservation.found?.body ?? "?"), authorization \(offObservation.authorization)"
+      )
       print(
-        "NOTIF-5: switch off, no delivered notification named \(offName) (authorization \(offState.authorization))"
+        "NOTIF-5: switch off, no delivered notification named \(offName) within 5 s (authorization \(offObservation.authorization))"
       )
 
       try app.setNotificationSwitches(conflictsAndErrors: true, finishedUploads: true)
@@ -74,6 +76,27 @@ struct NotificationLiveTests {
         "NOTIF-5: switch on, delivered \(matching.first?.title ?? "?") / \(matching.first?.body ?? "?") (authorization \(delivered.authorization))"
       )
     }
+  }
+
+  /// Watches the delivered notifications for a bounded interval. The switch-off
+  /// half judges over time, so a post the app made after its call returned
+  /// cannot slip past a single read.
+  private func observeNoDeliveredNotification(
+    _ app: LiveApp,
+    named name: String,
+    within interval: TimeInterval
+  ) async throws -> (found: DebugDeliveredNotification?, authorization: String) {
+    let deadline = Date().addingTimeInterval(interval)
+    var authorization = "no answer"
+    while Date() < deadline {
+      let state = try app.deliveredNotifications()
+      authorization = state.authorization
+      if let found = state.notifications.first(where: { $0.body.contains(name) }) {
+        return (found, authorization)
+      }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+    return (nil, authorization)
   }
 
   /// Polls the app's delivered notifications until one body names the file, so a

@@ -33,7 +33,7 @@ struct AccountNotificationTests {
       stagedPath: staged
     )
 
-    let events = (harness.notifier as? RecordingNotifier)?.events ?? []
+    let events = await waitForEvents(harness, count: 1)
     #expect(events.count == 1)
     guard case .finishedUpload(let account, let name, _) = events.first else {
       Issue.record("the finished upload sent another event")
@@ -66,5 +66,23 @@ struct AccountNotificationTests {
     )
 
     #expect((harness.notifier as? RecordingNotifier)?.events.isEmpty == true)
+  }
+
+  /// The finished upload's event is sent off the upload's call, so the test
+  /// waits for it instead of reading at the instant the call returns.
+  private func waitForEvents(
+    _ harness: Harness,
+    count: Int,
+    timeout: TimeInterval = 2
+  ) async -> [NotificationEvent] {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      let events = (harness.notifier as? RecordingNotifier)?.events ?? []
+      if events.count >= count {
+        return events
+      }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return (harness.notifier as? RecordingNotifier)?.events ?? []
   }
 }

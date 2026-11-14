@@ -187,12 +187,17 @@ extension AccountUploads {
       // back out of the Trash.
       let owned = Set([node.handle, call.oldHandle, call.rowHandle].compactMap { $0 })
       callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
-      // Notify before a waiting call resumes, so a live check that sees the
-      // upload complete already knows the notification was decided.
+      // A notification is best effort: the call must not wait on the system's
+      // notification service after MEGA has the upload.
       if call.kind == .file, let finishedName {
-        await notifier.notify(
-          .finishedUpload(account: accountEmail, name: finishedName, date: clock.now)
-        )
+        let notifier = notifier
+        let account = accountEmail
+        let date = clock.now
+        Task {
+          await notifier.notify(
+            .finishedUpload(account: account, name: finishedName, date: date)
+          )
+        }
       }
       if hasWaiters, let row {
         resume(waiters, result: .success(row))
