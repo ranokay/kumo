@@ -7,7 +7,12 @@ extension ItemStoreWriter {
   /// The nodes of a fetch outside the staging folder and its descendants. The
   /// staging folder is Kumo's own scratch space, so nothing under it is an item
   /// of the Drive (ADR-0012).
-  public static func tree(_ items: [MegaNode], excluding staging: MegaHandle?) -> [MegaNode] {
+  public static func tree(
+    _ items: [MegaNode],
+    excluding staging: MegaHandle?,
+    pendingCloud: PendingCloudHold = .none
+  ) -> [MegaNode] {
+    let items = pendingCloud.isEmpty ? items : items.filter { !pendingCloud.holds($0) }
     guard let staging else { return items }
     var hidden: Set<MegaHandle> = [staging]
     var changed = true
@@ -83,10 +88,11 @@ extension ItemStoreWriter {
     root: MegaHandle,
     trashRoot: MegaHandle? = nil,
     staging: MegaHandle? = nil,
+    pendingCloud: PendingCloudHold = .none,
     now: Date,
     hidden: HiddenUploads = .none
   ) throws -> UInt64? {
-    let items = Self.tree(items, excluding: staging)
+    let items = Self.tree(items, excluding: staging, pendingCloud: pendingCloud)
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
     }

@@ -10,7 +10,7 @@ public struct ItemStoreWriter: Sendable {
   /// stamped with it needs no migration, so opening a writer costs one pragma
   /// read instead of the whole schema and a probe per added column. Raise it
   /// with every change to `ItemStoreDatabase.schema` or to `migrate`.
-  public static let schemaVersion: Int32 = 2
+  public static let schemaVersion: Int32 = 3
 
   public let url: URL
 
@@ -92,6 +92,16 @@ public struct ItemStoreWriter: Sendable {
       column: "conflicted_copy",
       definition: "INTEGER NOT NULL DEFAULT 0"
     )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "pending_cloud_versions",
+      column: "cloud_parent",
+      definition: "TEXT NOT NULL DEFAULT ''"
+    )
+    // A pending publication written before the hold existed cannot be held
+    // safely; it is dropped rather than published early.
+    try ItemStoreDatabase.execute(
+      handle, "DELETE FROM pending_cloud_versions WHERE cloud_parent = ''")
     try ItemStoreDatabase.execute(handle, ItemStoreDatabase.sequenceIndexes)
     try createMetadataIfNeeded(handle)
   }
@@ -103,7 +113,8 @@ public struct ItemStoreWriter: Sendable {
     root: MegaHandle,
     trashRoot: MegaHandle? = nil,
     items: [MegaNode],
-    staging: MegaHandle? = nil
+    staging: MegaHandle? = nil,
+    pendingCloud: PendingCloudHold = .none
   ) throws {
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
@@ -114,7 +125,7 @@ public struct ItemStoreWriter: Sendable {
       let marked = try Self.conflictedHandles(handle)
       try replaceRows(
         handle, root: root, trashRoot: trashRoot,
-        items: Self.tree(items, excluding: staging))
+        items: Self.tree(items, excluding: staging, pendingCloud: pendingCloud))
       try Self.restoreConflictedHandles(marked, handle)
     }
   }

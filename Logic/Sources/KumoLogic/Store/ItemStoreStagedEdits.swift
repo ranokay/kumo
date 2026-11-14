@@ -96,18 +96,61 @@ public struct PendingCloudVersion: Sendable, Equatable {
   /// The cloud version's name while it waits. A local file still under this
   /// name is the collision the publication must avoid.
   public let cloudName: String
+  /// The folder the cloud version sat in, so a newer Version written while it
+  /// waits is held out of the store with it.
+  public let cloudParent: MegaHandle
   public let createdAt: Date
 
   public init(
     identifier: ItemIdentifier,
     cloudHandle: MegaHandle,
     cloudName: String,
+    cloudParent: MegaHandle,
     createdAt: Date
   ) {
     self.identifier = identifier
     self.cloudHandle = cloudHandle
     self.cloudName = cloudName
+    self.cloudParent = cloudParent
     self.createdAt = createdAt
+  }
+}
+
+/// The nodes a pending publication keeps out of the store: the cloud version
+/// itself and the newer Version another writer makes while the copy is renamed.
+public struct PendingCloudHold: Sendable, Equatable {
+  public let handles: Set<MegaHandle>
+  /// The folder and name of each pending version.
+  public let versions: [PendingCloudName]
+
+  public struct PendingCloudName: Sendable, Equatable {
+    public let parent: MegaHandle
+    public let name: String
+
+    public init(parent: MegaHandle, name: String) {
+      self.parent = parent
+      self.name = name
+    }
+  }
+
+  public init(handles: Set<MegaHandle>, versions: [PendingCloudName]) {
+    self.handles = handles
+    self.versions = versions
+  }
+
+  public static let none = PendingCloudHold(handles: [], versions: [])
+
+  public var isEmpty: Bool {
+    handles.isEmpty && versions.isEmpty
+  }
+
+  /// Whether the node is the held cloud version or a Version that replaced it.
+  public func holds(_ node: MegaNode) -> Bool {
+    if handles.contains(node.handle) { return true }
+    guard node.kind == .file, let parent = node.parent else { return false }
+    return versions.contains {
+      $0.parent == parent && MacName.isSame($0.name, node.name)
+    }
   }
 }
 
@@ -196,10 +239,10 @@ enum ItemStoreStagedEdits {
     return handles
   }
 
-  /// Drops everything keyed to a deleted item: its staged records, its own
-  /// Version and any pending cloud version.
+  /// Drops what a deleted item can no longer claim. A pending cloud version
+  /// stays: the publisher still owes the cloud version its row (UPLOAD-7).
   static func deleteAll(identifier: ItemIdentifier, in handle: OpaquePointer) throws {
-    for table in ["staged_edits", "pending_cloud_versions", "own_versions"] {
+    for table in ["staged_edits", "own_versions"] {
       let delete = try ItemStoreDatabase.prepare(
         handle, "DELETE FROM \(table) WHERE identifier = ?")
       defer { sqlite3_finalize(delete) }
@@ -223,11 +266,13 @@ enum ItemStoreStagedEdits {
     let insert = try ItemStoreDatabase.prepare(
       handle,
       """
-      INSERT INTO pending_cloud_versions (identifier, cloud_handle, cloud_name, created_at)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO pending_cloud_versions (
+        identifier, cloud_handle, cloud_name, cloud_parent, created_at
+      ) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(identifier) DO UPDATE SET
         cloud_handle = excluded.cloud_handle,
         cloud_name = excluded.cloud_name,
+        cloud_parent = excluded.cloud_parent,
         created_at = excluded.created_at
       """
     )
@@ -235,14 +280,15 @@ enum ItemStoreStagedEdits {
     ItemStoreDatabase.bind(insert, 1, pending.identifier.hex)
     ItemStoreDatabase.bind(insert, 2, pending.cloudHandle.hex)
     ItemStoreDatabase.bind(insert, 3, pending.cloudName)
-    ItemStoreDatabase.bind(insert, 4, ItemStoreWriter.seconds(pending.createdAt))
+    ItemStoreDatabase.bind(insert, 4, pending.cloudParent.hex)
+    ItemStoreDatabase.bind(insert, 5, ItemStoreWriter.seconds(pending.createdAt))
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
   static func pending(in handle: OpaquePointer) throws -> [PendingCloudVersion] {
     let select = try ItemStoreDatabase.prepare(
       handle,
-      "SELECT identifier, cloud_handle, cloud_name, created_at "
+      "SELECT identifier, cloud_handle, cloud_name, cloud_parent, created_at "
         + "FROM pending_cloud_versions ORDER BY created_at, identifier")
     defer { sqlite3_finalize(select) }
     var pending: [PendingCloudVersion] = []
@@ -250,7 +296,8 @@ enum ItemStoreStagedEdits {
       guard
         let identifier = ItemStoreDatabase.text(select, 0).flatMap(ItemIdentifier.init(hex:)),
         let cloud = ItemStoreDatabase.text(select, 1).flatMap(MegaHandle.init(hex:)),
-        let name = ItemStoreDatabase.text(select, 2)
+        let name = ItemStoreDatabase.text(select, 2),
+        let parent = ItemStoreDatabase.text(select, 3).flatMap(MegaHandle.init(hex:))
       else {
         throw ItemStoreError.corruptedRow("a pending cloud version is corrupt")
       }
@@ -259,8 +306,9 @@ enum ItemStoreStagedEdits {
           identifier: identifier,
           cloudHandle: cloud,
           cloudName: name,
+          cloudParent: parent,
           createdAt: Date(
-            timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 3)))
+            timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 4)))
         ))
     }
     return pending
@@ -417,67 +465,10 @@ extension ItemStoreWriter {
     }
   }
 
-  /// Remembers the cloud version a conflict kept, so its row survives a restart
-  /// and waits for the copy's rename.
-  public func recordPendingCloudVersion(_ pending: PendingCloudVersion) throws {
-    try inTransaction { handle in
-      try ItemStoreStagedEdits.deletePending(identifier: pending.identifier, in: handle)
-      try ItemStoreStagedEdits.recordPending(pending, in: handle)
-    }
-  }
-
   public func deletePendingCloudVersion(identifier: ItemIdentifier) throws {
     try inTransaction { handle in
       try ItemStoreStagedEdits.deletePending(identifier: identifier, in: handle)
     }
   }
 
-}
-
-extension ItemStoreReader {
-  public func stagedEdit(identifier: ItemIdentifier) throws -> StagedEdit? {
-    let handle = try open()
-    defer { sqlite3_close(handle) }
-    return try ItemStoreStagedEdits.newest(identifier: identifier, in: handle)
-  }
-
-  public func stagedEdit(name: String) throws -> StagedEdit? {
-    let handle = try open()
-    defer { sqlite3_close(handle) }
-    return try ItemStoreStagedEdits.find(name: name, in: handle)
-  }
-
-  public func stagedEdits() throws -> [StagedEdit] {
-    let handle = try open()
-    defer { sqlite3_close(handle) }
-    return try ItemStoreStagedEdits.all(in: handle)
-  }
-
-  /// The staged nodes the feed must never publish.
-  public func stagedHandles() throws -> Set<MegaHandle> {
-    let handle = try open()
-    defer { sqlite3_close(handle) }
-    return try ItemStoreStagedEdits.handles(in: handle)
-  }
-
-  public func pendingCloudVersions() throws -> [PendingCloudVersion] {
-    let handle = try open()
-    defer { sqlite3_close(handle) }
-    return try ItemStoreStagedEdits.pending(in: handle)
-  }
-
-  /// Whether the item's current content version came from Kumo's own upload.
-  public func isOwnVersion(
-    identifier: ItemIdentifier,
-    handle nodeHandle: MegaHandle
-  ) throws -> Bool {
-    let handle = try open()
-    defer { sqlite3_close(handle) }
-    return try ItemStoreStagedEdits.isOwnVersion(
-      identifier: identifier, handle: nodeHandle, in: handle)
-  }
-
-  public func stagingHandle() throws -> MegaHandle? {
-    try metadataHandle(key: "staging_handle")
-  }
 }

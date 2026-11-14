@@ -62,6 +62,7 @@ extension AccountEngine {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     let requestedDestination = destination ?? .parent(parent)
     let baseHandle = baseVersion.flatMap { AccountUploads.contentHandle($0) }
+    var firstCheckConflict = false
     if template == nil, kind == .file, let stagedPath {
       // The first check, before the exposure rename changes MEGA's file
       // (ADR-0005, CONF-15).
@@ -71,11 +72,18 @@ extension AccountEngine {
       case .sameContent(let cloud):
         return try await uploads.completeSameContent(
           item: item, cloud: cloud, stagedPath: stagedPath, mega: mega)
-      case .none, .conflict:
+      case .conflict:
+        // The item's own file is the cloud version now; renaming it would
+        // break "the cloud version keeps the original name" (ADR-0005). The
+        // copy gets a free name anyway, so no exposure rename is needed.
+        firstCheckConflict = true
+      case .none:
         break
       }
     }
-    if options.renames, template == nil, kind == .file, stagedPath != nil {
+    if !firstCheckConflict, options.renames, template == nil, kind == .file,
+      stagedPath != nil
+    {
       // A rename onto a taken name is refused here, before the exposure rename
       // below changes MEGA's file (CONF-15).
       try await uploads.refuseClashBeforeExposureRename(
@@ -83,10 +91,14 @@ extension AccountEngine {
         mega: mega)
     }
     // A save whose name the SDK's lookup would hit on another file renames its
-    // file first, so the upload can only find the file itself (CONF-15).
-    let renamed = try await uploads.renameExposedSave(
-      item: item, template: template, kind: kind, stagedPath: stagedPath, mega: mega,
-      edits: edits)
+    // file first, so the upload can only find the file itself (CONF-15). A
+    // conflict skips it: the file it would rename is the cloud version.
+    let renamed =
+      firstCheckConflict
+      ? nil
+      : try await uploads.renameExposedSave(
+        item: item, template: template, kind: kind, stagedPath: stagedPath, mega: mega,
+        edits: edits)
     let uploadName = renamed.map { options.renames ? name : $0.name } ?? name
     let outcome = try await uploads.upload(
       AccountUploads.UploadRequest(
@@ -185,6 +197,7 @@ extension AccountEngine {
     #if KUMO_DEBUG
       stopPoints.releaseAll()
     #endif
+    await uploads.cancelPublications()
     await uploads.stopObserving()
     // The SDK is going away, so no `NULL` will end a reload still awaited.
     failReloadWaiters(ReloadError.shutDown)

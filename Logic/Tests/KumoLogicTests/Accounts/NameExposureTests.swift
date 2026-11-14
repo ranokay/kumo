@@ -327,3 +327,56 @@ struct NameExposureTests {
     return try await client.uploadFile(at: url, named: name, in: folder.handle)
   }
 }
+
+extension NameExposureTests {
+  @Test("CONF-15: a conflicted save beside a twin leaves the cloud version's name and handle")
+  func aConflictedSaveKeepsTheCloudVersionName() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await secondClient(harness)
+    defer { Task { try? await client.logout() } }
+    let suffix = UUID().uuidString.prefix(6)
+    let decomposed = "cafe\u{0301}-conflict-\(suffix).txt"
+    let composed = "café-conflict-\(suffix).txt"
+    // The Version lands while only the decomposed file holds the name, so the
+    // lookup can only replace it. The twin arrives afterwards.
+    let first = try await upload(
+      client, name: decomposed, contents: Data("first".utf8), in: context.documents)
+    let cloud = try await upload(
+      client, name: decomposed, contents: Data("MEGA's version".utf8),
+      in: context.documents)
+    let temporary = try await upload(
+      client, name: "temporary-\(UUID().uuidString.prefix(6)).txt",
+      contents: Data("twin".utf8), in: context.documents)
+    let twin = try await client.rename(temporary.handle, to: composed)
+    let row = try #require(
+      await rowWaiting(context.reader, handle: cloud.handle),
+      "the store never applied MEGA's Version")
+    _ = try await rowWaiting(context.reader, handle: twin.handle)
+
+    let edited = try await harness.engine.upload(
+      item: row.identifier,
+      template: nil,
+      parent: context.documents.identifier,
+      name: decomposed,
+      kind: .file,
+      stagedPath: try stageUpload(
+        Data("the Mac's edit".utf8), for: row.identifier, in: harness),
+      baseVersion: SocketItemVersion(
+        content: Data(first.handle.hex.utf8), metadata: Data("m".utf8)),
+      options: AccountEngine.UploadOptions(renames: false)
+    )
+
+    #expect(edited.conflictedCopy, "the stale base was not a conflict")
+    #expect(edited.name.contains(ConflictedCopyName.marker))
+    let cloudNode = try await client.node(cloud.handle)
+    #expect(
+      cloudNode.name.utf8.elementsEqual(decomposed.utf8),
+      "the cloud version was renamed to \(cloudNode.name)")
+    #expect(cloudNode.parent == context.documents.handle, "the cloud version moved")
+    let twinNode = try await client.node(twin.handle)
+    #expect(twinNode.name.utf8.elementsEqual(composed.utf8), "the twin was renamed")
+    #expect(twinNode.parent == context.documents.handle)
+  }
+}

@@ -136,13 +136,18 @@ final class UploadClaims: Sendable {
     }
   }
 
-  /// Whether a live node belongs to an upload that is still running. A reload
-  /// skips it, so the tree it reads cannot publish the upload before its call.
+  /// Whether a live node belongs to an upload or a conflict publication that
+  /// is still running. A reload skips it, so the tree it reads cannot publish
+  /// the node before its call or its copy's rename.
   func matches(node: MegaNode, onlyTrackingReload: Bool = false) -> Bool {
     state.withLock { state in
-      state.claims.values.contains { claim in
+      let claimed = state.claims.values.contains { claim in
         (!onlyTrackingReload || claim.tracksReload)
           && matches(MegaNodeChange(node: node, isRemoved: false), claim)
+      }
+      if claimed { return true }
+      return state.holds.values.contains {
+        matches(MegaNodeChange(node: node, isRemoved: false), $0)
       }
     }
   }

@@ -259,9 +259,12 @@ public actor AccountEngine {
       let stagingFolder = try await staging.findOrCreate(mega: mega, root: root.handle)
 
       let writer = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
+      let pendingCloud =
+        (try? ItemStoreReader(url: storeURL(for: domainIdentifier)).pendingCloudHold())
+        ?? PendingCloudHold.none
       try writer.writeFullDrive(
         root: root.handle, trashRoot: rubbish.handle, items: nodes,
-        staging: stagingFolder)
+        staging: stagingFolder, pendingCloud: pendingCloud)
       try writer.setStagingHandle(stagingFolder)
       #if KUMO_DEBUG
         await uploads.setStopPoints(stopPoints)

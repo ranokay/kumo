@@ -143,8 +143,10 @@ node into the cloud version's current folder (ADR-0012, MEGA-21): under the
 item's own name the copy becomes its new Version, and under the Conflicted
 copy's name it is a new file with no history. The staged node is deleted for
 good afterwards, and nothing under the staging folder ever reaches the store.
-The cloud version's row waits for the copy's rename, read through
-`getUserVisibleURL`, then requests its download (UPLOAD-7).
+The cloud version is written with the copy's transaction, and its row waits
+for the copy's rename, read through `getUserVisibleURL`, then requests its
+download; the store's feed, fetch and reload keep the pending cloud version and
+any newer Version out until then, across a restart (UPLOAD-7).
 
 CONF-10, CONF-11 and CONF-13 ran live on 2026-11-06 and 2026-11-07, and
 [live-run-findings](research/live-run-findings.md) holds what each run showed.

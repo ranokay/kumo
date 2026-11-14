@@ -203,12 +203,15 @@ extension AccountEngine {
         unclaimed: unclaimed,
         isClaimed: { claims.matches(node: $0, onlyTrackingReload: true) }
       )
+      let pendingCloud =
+        (try? ItemStoreReader(url: storeURL).pendingCloudHold()) ?? PendingCloudHold.none
       let changed = try ItemStoreWriter(url: storeURL)
         .reconcile(
           items: items,
           root: root.handle,
           trashRoot: rubbish.handle,
           staging: (try? ItemStoreReader(url: storeURL).stagingHandle()) ?? nil,
+          pendingCloud: pendingCloud,
           now: clock.now,
           hidden: hidden
         )

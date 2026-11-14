@@ -12,10 +12,18 @@ extension AccountUploads {
   }
 
   /// Publishes the cloud version once the copy's rename reached the disk
-  /// (UPLOAD-7), then requests its download. It never publishes early: a
-  /// second row under a name the local file still holds would collide.
+  /// (UPLOAD-7), then requests its download. It never publishes early while
+  /// the copy's file still holds the cloud version's name; a copy that is gone
+  /// or in the Trash cannot collide, so its cloud version publishes at once.
   func publishCloudVersion(item: ItemIdentifier) async {
-    defer { publicationTasks[item] = nil }
+    defer {
+      publicationTasks[item] = nil
+      // Every exit ends the hold: the publisher's fresh MEGA read, or the
+      // deletion of the pending row, is the authority from here.
+      if let hold = cloudHolds.removeValue(forKey: item) {
+        _ = claims.endHold(hold)
+      }
+    }
     let reader = ItemStoreReader(url: storeURL)
     guard
       let pending = (try? reader.pendingCloudVersions())?.first(where: {
@@ -27,10 +35,16 @@ extension AccountUploads {
     var delay: TimeInterval = 0.1
     while true {
       if Task.isCancelled { return }
-      // A deleted item's publication has nothing to wait for.
-      guard let copy = try? reader.item(item), copy.conflictedCopy else {
-        try? ItemStoreWriter(url: storeURL).deletePendingCloudVersion(identifier: item)
-        return
+      let copy: StoredItem?
+      do {
+        copy = try reader.item(item)
+      } catch {
+        try? await clock.sleep(for: delay)
+        delay = min(delay * 2, 5)
+        continue
+      }
+      if copy == nil || copy?.conflictedCopy == false || copy?.inTrash == true {
+        break
       }
       let name = await fileProvider.localName(
         driveIdentifier: domainIdentifier, itemIdentifier: item.hex)
@@ -43,9 +57,6 @@ extension AccountUploads {
         return
       }
       delay = min(delay * 2, 5)
-    }
-    if let hold = cloudHolds.removeValue(forKey: item) {
-      _ = claims.endHold(hold)
     }
     guard let mega else { return }
     guard let cloud = await latestCloudNode(pending.cloudHandle, mega: mega) else {
@@ -82,6 +93,15 @@ extension AccountUploads {
       node = parentNode
     }
     return node
+  }
+
+  /// Stops the running publications, for shutdown. Their pending rows stay
+  /// for the next launch.
+  func cancelPublications() {
+    for task in publicationTasks.values {
+      task.cancel()
+    }
+    publicationTasks.removeAll()
   }
 
   /// Restarts every pending publication after a launch; each one waits for the

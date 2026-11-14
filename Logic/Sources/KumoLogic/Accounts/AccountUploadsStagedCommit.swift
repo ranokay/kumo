@@ -1,0 +1,269 @@
+import Foundation
+
+/// The second conflict check and the copy that commits a staged edit. The
+/// copy resolves the file it replaces by name when it commits (ADR-0005,
+/// ADR-0012).
+extension AccountUploads {
+  /// The second check and the copy, for a staged node a call claimed.
+  func commitStaged(
+    _ call: Call,
+    record: StagedEdit,
+    mega: any MegaProtocol
+  ) async throws -> StoredItem {
+    #if KUMO_DEBUG
+      await stopPoints?.reach(DebugStopPoints.uploadCommit)
+    #endif
+    guard let stagedHandle = record.stagedHandle else { throw UploadFailure.itemMissing }
+    let reader = ItemStoreReader(url: storeURL)
+    guard let row = try reader.item(call.item) else { throw UploadFailure.itemMissing }
+    let check = try await checkConflict(
+      item: call.item,
+      base: call.baseHandle ?? row.handle,
+      stagedPath: call.stagedPath
+        ?? stagingURL.appendingPathComponent(call.item.hex),
+      mega: mega
+    )
+    switch check {
+    case .sameContent(let cloud):
+      try await dropStaged(record, mega: mega)
+      return try await completeSameContent(
+        item: call.item, cloud: cloud, stagedPath: call.stagedPath, mega: mega)
+    case .none:
+      guard
+        let cloud = try await currentCloudNode(
+          for: row, folder: try currentFolder(for: row, reader: reader), mega: mega)
+      else {
+        throw UploadFailure.itemMissing
+      }
+      let target = try destination(of: cloud, reader: reader)
+      let folder = try Self.target(target, reader: reader, storeURL: storeURL).handle
+      try ItemStoreWriter(url: storeURL).setStagedCopy(
+        name: record.name, copyName: cloud.name, conflicted: false,
+        target: target, cloudHandle: nil)
+      return try await copyAndCommit(
+        CopyPlan(
+          record: record, stagedHandle: stagedHandle, cloud: cloud, folder: folder,
+          target: target, name: cloud.name, conflicted: false, row: row,
+          pendingCloud: nil),
+        mega: mega)
+    case .conflict(let cloud):
+      return try await commitConflict(
+        call, record: record, stagedHandle: stagedHandle, row: row, cloud: cloud, mega: mega)
+    }
+  }
+
+  /// The copy that keeps the Mac's edit: the cloud version stays under its own
+  /// name, and the copy takes a free Conflicted-copy name (ADR-0005).
+  private func commitConflict(
+    _ call: Call,
+    record: StagedEdit,
+    stagedHandle: MegaHandle,
+    row: StoredItem,
+    cloud: MegaNode,
+    mega: any MegaProtocol
+  ) async throws -> StoredItem {
+    let reader = ItemStoreReader(url: storeURL)
+    let target = try destination(of: cloud, reader: reader)
+    let folder = try Self.target(target, reader: reader, storeURL: storeURL).handle
+    let names = try await takenNames(
+      folder: folder, parent: target.parentIdentifier,
+      extra: [row.name, call.requestName], mega: mega)
+    let copyName = ConflictedCopyName.make(
+      original: call.requestName, at: clock.now,
+      isTaken: { candidate in names.contains { MacName.isSame($0, candidate) } })
+    try ItemStoreWriter(url: storeURL).setStagedCopy(
+      name: record.name, copyName: copyName, conflicted: true,
+      target: target, cloudHandle: cloud.handle)
+    // A hold a failed earlier attempt left cannot outlive its copy: release
+    // what it kept before this attempt starts its own.
+    if let old = cloudHolds.removeValue(forKey: call.item) {
+      let held = claims.endHold(old)
+      callbacks.releaseHeld(held)
+    }
+    let hold = claims.beginHold(
+      item: call.item, oldHandle: cloud.handle, parent: folder,
+      name: cloud.name, kind: .file)
+    cloudHolds[call.item] = hold
+    let pending = PendingCloudVersion(
+      identifier: call.item, cloudHandle: cloud.handle,
+      cloudName: cloud.name, cloudParent: folder, createdAt: clock.now)
+    let committed: StoredItem
+    do {
+      committed = try await copyAndCommit(
+        CopyPlan(
+          record: record, stagedHandle: stagedHandle, cloud: cloud, folder: folder,
+          target: target, name: copyName, conflicted: true, row: row,
+          pendingCloud: pending),
+        mega: mega)
+    } catch {
+      let held = claims.endHold(hold)
+      if cloudHolds[call.item] == hold {
+        cloudHolds.removeValue(forKey: call.item)
+      }
+      callbacks.releaseHeld(held)
+      throw error
+    }
+    let name = copyName
+    let account = accountEmail
+    let date = clock.now
+    let notifier = notifier
+    Task {
+      await notifier.notify(.conflictedCopy(account: account, name: name, date: date))
+    }
+    schedulePublication(item: call.item)
+    logger?.info(
+      "app kept a Conflicted copy",
+      .identifier(call.item.hex),
+      .name(copyName)
+    )
+    return committed
+  }
+
+  /// Copies the staged node into the item's folder under `name`. The SDK's
+  /// copy resolves the file it replaces by name when it commits, so the item's
+  /// own file becomes the copy's earlier Version and a Conflicted copy's free
+  /// name makes a new file with no history.
+  private func copyAndCommit(
+    _ plan: CopyPlan,
+    mega: any MegaProtocol
+  ) async throws -> StoredItem {
+    let record = plan.record
+    let stagedHandle = plan.stagedHandle
+    let cloud = plan.cloud
+    let folder = plan.folder
+    let target = plan.target
+    let name = plan.name
+    let conflicted = plan.conflicted
+    let row = plan.row
+    let claim = claims.begin(
+      UploadClaims.Claim(
+        item: record.identifier,
+        generation: UUID(),
+        oldHandle: row.handle,
+        parent: folder,
+        name: name,
+        kind: .file,
+        size: record.stamp.size
+      ))
+    do {
+      let copy = try await mega.copy(stagedHandle, to: folder, as: name)
+      let committed = try ItemStoreWriter(url: storeURL).commitUpload(
+        identifier: record.identifier,
+        templateIdentifier: nil,
+        node: copy,
+        parent: target.parentIdentifier,
+        inTrash: target == .trash,
+        conflictedCopy: conflicted,
+        pendingCloud: plan.pendingCloud,
+        now: clock.now
+      )
+      let held = claims.end(record.identifier, generation: claim)
+      let owned = Set([copy.handle, row.handle, cloud?.handle].compactMap { $0 })
+      callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
+      completed[record.identifier] = committed
+      await callbacks.storeDidChange()
+      try? ItemStoreWriter(url: storeURL).markStagedCommitted(name: record.name)
+      do {
+        try await mega.remove(stagedHandle)
+        try? ItemStoreWriter(url: storeURL).deleteStagedEdit(name: record.name)
+      } catch {
+        // The cleanup deletes a committed record's node on the next start.
+        logger?.error("app could not delete the staged node", .error(error))
+      }
+      return committed
+    } catch {
+      _ = claims.end(record.identifier, generation: claim)
+      throw error
+    }
+  }
+
+  /// The names in a folder by the Mac's rule, so a copy name never collides
+  /// with the store's rows or with a node the feed has not delivered.
+  func takenNames(
+    folder: MegaHandle,
+    parent: ItemIdentifier?,
+    extra: [String],
+    mega: any MegaProtocol
+  ) async throws -> Set<String> {
+    var names = Set(extra)
+    for child in (try? await mega.children(of: folder)) ?? [] {
+      names.insert(child.name)
+    }
+    let reader = ItemStoreReader(url: storeURL)
+    var token: ItemPageToken?
+    repeat {
+      let page = try reader.page(parent: parent, after: token, limit: 500)
+      for item in page.items {
+        names.insert(item.name)
+      }
+      token = page.next
+    } while token != nil
+    return names
+  }
+
+  /// Stops an older save's staged node and its record. A node the transfer had
+  /// not named yet is an orphan the cleanup deletes after 24 hours.
+  func supersede(_ record: StagedEdit, mega: any MegaProtocol) async {
+    if let handle = record.stagedHandle {
+      try? await mega.remove(handle)
+    }
+    try? ItemStoreWriter(url: storeURL).deleteStagedEdit(name: record.name)
+  }
+
+  /// Deletes a staged node and its record without copying it.
+  func dropStaged(_ record: StagedEdit, mega: any MegaProtocol) async throws {
+    if let handle = record.stagedHandle {
+      try? await mega.remove(handle)
+    }
+    try? ItemStoreWriter(url: storeURL).deleteStagedEdit(name: record.name)
+  }
+
+  func stagedCall(
+    _ request: UploadRequest,
+    row: StoredItem,
+    record: StagedEdit,
+    stagingFolder: MegaHandle?,
+    mega: any MegaProtocol
+  ) -> Call {
+    Call(
+      item: request.item,
+      template: nil,
+      targetDestination: AccountEdits.currentDestination(row),
+      parentHandle: stagingFolder ?? MegaHandle(0),
+      targetName: record.name,
+      baseName: row.name,
+      baseDestination: AccountEdits.currentDestination(row),
+      kind: .file,
+      stagedPath: request.stagedPath,
+      stamp: record.stamp,
+      oldHandle: row.handle,
+      rowHandle: row.handle,
+      mega: mega,
+      stagedEdit: record,
+      baseHandle: request.baseHandle,
+      requestName: request.name,
+      requestDestination: request.destination,
+      renames: request.renames,
+      moves: request.moves
+    )
+  }
+
+  /// The plan's base, so the engine applies the Mac's rename or move on top of
+  /// the copy (UPLOAD-1, MOVE-1) and never renames a Conflicted copy.
+  func outcome(for call: Call, row: StoredItem) -> UploadOutcome {
+    if row.conflictedCopy {
+      return UploadOutcome(
+        row: row, baseName: call.requestName, baseDestination: call.requestDestination)
+    }
+    return UploadOutcome(
+      row: row, baseName: row.name,
+      baseDestination: AccountEdits.currentDestination(row))
+  }
+
+  /// One reserved staging name. It never matches a real file in the SDK's
+  /// upload name lookup, and a retry reuses the name its record holds.
+  static func stagedName() -> String {
+    "\(UUID().uuidString.lowercased()).kumo-staging"
+  }
+
+}

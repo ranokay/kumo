@@ -45,7 +45,15 @@ final class ItemStoreChangeApplication {
     let staging = try ItemStoreDatabase.metadata(handle, key: "staging_handle")
       .flatMap(MegaHandle.init(hex:))
     let staged = try ItemStoreStagedEdits.handles(in: handle)
+    let pendingCloud = try ItemStoreStagedEdits.pending(in: handle)
+    let cloudHold = PendingCloudHold(
+      handles: Set(pendingCloud.map(\.cloudHandle)),
+      versions: pendingCloud.map {
+        PendingCloudHold.PendingCloudName(parent: $0.cloudParent, name: $0.cloudName)
+      })
     let visible = changes.filter { change in
+      // A cloud version waiting for its copy's rename never becomes a row yet.
+      if cloudHold.holds(change.node) { return false }
       guard
         !hidden.finished.contains(change.node.handle),
         !hidden.old.contains(change.node.handle)

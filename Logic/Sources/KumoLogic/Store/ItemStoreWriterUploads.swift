@@ -42,6 +42,7 @@ extension ItemStoreWriter {
     inTrash: Bool = false,
     conflictedCopy: Bool = false,
     own: Bool = true,
+    pendingCloud: PendingCloudVersion? = nil,
     now: Date
   ) throws -> StoredItem {
     try inTransaction { handle in
@@ -83,6 +84,9 @@ extension ItemStoreWriter {
           try ItemStoreStagedEdits.recordOwnVersion(
             identifier: identifier, handle: node.handle, in: handle)
         }
+        if let pendingCloud {
+          try recordPendingCloudIfNeeded(pendingCloud, in: handle)
+        }
         guard let stored = try selectRow(handle, identifier: identifier) else {
           throw ItemStoreError.corruptedRow("uploaded row \(identifier.hex) vanished")
         }
@@ -104,6 +108,9 @@ extension ItemStoreWriter {
       if own {
         try ItemStoreStagedEdits.recordOwnVersion(
           identifier: identifier, handle: node.handle, in: handle)
+      }
+      if let pendingCloud {
+        try recordPendingCloudIfNeeded(pendingCloud, in: handle)
       }
       guard let stored = try selectRow(handle, identifier: identifier) else {
         throw ItemStoreError.corruptedRow("uploaded row \(identifier.hex) vanished")
@@ -266,6 +273,16 @@ extension ItemStoreWriter {
     try inTransaction { handle in
       try ItemStorePendingUploads.delete(identifier: identifier, in: handle)
     }
+  }
+
+  /// The publication's row travels in the copy's transaction, so a crash
+  /// between the copy and the rename never loses the cloud version.
+  private func recordPendingCloudIfNeeded(
+    _ pending: PendingCloudVersion,
+    in handle: OpaquePointer
+  ) throws {
+    try ItemStoreStagedEdits.deletePending(identifier: pending.identifier, in: handle)
+    try ItemStoreStagedEdits.recordPending(pending, in: handle)
   }
 
   private func selectRow(

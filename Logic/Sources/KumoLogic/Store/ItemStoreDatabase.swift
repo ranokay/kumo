@@ -281,6 +281,7 @@ enum ItemStoreDatabase {
       identifier TEXT PRIMARY KEY NOT NULL,
       cloud_handle TEXT NOT NULL,
       cloud_name TEXT NOT NULL,
+      cloud_parent TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
     """
