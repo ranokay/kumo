@@ -121,16 +121,17 @@ reload belongs in these scenarios.
 
 From the run for [Moves and deletions on both sides never discard an edit](https://github.com/ranokay/kumo/issues/69).
 
-CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T18-32-35Z-live`):
+CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T19-19-40Z-live`, and
+`2026-11-14T18-32-35Z-live`):
 
 - CONF-7, a save against a permanent deletion. A folder and the file inside it
   were placed through the app, `upload-commit` held the Mac's save, and
   `kumo-mega remove` then deleted the folder and the file for good. Releasing
   the save answered its call with `noSuchItem`, and fileproviderd sent the
   edited file back as a create:
-  `extension received a create identifier=d1d24baf109e5e02 name=conf7-CA8EF3A3.txt flag=false flag=true`
-  (`kumo-window.log:1454`). Kumo reused the deleted identifier and re-created
-  the folder under `444c254d7772276e`, the identifier Finder held. The store row,
+  `extension received a create identifier=d4215312938dbf20 name=conf7-46803ADD.txt flag=false flag=true`
+  (`kumo-window.log:2012`). Kumo reused the deleted identifier and re-created
+  the folder under `c9cfd31f3285083e`, the identifier Finder held. The store row,
   `kumo-mega list` and `download` all showed the Mac's bytes at the original
   path, and `versions` showed the re-upload is a new file, not a Version of the
   deleted node. The create's template is the deleted item's identifier and its

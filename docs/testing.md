@@ -177,9 +177,10 @@ CONF-6 are Logic only. What the run settled:
   then uploads the file, so the edit lands at its old path (CONF-7).
 - `deletionRejected` keeps the row and MEGA's node, but macOS 27 does not put a
   trashed item back on disk during the run: fileproviderd retries the refused
-  delete and leaves `waitForStabilization` unanswered. The item comes back as a
-  Placeholder only across a domain re-enumeration, such as `mise run
-  live-reset`. CONF-7's live test therefore asserts the refusal and the kept
+  delete, the item waits in the bin, and `waitForStabilization` goes unanswered
+  while it does. The item comes back as a Placeholder only across a domain
+  re-enumeration, such as `mise run live-reset`, and a live test that leaves one
+  in the bin blocks the next run's first wait. CONF-7's live test therefore asserts the refusal and the kept
   bytes, and prints whether the Placeholder returned; the restoration itself is
   not proven within a run.
 - A recursive `rm` of a folder holding a file the Mac never saw only moves the

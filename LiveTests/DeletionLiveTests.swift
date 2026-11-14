@@ -181,6 +181,12 @@ struct DeletionLiveTests {
       print(
         "CONF-8: \(folder.name) and \(hidden.name) are in the Rubbish Bin, nothing deleted for good"
       )
+
+      // Delete the folder from the Trash so the run leaves nothing behind and
+      // fileproviderd has no job to settle for the next scenario.
+      try app.changeItem(account: email, operation: "trashRemove", path: folder.name)
+      _ = try? await app.waitForMissingRow(
+        account: email, identifier: folder.identifier, timeout: 60)
     }
   }
 }
