@@ -61,6 +61,43 @@ struct NameExposureTests {
     #expect(twinAgain.parent == context.documents.handle)
   }
 
+  @Test("CONF-15: a staged save that needs the free-name rename still versions its own file")
+  func aStagedSaveRenamesAnExposedMember() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await secondClient(harness)
+    defer { Task { try? await client.logout() } }
+    let suffix = UUID().uuidString.prefix(6)
+    let decomposed = "cafe\u{0301}-staged-\(suffix).txt"
+    let composed = "café-staged-\(suffix).txt"
+    let pair = try await uploadExposedPair(
+      client, context, decomposed: decomposed, composed: composed)
+
+    let edited = try await harness.engine.upload(
+      item: pair.row.identifier,
+      template: nil,
+      parent: context.documents.identifier,
+      name: decomposed,
+      kind: .file,
+      stagedPath: try stageUpload(
+        Data("the staged edit".utf8), for: pair.row.identifier, in: harness),
+      baseVersion: SocketItemVersion(
+        content: Data(pair.row.handle.hex.utf8), metadata: Data("m".utf8)),
+      options: AccountEngine.UploadOptions(renames: false)
+    )
+
+    let free = MegaNameLookup.query(AccountUploads.numbered(decomposed, 2))
+    #expect(edited.name.utf8.elementsEqual(free.utf8), "the copy's file was not renamed free")
+    #expect(edited.identifier == pair.row.identifier)
+    #expect(edited.handle != pair.row.handle)
+    let twin = try await client.node(pair.composedNode.handle)
+    #expect(twin.name.utf8.elementsEqual(composed.utf8), "the composed twin was renamed")
+    #expect(twin.parent == context.documents.handle, "the copy became a Version of the twin")
+    let earlier = try await client.node(pair.decomposedNode.handle)
+    #expect(earlier.parent == edited.handle, "the copy did not replace its own file's Version")
+  }
+
   @Test("CONF-15: with versioning off the twin survives a save of the exposed member")
   func aSaveWithVersioningOffKeepsTheTwin() async throws {
     let harness = try makeHarness()
