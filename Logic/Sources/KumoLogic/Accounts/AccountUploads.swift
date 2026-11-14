@@ -447,7 +447,14 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       try writer.deleteCreatedItem(templateIdentifier: template)
     }
     var identifier = ItemIdentifier.random()
-    if deletionConflicted, let templateIdentifier = ItemIdentifier(hex: template) {
+    if deletionConflicted, kind == .folder,
+      let restored = try? reader.item(named: name, parent: parent)
+    {
+      // The folder is already back, because another create restored it or a
+      // second writer made it. Answer that row instead of creating or merging
+      // it again (ADR-0005, CONF-7).
+      identifier = restored.identifier
+    } else if deletionConflicted, let templateIdentifier = ItemIdentifier(hex: template) {
       if (try? reader.item(templateIdentifier)) != nil {
         // MEGA deleted the item before its feed reached the store: forget the
         // dead row now, with its path, so the create can keep its identifier.

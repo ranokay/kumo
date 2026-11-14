@@ -122,6 +122,87 @@ struct RemovedFolderTests {
     try? await client.logout()
   }
 
+  @Test("CONF-7: the folder's own create after the file's re-create leaves the file at its path")
+  func theFoldersOwnCreateLeavesTheFileReachable() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let folderTemplate = UUID().uuidString
+    let folderPending = try await harness.engine.beginCreation(
+      template: folderTemplate,
+      parent: context.documents.identifier,
+      name: "Deleted",
+      kind: .folder
+    )
+    let folder = try await harness.engine.upload(
+      item: folderPending.identifier,
+      template: folderTemplate,
+      parent: context.documents.identifier,
+      name: "Deleted",
+      kind: .folder,
+      stagedPath: nil
+    )
+    let fileTemplate = UUID().uuidString
+    let filePending = try await harness.engine.beginCreation(
+      template: fileTemplate,
+      parent: folder.identifier,
+      name: "inside.txt",
+      kind: .file
+    )
+    let staged = try stageUpload(
+      Data("the Mac's file".utf8), for: filePending.identifier, in: harness)
+    _ = try await harness.engine.upload(
+      item: filePending.identifier,
+      template: fileTemplate,
+      parent: folder.identifier,
+      name: "inside.txt",
+      kind: .file,
+      stagedPath: staged
+    )
+    try await deleteForever(client, folder.handle, in: context.reader)
+    #expect(try context.reader.item(folder.identifier) == nil)
+
+    // fileproviderd sends the file's re-create first, then the folder's.
+    let fileCreate = try await harness.engine.beginCreation(
+      template: filePending.identifier.hex,
+      parent: folder.identifier,
+      name: "inside.txt",
+      kind: .file,
+      deletionConflicted: true
+    )
+    let restaged = try stageUpload(
+      Data("the Mac's edit".utf8), for: fileCreate.identifier, in: harness)
+    let fileRow = try await harness.engine.upload(
+      item: fileCreate.identifier,
+      template: filePending.identifier.hex,
+      parent: folder.identifier,
+      name: "inside.txt",
+      kind: .file,
+      stagedPath: restaged
+    )
+    let folderCreate = try await harness.engine.beginCreation(
+      template: folderPending.identifier.hex,
+      parent: context.documents.identifier,
+      name: "Deleted",
+      kind: .folder,
+      deletionConflicted: true
+    )
+    _ = try await harness.engine.upload(
+      item: folderCreate.identifier,
+      template: folderPending.identifier.hex,
+      parent: context.documents.identifier,
+      name: "Deleted",
+      kind: .folder,
+      stagedPath: nil
+    )
+
+    let reachable = try context.reader.item(at: ["Documents", "Deleted", "inside.txt"])
+    #expect(reachable?.identifier == fileRow.identifier, "the file left its path")
+    #expect(try context.reader.item(handle: fileRow.handle) != nil, "two rows for the file")
+    try? await client.logout()
+  }
+
   /// Every store row a folder handle owns, read straight from the table so a
   /// duplicate handle shows even when a reader returns only one row.
   private func folderRows(
