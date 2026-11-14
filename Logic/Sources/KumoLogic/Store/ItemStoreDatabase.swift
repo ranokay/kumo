@@ -7,6 +7,11 @@ import SQLite3
 enum ItemStoreDatabase {
   static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+  /// Closes a connection the reader opened.
+  static func close(_ handle: OpaquePointer) {
+    sqlite3_close(handle)
+  }
+
   static func open(_ url: URL, readOnly: Bool) throws -> OpaquePointer {
     var handle: OpaquePointer?
     let access = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
@@ -183,7 +188,8 @@ enum ItemStoreDatabase {
       modification_date INTEGER,
       fingerprint TEXT,
       sequence INTEGER NOT NULL DEFAULT 1,
-      in_trash INTEGER NOT NULL DEFAULT 0
+      in_trash INTEGER NOT NULL DEFAULT 0,
+      conflicted_copy INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS items_parent_name
       ON items (parent_identifier, name, identifier);
@@ -254,6 +260,35 @@ enum ItemStoreDatabase {
       ON unclaimed_uploads (handle);
     CREATE INDEX IF NOT EXISTS unclaimed_uploads_old_handle
       ON unclaimed_uploads (old_handle);
+    CREATE TABLE IF NOT EXISTS own_versions (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      handle TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS staged_edits (
+      name TEXT PRIMARY KEY NOT NULL,
+      identifier TEXT NOT NULL,
+      stamp_size INTEGER,
+      stamp_modified INTEGER,
+      staged_handle TEXT,
+      copy_name TEXT,
+      conflicted INTEGER NOT NULL DEFAULT 0,
+      target_parent TEXT,
+      in_trash INTEGER NOT NULL DEFAULT 0,
+      cloud_handle TEXT,
+      committed INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS staged_edits_handle
+      ON staged_edits (staged_handle);
+    CREATE INDEX IF NOT EXISTS staged_edits_identifier
+      ON staged_edits (identifier, created_at);
+    CREATE TABLE IF NOT EXISTS pending_cloud_versions (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      cloud_handle TEXT NOT NULL,
+      cloud_name TEXT NOT NULL,
+      cloud_parent TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
     """
 
   /// Indexes that depend on the change-journal column, so they run after the
@@ -268,7 +303,8 @@ enum ItemStoreDatabase {
 enum ItemStoreColumns {
   static let names = """
     identifier, handle, parent_identifier, name, kind, size,
-    creation_date, modification_date, fingerprint, sequence, in_trash
+    creation_date, modification_date, fingerprint, sequence, in_trash,
+    conflicted_copy
     """
 
   static func item(from statement: OpaquePointer) throws -> StoredItem {
@@ -294,7 +330,8 @@ enum ItemStoreColumns {
         ? nil : Date(timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(statement, 7))),
       fingerprint: ItemStoreDatabase.text(statement, 8),
       inTrash: ItemStoreDatabase.int64(statement, 10) == 1,
-      sequence: UInt64(ItemStoreDatabase.int64(statement, 9))
+      sequence: UInt64(ItemStoreDatabase.int64(statement, 9)),
+      conflictedCopy: ItemStoreDatabase.int64(statement, 11) == 1
     )
   }
 }

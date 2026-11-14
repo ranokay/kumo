@@ -117,6 +117,37 @@ FEED-4, FEED-5 and FEED-14; the CLI add reached Finder in 0.09 s on head and
 CONF-11 rows were the test's own path bug, not the environment, and no forced
 reload belongs in these scenarios.
 
+### A content edit on both sides
+
+From the run for [Content edited on both sides becomes a Conflicted copy](https://github.com/ranokay/kumo/issues/68).
+
+CONF-1, CONF-2 and UPLOAD-7 passed live on 2026-11-14
+(`build/live/2026-11-14T13-27-39Z-live`, and the earlier
+`2026-11-14T11-18-31Z-live` and `2026-11-14T09-22-26Z-live`), in the same run as
+CONF-10, CONF-11, CONF-13 and the UPLOAD scenarios. Each scenario seeded a file in the run folder,
+downloaded it, armed `upload-commit`, saved the Mac's edit through the app, and
+then wrote another writer's Version with the runner's own client while the
+staged upload was held.
+
+- CONF-1: `conflict-51AC492C (Conflicted copy 2026-11-14 15.28).txt` kept
+  identifier `37a3c76382183cb6`, and MEGA's version came back as
+  `conflict-51AC492C.txt` with identifier `5422e577d923facc`. The copy's
+  `kumo-mega versions` listed only its own handle, the cloud version kept its
+  name and node, and `fileproviderctl evaluate` named both items.
+- CONF-2: the edit made while `upload-commit` held the staged transfer was
+  caught before the copy; MEGA's version `0000889e15672c93` stayed current and
+  the Mac's edit became the copy.
+- UPLOAD-7: a Version written right after the copy's row appeared did not
+  collide. The test sampled the file on disk, `getUserVisibleURL`'s name through
+  `readLocalName`, and the cloud row's first appearance: the disk showed the
+  renamed file at 1794662907.6340, the name signal changed at .6449 (10.9 ms
+  later), and the cloud row appeared at .6490. The earlier runs showed the same
+  order (.5047/.5188/.5291 and .6899/.6995/.7070). The folder then held exactly
+  `conflict-C6CA5661 (Conflicted copy 2026-11-14 15.28).txt` and
+  `conflict-C6CA5661.txt`, with no bounced name. So `getUserVisibleURL` reports
+  the copy's name only after Finder renamed the file, which is the signal the
+  publication waits for.
+
 ## UPLOAD: when changes from the Mac complete
 
 From the runs for ADR-0012's open questions and for [Uploads outlive their calls](https://github.com/ranokay/kumo/issues/66).

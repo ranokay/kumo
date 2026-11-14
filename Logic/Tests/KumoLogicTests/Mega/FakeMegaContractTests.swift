@@ -97,6 +97,11 @@ struct FakeMegaContractTests {
   }
 
   @Test(arguments: MegaFixtures.all)
+  func aServerSideCopyVersionsOrCreates(fixture: MegaFixture) async {
+    await MegaContract.aServerSideCopyVersionsOrCreates(context(for: fixture))
+  }
+
+  @Test(arguments: MegaFixtures.all)
   func uploadsANewFolder(fixture: MegaFixture) async {
     await MegaContract.uploadsANewFolder(context(for: fixture))
   }

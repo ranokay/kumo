@@ -243,6 +243,7 @@ final class KumoFileProviderExtension:
     } else {
       return forwardModify(
         item,
+        baseVersion: version,
         changedFields: changedFields,
         contents: newContents,
         completionHandler: completionHandler

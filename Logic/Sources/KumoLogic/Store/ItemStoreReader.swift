@@ -357,7 +357,7 @@ extension ItemStoreReader {
         FROM items WHERE sequence > ?
         UNION ALL
         SELECT identifier, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-               sequence, NULL, 1 AS tombstone
+               sequence, NULL, NULL, 1 AS tombstone
         FROM tombstones WHERE sequence > ?
       )
       ORDER BY sequence, identifier
@@ -379,7 +379,7 @@ extension ItemStoreReader {
         break
       }
       lastSequence = UInt64(ItemStoreDatabase.int64(statement, 9))
-      if ItemStoreDatabase.int64(statement, 11) == 1 {
+      if ItemStoreDatabase.int64(statement, 12) == 1 {
         guard let identifier = ItemIdentifier(hex: ItemStoreDatabase.text(statement, 0) ?? "")
         else {
           throw ItemStoreError.corruptedRow("a tombstone has no identifier")

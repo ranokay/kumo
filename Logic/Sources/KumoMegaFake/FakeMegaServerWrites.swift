@@ -57,6 +57,74 @@ extension FakeMegaServer {
     return prepared.node
   }
 
+  /// Copies a file on the server. The SDK resolves the file the copy replaces
+  /// by name when it commits (`getovnode`), so a copy under an existing file's
+  /// name becomes its new Version and a copy under a free name is a new file.
+  func copyFile(
+    _ handle: MegaHandle,
+    to parent: MegaHandle,
+    named name: String,
+    token: String
+  ) async throws -> MegaNode {
+    uploads.recordCopy()
+    await uploads.waitIfCopyHeld()
+    let prepared = try state.withLock { state -> PreparedUpload in
+      guard let email = state.sessions[token], var account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      if let failure = state.failNextCopy {
+        state.failNextCopy = nil
+        throw failure
+      }
+      guard let source = account.nodes[handle], source.kind == .file else {
+        throw MegaError.nodeNotFound(handle)
+      }
+      guard let parentNode = account.nodes[parent], parentNode.kind == .folder else {
+        throw MegaError.nodeNotFound(parent)
+      }
+      if account.nodes.values.contains(where: {
+        $0.parent == parent && Self.sameName($0.name, name) && $0.kind == .folder
+      }) {
+        throw MegaError.alreadyExists(name)
+      }
+      let existing = account.nodes.values.first {
+        $0.parent == parent && $0.kind == .file && MegaNameLookup.hits($0.name, for: name)
+      }
+      // A copy keeps the source's bytes, dates and fingerprint, as MEGA's
+      // server does. The new node's handle is its own.
+      let node = Self.makeNode(
+        kind: .file,
+        parent: parent,
+        name: name,
+        size: source.size,
+        contents: account.contents[handle],
+        account: &account
+      )
+      let copied = MegaNode(
+        handle: node.handle,
+        parent: parent,
+        name: name,
+        kind: .file,
+        size: source.size,
+        creationDate: node.creationDate,
+        modificationDate: source.modificationDate,
+        fingerprint: source.fingerprint
+      )
+      account.nodes[copied.handle] = copied
+      let oldChange = applyVersioning(existing: existing, node: copied, account: &account)
+      state.accounts[email] = account
+      return PreparedUpload(
+        node: copied,
+        oldChange: oldChange,
+        email: email,
+        split: account.splitsVersionChanges,
+        newFirst: account.deliversNewVersionFirst
+      )
+    }
+    emitUpload(prepared)
+    return prepared.node
+  }
+
   /// Gives a test the node an SDK-resumed upload produced without going
   /// through `FakeMega.uploadFile`, which would join the resumed transfer.
   public func createNodeForResumedUpload(

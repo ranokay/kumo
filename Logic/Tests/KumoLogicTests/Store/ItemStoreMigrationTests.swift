@@ -42,6 +42,22 @@ struct ItemStoreMigrationTests {
     #expect(try reader.item(at: ["new.txt"]) != nil)
   }
 
+  @Test("an old store gains the Conflicted-copy flag and the staging tables")
+  func anOldStoreGainsTheConflictColumns() throws {
+    let directory = try makeTemporaryDirectory("store-conflict-migration")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    let identifier = ItemIdentifier(rawValue: 0x4321)
+    try writeOldStore(url: url, root: MegaHandle(0xA100), identifier: identifier)
+
+    _ = try ItemStoreWriter(url: url)
+    let reader = ItemStoreReader(url: url)
+    #expect(try reader.item(identifier)?.conflictedCopy == false, "the flag did not default")
+    #expect(try reader.stagedEdits().isEmpty)
+    #expect(try reader.pendingCloudVersions().isEmpty)
+    #expect(try reader.stagingHandle() == nil)
+  }
+
   @Test("a new store and a migrated one are stamped with the schema version")
   func storesAreStampedWithTheSchemaVersion() throws {
     let directory = try makeTemporaryDirectory("store-stamp")

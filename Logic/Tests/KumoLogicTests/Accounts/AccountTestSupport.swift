@@ -30,6 +30,7 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     var resolvedSignals: [ResolvedSignal] = []
     var evictions: [String] = []
     var workingSetSignals: [String] = []
+    var localNames: [String: String] = [:]
     var signalsInFlight = 0
     var maxSignalsInFlight = 0
     var failSignals = false
@@ -166,6 +167,20 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     state.withLock { $0.downloadRequests.append(itemIdentifier) }
   }
 
+  func setLocalName(_ name: String?, forItem identifier: String) {
+    state.withLock { state in
+      if let name {
+        state.localNames[identifier] = name
+      } else {
+        state.localNames.removeValue(forKey: identifier)
+      }
+    }
+  }
+
+  func localName(driveIdentifier _: String, itemIdentifier: String) async -> String? {
+    state.withLock { $0.localNames[itemIdentifier] }
+  }
+
   func signalErrorResolved(
     driveIdentifier: String,
     error: FileProviderResolvedError
@@ -200,7 +215,11 @@ final class ManualKumoClock: KumoClock, @unchecked Sendable {
     var sleepers: [Sleeper] = []
   }
 
-  private let state = Mutex(State(now: Date(timeIntervalSince1970: 1_800_000_000)))
+  private let state: Mutex<State>
+
+  init(now: Date = Date(timeIntervalSince1970: 1_800_000_000)) {
+    state = Mutex(State(now: now))
+  }
 
   var now: Date {
     state.withLock { $0.now }

@@ -1483,6 +1483,62 @@ NSString *KumoUserAgent() {
   api->moveNode(node.get(), parent.get(), listener);
 }
 
+- (void)copyNodeWithHandle:(uint64_t)handle
+                    parent:(uint64_t)parentHandle
+                      name:(NSString *)name
+                completion:(void (^)(KumoMegaNode *_Nullable,
+                                     KumoMegaFailure *_Nullable))completion {
+  std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
+  KumoMegaFailure *notReady = KumoReadFailure(api.get());
+  if (notReady) {
+    completion(nil, notReady);
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
+                                @"The node is not in the tree"));
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> parent(api->getNodeByHandle(parentHandle));
+  if (!parent || !parent->isFolder()) {
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
+                                @"The destination folder is not in the tree"));
+    return;
+  }
+  mega::MegaApi *listenerApi = api.get();
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *request, mega::MegaError *error) {
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(nil, failure);
+          return;
+        }
+        std::unique_ptr<mega::MegaNode> copied(
+            listenerApi->getNodeByHandle(request->getNodeHandle()));
+        if (!copied) {
+          completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
+                                      @"The copied node is not in the tree"));
+          return;
+        }
+        completion(KumoNode(copied.get()), nil);
+      },
+      nil, _state->accountLabel);
+  api->copyNode(node.get(), parent.get(), name.UTF8String, listener);
+}
+
+- (NSString *)fingerprintOfFileAtPath:(NSString *)path {
+  std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
+  if (!api) {
+    return nil;
+  }
+  std::unique_ptr<char[]> fingerprint(api->getFingerprint(path.UTF8String));
+  if (!fingerprint) {
+    return nil;
+  }
+  return @(fingerprint.get());
+}
+
 - (void)removeNodeWithHandle:(uint64_t)handle
                   completion:(void (^)(KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());

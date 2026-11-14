@@ -169,6 +169,24 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     _ = try fetchedEmail()
     try await server.remove(handle, token: try signedInToken())
   }
+
+  public func fingerprint(of url: URL) async throws -> String {
+    _ = try fetchedEmail()
+    guard let value = FakeFingerprint.of(fileAt: url) else {
+      throw MegaError.mega(code: -2, message: "could not fingerprint \(url.path)")
+    }
+    return value
+  }
+
+  public func copy(
+    _ handle: MegaHandle,
+    to parent: MegaHandle,
+    as name: String
+  ) async throws -> MegaNode {
+    _ = try fetchedEmail()
+    return try await server.copyFile(
+      handle, to: parent, named: name, token: try signedInToken())
+  }
   public func observeNodeEvents(
     _ handler: @escaping @Sendable (MegaNodeEvent) -> Void
   ) {

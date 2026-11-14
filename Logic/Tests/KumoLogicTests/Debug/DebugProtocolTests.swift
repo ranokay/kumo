@@ -26,6 +26,11 @@ struct DebugProtocolTests {
       .releaseWorkingSetSignal(id: id, account: "kumo@example.com"),
       .forceCatchUp(id: id, account: "kumo@example.com"),
       .forceReload(id: id, account: "kumo@example.com"),
+      .armStopPoint(id: id, account: "kumo@example.com", point: "upload-commit"),
+      .waitForStopPoint(
+        id: id, account: "kumo@example.com", point: "upload-commit", timeout: 30),
+      .releaseStopPoint(id: id, account: "kumo@example.com", point: "upload-commit"),
+      .readLocalName(id: id, account: "kumo@example.com", identifier: "0123456789abcdef"),
     ]
     for request in requests {
       let envelope = DebugRequestEnvelope(token: "test-token", request: request)
@@ -76,6 +81,11 @@ struct DebugProtocolTests {
       .caughtUp(id: id),
       .reloaded(id: id),
       .itemPlaced(id: id),
+      .stopArmed(id: id),
+      .stopped(id: id),
+      .stopReleased(id: id),
+      .localName(id: id, name: "budget (Conflicted copy 2026-10-20 14.32).csv"),
+      .localName(id: id, name: nil),
       .failure(id: id, reason: "no row"),
     ]
     for answer in answers {

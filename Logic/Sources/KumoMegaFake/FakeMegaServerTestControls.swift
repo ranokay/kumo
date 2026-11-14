@@ -20,6 +20,14 @@ extension FakeMegaServer {
     handler?(event)
   }
 
+  /// Makes the next server-side copy fail, so a test can see what a failed
+  /// Conflicted copy upload leaves on the Mac.
+  public func failNextCopy(
+    _ error: MegaError = .mega(code: -17, message: "MEGA refused the copy")
+  ) {
+    state.withLock { $0.failNextCopy = error }
+  }
+
   // MARK: Test controls for reconnect and reload scenarios
 
   /// Stops a client's feed, as an offline Mac's would be. The next catch-up

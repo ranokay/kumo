@@ -56,11 +56,46 @@ extension AccountEngine {
     targetName: String? = nil,
     kind: MegaNodeKind,
     stagedPath: URL?,
+    baseVersion: SocketItemVersion? = nil,
     options: UploadOptions = UploadOptions()
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     let requestedDestination = destination ?? .parent(parent)
-    if options.renames, template == nil, kind == .file, stagedPath != nil {
+    let baseHandle = baseVersion.flatMap { AccountUploads.contentHandle($0) }
+    var firstCheckConflict = false
+    if template == nil, kind == .file, let stagedPath {
+      // The first check, before the exposure rename changes MEGA's file
+      // (ADR-0005, CONF-15).
+      switch try await uploads.checkConflict(
+        item: item, base: baseHandle, stagedPath: stagedPath, mega: mega)
+      {
+      case .sameContent(let cloud):
+        let row = try await uploads.completeSameContent(
+          item: item, cloud: cloud, stagedPath: stagedPath, mega: mega)
+        // The content is already MEGA's; a rename or move in the same save
+        // still applies.
+        let current = AccountEdits.currentDestination(row)
+        let wantsRename = options.renames && !MacName.bytesEqual(row.name, name)
+        let wantsMove = options.moves && current != requestedDestination
+        guard wantsRename || wantsMove else { return row }
+        return try await edits.change(
+          item: item,
+          name: wantsRename ? name : row.name,
+          destination: wantsMove ? requestedDestination : current,
+          mega: mega
+        )
+      case .conflict:
+        // The item's own file is the cloud version now; renaming it would
+        // break "the cloud version keeps the original name" (ADR-0005). The
+        // copy gets a free name anyway, so no exposure rename is needed.
+        firstCheckConflict = true
+      case .none:
+        break
+      }
+    }
+    if !firstCheckConflict, options.renames, template == nil, kind == .file,
+      stagedPath != nil
+    {
       // A rename onto a taken name is refused here, before the exposure rename
       // below changes MEGA's file (CONF-15).
       try await uploads.refuseClashBeforeExposureRename(
@@ -68,10 +103,14 @@ extension AccountEngine {
         mega: mega)
     }
     // A save whose name the SDK's lookup would hit on another file renames its
-    // file first, so the upload can only find the file itself (CONF-15).
-    let renamed = try await uploads.renameExposedSave(
-      item: item, template: template, kind: kind, stagedPath: stagedPath, mega: mega,
-      edits: edits)
+    // file first, so the upload can only find the file itself (CONF-15). A
+    // conflict skips it: the file it would rename is the cloud version.
+    let renamed =
+      firstCheckConflict
+      ? nil
+      : try await uploads.renameExposedSave(
+        item: item, template: template, kind: kind, stagedPath: stagedPath, mega: mega,
+        edits: edits)
     let uploadName = renamed.map { options.renames ? name : $0.name } ?? name
     let outcome = try await uploads.upload(
       AccountUploads.UploadRequest(
@@ -87,6 +126,7 @@ extension AccountEngine {
         targetName: renamed?.name ?? targetName,
         kind: kind,
         stagedPath: stagedPath,
+        baseHandle: baseHandle,
         call: options.call
       ),
       mega: mega,
@@ -130,14 +170,46 @@ extension AccountEngine {
     mega?.setUploadSpeedLimit(bytesPerSecond) ?? false
   }
 
+  #if KUMO_DEBUG
+    /// Arms a named stop point, waits until the work reaches it, and releases
+    /// it. Kumo Dev's debug socket drives these for CONF-2.
+    public func armStopPoint(_ point: String) async {
+      await uploads.armStopPoint(point)
+    }
+
+    public func waitForStopPoint(_ point: String, timeout: TimeInterval) async -> Bool {
+      await uploads.waitForStopPoint(point, timeout: timeout)
+    }
+
+    public func releaseStopPoint(_ point: String) async {
+      await uploads.releaseStopPoint(point)
+    }
+
+    /// The engine's stop points, so shutdown can release every held point.
+    public nonisolated var debugStopPoints: DebugStopPoints {
+      stopPoints
+    }
+  #endif
+
   public func sweepStrayUploads() async {
     guard let mega else { return }
     await uploads.sweepStrays(mega: mega)
   }
 
+  /// Deletes the staged nodes no edit can claim any more. Resume, sign-in and
+  /// every catch-up run it (UPLOAD-19).
+  public func cleanupStaging() async {
+    guard let mega else { return }
+    await uploads.cleanupStaging(mega: mega)
+  }
+
   /// Stops the SDK clients and commits their transfer caches before the app
   /// exits, so an unfinished upload resumes on the next start.
   public func shutdown() async {
+    #if KUMO_DEBUG
+      stopPoints.releaseAll()
+    #endif
+    await uploads.cancelPublications()
     await uploads.stopObserving()
     // The SDK is going away, so no `NULL` will end a reload still awaited.
     failReloadWaiters(ReloadError.shutDown)

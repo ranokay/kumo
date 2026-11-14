@@ -106,6 +106,16 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     /// reload would remove the row its user is still editing.
     let rowHandle: MegaHandle?
     let mega: any MegaProtocol
+    /// The staged record of a content edit. Set only when this run uploads the
+    /// clone to the staging folder; the copy commit and the row follow it.
+    let stagedEdit: StagedEdit?
+    /// The conflict base Finder reported, for the second check.
+    let baseHandle: MegaHandle?
+    /// The name and folder the Mac asked the item to have after the save.
+    let requestName: String
+    let requestDestination: ItemDestination
+    let renames: Bool
+    let moves: Bool
 
     /// The same plan under another name, for a creation retry that picks the
     /// free name the system bounced the Mac's file to.
@@ -123,7 +133,13 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
         stamp: stamp,
         oldHandle: oldHandle,
         rowHandle: rowHandle,
-        mega: mega
+        mega: mega,
+        stagedEdit: stagedEdit,
+        baseHandle: baseHandle,
+        requestName: requestName,
+        requestDestination: requestDestination,
+        renames: renames,
+        moves: moves
       )
     }
   }
@@ -144,6 +160,9 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     let targetName: String
     let kind: MegaNodeKind
     let stagedPath: URL?
+    /// Finder's content version for a save, which the conflict checks compare
+    /// against MEGA's current one.
+    let baseHandle: MegaHandle?
     let call: UUID
 
     init(  // NOSONAR: the request's fields travel together.
@@ -159,6 +178,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       targetName: String? = nil,
       kind: MegaNodeKind,
       stagedPath: URL?,
+      baseHandle: MegaHandle? = nil,
       call: UUID
     ) {
       self.item = item
@@ -171,6 +191,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       self.targetName = targetName ?? name
       self.kind = kind
       self.stagedPath = stagedPath
+      self.baseHandle = baseHandle
       self.call = call
     }
 
@@ -247,7 +268,29 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   let callbacks: AccountWriteCallbacks
   let sleepPrevention: any UploadSleepPrevention
   let notifier: any Notifying
+  let fileProvider: any FileProviderManaging
+  let domainIdentifier: String
+  let staging: AccountStaging
+  /// The cloud versions waiting for their copy's on-disk rename.
+  var publicationTasks: [ItemIdentifier: Task<Void, Never>] = [:]
+  /// The feed hold each pending cloud version owns until publication.
+  var cloudHolds: [ItemIdentifier: UUID] = [:]
+  /// Items whose copy is being committed, so a newer save or a delete waits
+  /// for the row instead of racing the older copy.
+  var committing: Set<ItemIdentifier> = []
+  var commitWaiters: [ItemIdentifier: [CheckedContinuation<Void, Never>]] = [:]
+  /// The items whose current upload made the Conflicted copy. The row's
+  /// lifetime flag cannot stand in: a later save of the copy is an ordinary
+  /// save whose rename still applies.
+  var committedConflict: Set<ItemIdentifier> = []
+  #if KUMO_DEBUG
+    /// The staged run's stop point, for CONF-2's deterministic edit.
+    var stopPoints: DebugStopPoints?
+  #endif
   var accountEmail: String?
+  /// The Account's client, kept for work that outlives a call: the cloud
+  /// version's publication after its copy's rename.
+  var mega: (any MegaProtocol)?
   var running: [ItemIdentifier: Run] = [:]
   /// The row a superseded call can answer with when the newer run already
   /// committed and left no run behind.
@@ -265,16 +308,20 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   init(  // NOSONAR: the engine's collaborators travel together.
     storeURL: URL,
     stagingURL: URL,
+    domainIdentifier: String,
     clock: any KumoClock,
     pending: PendingWork,
     claims: UploadClaims,
     logger: KumoLogger? = nil,
     callbacks: AccountWriteCallbacks,
     sleepPrevention: any UploadSleepPrevention = NoUploadSleepPrevention(),
-    notifier: any Notifying = NoNotifications()
+    notifier: any Notifying = NoNotifications(),
+    fileProvider: any FileProviderManaging,
+    staging: AccountStaging
   ) {
     self.storeURL = storeURL
     self.stagingURL = stagingURL
+    self.domainIdentifier = domainIdentifier
     self.clock = clock
     self.pending = pending
     self.claims = claims
@@ -282,10 +329,55 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     self.callbacks = callbacks
     self.sleepPrevention = sleepPrevention
     self.notifier = notifier
+    self.fileProvider = fileProvider
+    self.staging = staging
   }
 
   func setAccountEmail(_ email: String?) {
     accountEmail = email
+  }
+
+  func setMega(_ client: any MegaProtocol) {
+    mega = client
+  }
+
+  /// Registers an item whose copy is being committed.
+  func beginCommit(_ item: ItemIdentifier) {
+    committing.insert(item)
+  }
+
+  /// Ends the registration and lets the waiters through.
+  func endCommit(_ item: ItemIdentifier) {
+    committing.remove(item)
+    for waiter in commitWaiters.removeValue(forKey: item) ?? [] {
+      waiter.resume()
+    }
+  }
+
+  /// Runs a copy's commit with the item registered, so a newer save or a
+  /// delete waits for its row instead of racing the copy.
+  func commitRegistered(
+    _ item: ItemIdentifier,
+    _ body: () async throws -> StoredItem
+  ) async rethrows -> StoredItem {
+    beginCommit(item)
+    do {
+      let row = try await body()
+      endCommit(item)
+      return row
+    } catch {
+      endCommit(item)
+      throw error
+    }
+  }
+
+  /// Waits until no copy of the item is being committed.
+  func awaitCommit(_ item: ItemIdentifier) async {
+    while committing.contains(item) {
+      await withCheckedContinuation { continuation in
+        commitWaiters[item, default: []].append(continuation)
+      }
+    }
   }
 
   /// Records a creation before the extension clones its content, or returns the
@@ -338,11 +430,29 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     )
   }
 
-  // swiftlint:disable cyclomatic_complexity function_body_length
-  /// Uploads one item and completes only once MEGA has the node and the row is
-  /// written. A retry of the same content attaches to a running upload; a call
-  /// whose clone changed supersedes it, so a stale clone never wins.
+  /// Uploads one item and completes only once MEGA has the change and the row
+  /// is written. A content edit stages its clone and commits by a server-side
+  /// copy (ADR-0012); a creation and a folder take the direct path.
   func upload(
+    _ request: UploadRequest,
+    mega: any MegaProtocol,
+    progress: @escaping @Sendable (MegaTransferProgress) -> Void
+  ) async throws -> UploadOutcome {
+    // A save: Finder's base version is what the conflict checks compare with
+    // MEGA. An upload without one (a creation's replay, a re-import) keeps the
+    // direct path.
+    if request.template == nil, request.kind == .file, request.stagedPath != nil,
+      request.baseHandle != nil
+    {
+      return try await uploadEdit(request, mega: mega, progress: progress)
+    }
+    return try await uploadDirect(request, mega: mega, progress: progress)
+  }
+
+  // swiftlint:disable cyclomatic_complexity function_body_length
+  /// The direct path: a creation or a folder uploads into its own folder and
+  /// commits the row once MEGA has the node.
+  private func uploadDirect(
     _ request: UploadRequest,
     mega: any MegaProtocol,
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
@@ -690,7 +800,13 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       stamp: stamp,
       oldHandle: marker?.node.handle ?? existing?.handle,
       rowHandle: existing?.handle,
-      mega: mega
+      mega: mega,
+      stagedEdit: nil,
+      baseHandle: request.baseHandle,
+      requestName: request.name,
+      requestDestination: request.destination,
+      renames: request.renames,
+      moves: request.moves
     )
   }
 
@@ -712,8 +828,11 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   /// about to send. A resumed transfer keeps that stamp even after the
   /// extension re-clones the file.
   private func writePending(_ plan: Call, request: UploadRequest) throws {
+    // A staged edit's marker names the item, not the staging folder: a resume
+    // claims the item's final node, and the staged record names its own node.
+    let destination = plan.stagedEdit == nil ? plan.targetDestination : plan.baseDestination
     let parent: ItemIdentifier?
-    if case .parent(let value) = plan.targetDestination {
+    if case .parent(let value) = destination {
       parent = value
     } else {
       parent = nil
@@ -722,7 +841,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       identifier: plan.item,
       templateIdentifier: request.template,
       parent: parent,
-      name: plan.targetName,
+      name: plan.stagedEdit == nil ? plan.targetName : plan.baseName,
       kind: plan.kind,
       stamp: plan.kind == .file ? plan.stamp : nil,
       now: clock.now

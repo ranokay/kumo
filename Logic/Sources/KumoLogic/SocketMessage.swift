@@ -50,7 +50,8 @@ public enum SocketRequest: Sendable, Equatable {
     targetParent: String?,
     targetName: String,
     kind: String,
-    path: String?
+    path: String?,
+    version: SocketItemVersion?
   )
   /// The extension asks the app to rename or move an item without content. A
   /// nil `parent` is the Drive root, the Trash container's raw value is the
@@ -277,7 +278,7 @@ extension SocketRequest {
       .fetchThumbnails(let id, _, _),
       .cancelThumbnails(let id, _),
       .beginCreation(let id, _, _, _, _, _),
-      .upload(let id, _, _, _, _, _, _, _, _, _, _, _),
+      .upload(let id, _, _, _, _, _, _, _, _, _, _, _, _),
       .modify(let id, _, _, _, _),
       .delete(let id, _, _, _, _):
       return id

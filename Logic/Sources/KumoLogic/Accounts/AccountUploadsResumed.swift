@@ -159,6 +159,11 @@ extension AccountUploads {
     if kind == .file {
       sleepPrevention.uploadStarted()
     }
+    // A resumed edit uploads to the staging folder, so it continues the staged
+    // edit the SDK's transfer was making; a creation continues its own marker.
+    let stagedEdit =
+      kind == .file && pendingRow?.templateIdentifier == nil
+      ? try? ItemStoreReader(url: storeURL).stagedEdit(name: upload.name) : nil
     let call = Call(
       item: item,
       template: pendingRow?.templateIdentifier,
@@ -172,7 +177,13 @@ extension AccountUploads {
       stamp: stamp,
       oldHandle: oldHandle,
       rowHandle: oldHandle,
-      mega: mega
+      mega: mega,
+      stagedEdit: stagedEdit,
+      baseHandle: oldHandle,
+      requestName: name,
+      requestDestination: row.map(AccountEdits.currentDestination) ?? destination,
+      renames: false,
+      moves: false
     )
     await pending.begin()
     // A call can take the item's slot while `pending` suspends. Keep its run
@@ -263,6 +274,20 @@ extension AccountUploads {
     let parent = pendingRow?.parent ?? row?.parent
     let kind = pendingRow?.kind ?? node.kind
     let stamp = kind == .file ? (pendingRow?.stamp ?? .unknown) : .folder
+    if kind == .file, pendingRow?.templateIdentifier == nil,
+      (try? reader.stagedEdit(name: node.name)) != nil
+    {
+      // A resumed edit's transfer: the record now names its staged node, and a
+      // retry claims it (UPLOAD-19).
+      try? ItemStoreWriter(url: storeURL).setStagedHandle(
+        name: node.name, handle: node.handle)
+      logger?.info(
+        "app recorded a resumed staged upload",
+        .identifier(item.hex),
+        .identifier(node.handle.hex)
+      )
+      return
+    }
     do {
       try ItemStoreWriter(url: storeURL).recordUnclaimed(
         identifier: item,

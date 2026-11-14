@@ -42,14 +42,36 @@ final class ItemStoreChangeApplication {
 
   func apply(_ changes: [MegaNodeChange]) throws -> UInt64? {
     let hidden = try ItemStoreUnclaimedUploads.handles(in: handle)
-    let visible: [MegaNodeChange]
-    if hidden.isEmpty {
-      visible = changes
-    } else {
-      visible = changes.filter { change in
-        !hidden.finished.contains(change.node.handle)
-          && !hidden.old.contains(change.node.handle)
+    let staging = try ItemStoreDatabase.metadata(handle, key: "staging_handle")
+      .flatMap(MegaHandle.init(hex:))
+    let staged = try ItemStoreStagedEdits.handles(in: handle)
+    let pendingCloud = try ItemStoreStagedEdits.pending(in: handle)
+    let cloudHold = PendingCloudHold(
+      handles: Set(pendingCloud.map(\.cloudHandle)),
+      versions: pendingCloud.map {
+        PendingCloudHold.PendingCloudName(parent: $0.cloudParent, name: $0.cloudName)
+      })
+    let visible = changes.filter { change in
+      // A cloud version waiting for its copy's rename never becomes a row yet.
+      if cloudHold.holds(change.node) { return false }
+      guard
+        !hidden.finished.contains(change.node.handle),
+        !hidden.old.contains(change.node.handle)
+      else {
+        return false
       }
+      // The staging folder is Kumo's own scratch space: it and everything the
+      // app put in it never become items (ADR-0012, UPLOAD-19).
+      guard let staging else { return !staged.contains(change.node.handle) }
+      guard change.node.handle != staging, change.node.parent != staging else { return false }
+      // A recreated staging folder's creation change can arrive before the
+      // store records its new handle, so its reserved name keeps it out too.
+      if change.node.kind == .folder, AccountStaging.isFolderName(change.node.name),
+        change.node.parent == root
+      {
+        return false
+      }
+      return !staged.contains(change.node.handle)
     }
     let (order, final) = Self.collapse(visible)
     guard !order.isEmpty else {

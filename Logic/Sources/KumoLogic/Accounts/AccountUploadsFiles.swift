@@ -105,9 +105,9 @@ extension AccountUploads {
     )
     let row = try ItemStoreWriter(url: storeURL).commitUpload(
       identifier: item,
-      templateIdentifier: template,
       node: node,
       parent: sameName.parent,
+      commit: .init(templateIdentifier: template),
       now: clock.now
     )
     if let stagedPath {
@@ -318,9 +318,9 @@ extension AccountUploads {
     case .own(let node):
       let row = try ItemStoreWriter(url: storeURL).commitUpload(
         identifier: request.item,
-        templateIdentifier: request.template,
         node: node,
         parent: plan.targetDestination.parentIdentifier,
+        commit: .init(templateIdentifier: request.template),
         now: clock.now
       )
       completed[request.item] = row
@@ -343,10 +343,9 @@ extension AccountUploads {
       try writer.discardPendingUpload(identifier: request.item)
       let merged = try writer.commitUpload(
         identifier: match.item.identifier,
-        templateIdentifier: request.template,
         node: match.node,
         parent: match.item.parent,
-        inTrash: match.item.inTrash,
+        commit: .init(templateIdentifier: request.template, inTrash: match.item.inTrash),
         now: clock.now
       )
       logger?.info(

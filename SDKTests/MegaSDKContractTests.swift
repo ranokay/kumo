@@ -132,6 +132,13 @@ struct MegaSDKContractTests {
   }
 
   @Test(arguments: TestAccount.all)
+  func aServerSideCopyVersionsOrCreates(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.aServerSideCopyVersionsOrCreates(context)
+  }
+
+  @Test(arguments: TestAccount.all)
   func uploadsANewFolder(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)
     defer { directory.remove() }

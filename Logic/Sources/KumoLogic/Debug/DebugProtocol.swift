@@ -44,6 +44,18 @@
     /// compiles this command out.
     case armEdit(
       id: UUID, account: String, path: String, name: String?, parentPath: String?)
+    /// Arms a named stop point. The work that reaches it holds until
+    /// `releaseStopPoint`, so a live test can change MEGA between the staged
+    /// upload and the copy that commits it (CONF-2). `upload-commit` is the
+    /// point just before that copy.
+    case armStopPoint(id: UUID, account: String, point: String)
+    /// Waits until the armed point holds, or the timeout passes first.
+    case waitForStopPoint(id: UUID, account: String, point: String, timeout: TimeInterval)
+    /// Lets the work held at the point continue.
+    case releaseStopPoint(id: UUID, account: String, point: String)
+    /// The name the system reports for the item's user-visible file, which is
+    /// how a completion's rename is observed (UPLOAD-7).
+    case readLocalName(id: UUID, account: String, identifier: String)
     /// The uploads the Account is running, including the bytes an SDK resumed
     /// transfer started from (UPLOAD-18).
     case uploadStates(id: UUID, account: String)
@@ -81,6 +93,10 @@
       case .placeItem: return "placeItem"
       case .changeItem: return "changeItem"
       case .armEdit: return "armEdit"
+      case .armStopPoint: return "armStopPoint"
+      case .waitForStopPoint: return "waitForStopPoint"
+      case .releaseStopPoint: return "releaseStopPoint"
+      case .readLocalName: return "readLocalName"
       case .uploadStates: return "uploadStates"
       case .setUploadSpeed: return "setUploadSpeed"
       case .setNotificationSwitches: return "setNotificationSwitches"
@@ -105,6 +121,10 @@
         .placeItem(let id, _, _, _, _),
         .changeItem(let id, _, _, _, _),
         .armEdit(let id, _, _, _, _),
+        .armStopPoint(let id, _, _),
+        .waitForStopPoint(let id, _, _, _),
+        .releaseStopPoint(let id, _, _),
+        .readLocalName(let id, _, _),
         .uploadStates(let id, _),
         .setUploadSpeed(let id, _, _),
         .setNotificationSwitches(let id, _, _),
@@ -147,6 +167,18 @@
       case .armEdit(let id, let account, let path, let name, let parentPath):
         return
           "armEdit(id: \(id.uuidString), account: \(account), path: \(path), name: \(name ?? "-"), parentPath: \(parentPath ?? "-"))"
+      case .armStopPoint(let id, let account, let point):
+        return
+          "armStopPoint(id: \(id.uuidString), account: \(account), point: \(point))"
+      case .waitForStopPoint(let id, let account, let point, let timeout):
+        return
+          "waitForStopPoint(id: \(id.uuidString), account: \(account), point: \(point), timeout: \(timeout))"
+      case .releaseStopPoint(let id, let account, let point):
+        return
+          "releaseStopPoint(id: \(id.uuidString), account: \(account), point: \(point))"
+      case .readLocalName(let id, let account, let identifier):
+        return
+          "readLocalName(id: \(id.uuidString), account: \(account), identifier: \(identifier))"
       case .uploadStates(let id, let account):
         return "uploadStates(id: \(id.uuidString), account: \(account))"
       case .setUploadSpeed(let id, let account, let bytesPerSecond):
@@ -188,6 +220,10 @@
     case itemPlaced(id: UUID)
     case itemChanged(id: UUID)
     case editArmed(id: UUID)
+    case stopArmed(id: UUID)
+    case stopped(id: UUID)
+    case stopReleased(id: UUID)
+    case localName(id: UUID, name: String?)
     case uploads(id: UUID, uploads: [DebugUpload])
     case uploadSpeedSet(id: UUID, applied: Bool)
     case notificationSwitchesSet(id: UUID)

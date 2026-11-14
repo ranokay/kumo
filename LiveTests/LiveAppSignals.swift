@@ -67,3 +67,48 @@ extension LiveApp {
   }
 
 }
+
+extension LiveApp {
+  /// Arms a named stop point. The engine holds the work that reaches it until
+  /// `releaseStopPoint` (CONF-2).
+  func armStopPoint(account: String, point: String) throws {
+    let answer = try sendDebug(
+      .armStopPoint(id: UUID(), account: account, point: point), timeout: 30)
+    guard case .stopArmed = answer else {
+      throw LiveFailure.unexpected("unexpected arm-stop answer \(answer)")
+    }
+    print("live armed the stop point \(point)")
+  }
+
+  /// Waits until the armed point holds.
+  func waitForStopPoint(account: String, point: String, timeout: TimeInterval = 120) throws {
+    let answer = try sendDebug(
+      .waitForStopPoint(
+        id: UUID(), account: account, point: point, timeout: timeout),
+      timeout: timeout + 60)
+    guard case .stopped = answer else {
+      throw LiveFailure.unexpected("unexpected wait-for-stop answer \(answer)")
+    }
+    print("live reached the stop point \(point)")
+  }
+
+  /// Lets the work held at the point continue.
+  func releaseStopPoint(account: String, point: String) throws {
+    let answer = try sendDebug(
+      .releaseStopPoint(id: UUID(), account: account, point: point), timeout: 30)
+    guard case .stopReleased = answer else {
+      throw LiveFailure.unexpected("unexpected release-stop answer \(answer)")
+    }
+    print("live released the stop point \(point)")
+  }
+
+  /// The name the system reports for the item's user-visible file.
+  func localName(account: String, identifier: String) throws -> String? {
+    let answer = try sendDebug(
+      .readLocalName(id: UUID(), account: account, identifier: identifier), timeout: 30)
+    guard case .localName(_, let name) = answer else {
+      throw LiveFailure.unexpected("unexpected local-name answer \(answer)")
+    }
+    return name
+  }
+}

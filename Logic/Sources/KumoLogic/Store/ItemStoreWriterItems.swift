@@ -90,6 +90,9 @@ extension ItemStoreWriter {
       if deleted {
         try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
       }
+      // Nothing of a deleted item waits for a retry: its staged node becomes an
+      // orphan the cleanup deletes, and its own Version and pending cloud row go.
+      try ItemStoreStagedEdits.deleteAll(identifier: identifier, in: handle)
       return deleted
     }
   }

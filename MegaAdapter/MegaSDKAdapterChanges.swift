@@ -259,6 +259,37 @@ extension MegaSDKAdapter {
     }
   }
 
+  public func copy(
+    _ handle: MegaHandle,
+    to parent: MegaHandle,
+    as name: String
+  ) async throws -> MegaNode {
+    try await withCheckedThrowingContinuation {
+      (continuation: CheckedContinuation<MegaNode, Error>) in
+      client.copyNode(withHandle: handle.rawValue, parent: parent.rawValue, name: name) {
+        node, failure in
+        if let failure {
+          continuation.resume(throwing: Self.generalError(failure, node: handle))
+          return
+        }
+        guard let node else {
+          continuation.resume(throwing: MegaError.nodeNotFound(parent))
+          return
+        }
+        continuation.resume(returning: Self.node(node))
+      }
+    }
+  }
+
+  // The SDK fingerprints the file synchronously.
+  // swiftlint:disable:next async_without_await
+  public func fingerprint(of url: URL) async throws -> String {
+    guard let value = client.fingerprintOfFile(atPath: url.path) else {
+      throw MegaError.mega(code: -2, message: "MEGA could not fingerprint the file")
+    }
+    return value
+  }
+
   public func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode {
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<MegaNode, Error>) in

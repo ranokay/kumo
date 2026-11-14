@@ -10,7 +10,7 @@ public struct ItemStoreWriter: Sendable {
   /// stamped with it needs no migration, so opening a writer costs one pragma
   /// read instead of the whole schema and a probe per added column. Raise it
   /// with every change to `ItemStoreDatabase.schema` or to `migrate`.
-  public static let schemaVersion: Int32 = 1
+  public static let schemaVersion: Int32 = 3
 
   public let url: URL
 
@@ -86,6 +86,22 @@ public struct ItemStoreWriter: Sendable {
       column: "in_trash",
       definition: "INTEGER NOT NULL DEFAULT 0"
     )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "items",
+      column: "conflicted_copy",
+      definition: "INTEGER NOT NULL DEFAULT 0"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "pending_cloud_versions",
+      column: "cloud_parent",
+      definition: "TEXT NOT NULL DEFAULT ''"
+    )
+    // A pending publication written before the hold existed cannot be held
+    // safely; it is dropped rather than published early.
+    try ItemStoreDatabase.execute(
+      handle, "DELETE FROM pending_cloud_versions WHERE cloud_parent = ''")
     try ItemStoreDatabase.execute(handle, ItemStoreDatabase.sequenceIndexes)
     try createMetadataIfNeeded(handle)
   }
@@ -96,127 +112,22 @@ public struct ItemStoreWriter: Sendable {
   public func writeFullDrive(
     root: MegaHandle,
     trashRoot: MegaHandle? = nil,
-    items: [MegaNode]
+    items: [MegaNode],
+    staging: MegaHandle? = nil,
+    pendingCloud: PendingCloudHold = .none
   ) throws {
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
     }
     try inTransaction { handle in
-      try replaceRows(handle, root: root, trashRoot: trashRoot, items: items)
+      // A Conflicted copy's mark belongs to the node, not to a run of the
+      // store: the full fetch mints new identifiers, so the handle carries it.
+      let marked = try Self.conflictedHandles(handle)
+      try replaceRows(
+        handle, root: root, trashRoot: trashRoot,
+        items: Self.tree(items, excluding: staging, pendingCloud: pendingCloud))
+      try Self.restoreConflictedHandles(marked, handle)
     }
-  }
-
-  /// Applies one `onNodesUpdate` batch as one transaction. Every row or
-  /// tombstone it writes takes the next Account-wide sequence number, so a page
-  /// can end anywhere. A replayed batch writes nothing and changes no number.
-  /// Returns the highest number written, or nil when the batch changed nothing.
-  @discardableResult
-  public func applyChanges(
-    _ changes: [MegaNodeChange],
-    now: Date
-  ) throws -> UInt64? {
-    try inTransaction { handle in
-      try ItemStoreChangeApplication(
-        handle: handle,
-        root: try rootHandle(handle),
-        trashRoot: try metadataHandle("rubbish_handle", in: handle),
-        now: now
-      ).apply(changes)
-    }
-  }
-
-  /// Reconciles the store with the whole tree a full reload reports. Each
-  /// difference is written as an ordinary change in one transaction, so
-  /// identifiers, the store's epoch and existing anchors survive (ADR-0004).
-  /// Returns the highest sequence written, or nil when the tree matches.
-  @discardableResult
-  public func reconcile(
-    items: [MegaNode],
-    root: MegaHandle,
-    trashRoot: MegaHandle? = nil,
-    now: Date,
-    hidden: HiddenUploads = .none
-  ) throws -> UInt64? {
-    guard items.allSatisfy({ $0.handle != root }) else {
-      throw ItemStoreError.rootIsNotAnItem(root)
-    }
-    return try inTransaction { handle in
-      guard try rootHandle(handle) == root else {
-        throw ItemStoreError.invalidTree(root)
-      }
-      try ItemStoreDatabase.setMetadata(
-        handle,
-        key: "rubbish_handle",
-        value: trashRoot?.hex ?? ""
-      )
-      let changes = try ItemStoreReload.changes(
-        handle: handle,
-        root: root,
-        trashRoot: trashRoot,
-        items: items,
-        hidden: hidden
-      )
-      return try ItemStoreChangeApplication(
-        handle: handle,
-        root: root,
-        trashRoot: trashRoot,
-        now: now
-      ).apply(changes)
-    }
-  }
-
-  /// Removes tombstones older than 30 days. The sequence of the highest removed
-  /// tombstone becomes the store's floor: an anchor below it has missed a
-  /// deletion and expires (ADR-0004).
-  @discardableResult
-  public func pruneTombstones(now: Date) throws -> UInt64 {
-    try inTransaction { handle in
-      try ItemStoreTombstones.prune(handle, now: now)
-    }
-  }
-
-  /// Runs one write in a transaction on its own connection, so no SQLite
-  /// handle crosses an isolation boundary.
-  func inTransaction<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
-    let handle = try ItemStoreDatabase.open(url, readOnly: false)
-    defer { sqlite3_close(handle) }
-    try ItemStoreDatabase.execute(handle, "BEGIN IMMEDIATE")
-    do {
-      let value = try body(handle)
-      try ItemStoreDatabase.execute(handle, "COMMIT")
-      return value
-    } catch {
-      try? ItemStoreDatabase.execute(handle, "ROLLBACK")
-      throw error
-    }
-  }
-
-  private func createMetadataIfNeeded(_ handle: OpaquePointer) throws {
-    if try ItemStoreDatabase.metadata(handle, key: "epoch") == nil {
-      try ItemStoreDatabase.setMetadata(handle, key: "epoch", value: Minter.epoch())
-    }
-    if try ItemStoreDatabase.metadata(handle, key: "sequence") == nil {
-      try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: "0")
-    }
-    if try ItemStoreDatabase.metadata(handle, key: "tombstone_floor") == nil {
-      try ItemStoreDatabase.setMetadata(handle, key: "tombstone_floor", value: "0")
-    }
-  }
-
-  private func rootHandle(_ handle: OpaquePointer) throws -> MegaHandle {
-    guard let root = try metadataHandle("root_handle", in: handle) else {
-      throw ItemStoreError.notInitialized(url.path)
-    }
-    return root
-  }
-
-  private func metadataHandle(_ key: String, in handle: OpaquePointer) throws -> MegaHandle? {
-    guard let text = try ItemStoreDatabase.metadata(handle, key: key),
-      let raw = UInt64(text, radix: 16)
-    else {
-      return nil
-    }
-    return MegaHandle(raw)
   }
 
   /// The current journal position. A store that predates the journal has every
@@ -348,11 +259,5 @@ public struct ItemStoreWriter: Sendable {
 
   static func seconds(_ date: Date) -> Int64 {
     Int64(date.timeIntervalSince1970.rounded())
-  }
-}
-
-private enum Minter {
-  static func epoch() -> String {
-    String(format: "%016llx", UInt64.random(in: 1...UInt64.max))
   }
 }

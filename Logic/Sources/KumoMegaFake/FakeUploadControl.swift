@@ -17,6 +17,12 @@ public final class FakeUploadControl: Sendable {
     /// The progress block of each running upload, by name, so a test can
     /// report a slow transfer without moving a file.
     var progress: [String: @Sendable (MegaTransferProgress) -> Void] = [:]
+    /// How many server-side copies the server ran.
+    var copyCount = 0
+    /// Park the next server-side copy before it commits.
+    var holdNextCopy = false
+    var copiesHeld = 0
+    var copyWaiters: [CheckedContinuation<Void, Never>] = []
     /// Folder names whose creation parks until the test releases them.
     var heldFolders: Set<String> = []
     var folderWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -117,6 +123,58 @@ public final class FakeUploadControl: Sendable {
 
   func clearProgress(named name: String) {
     state.withLock { _ = $0.progress.removeValue(forKey: name) }
+  }
+
+  /// How many copies the server ran, so a test can show an adopted one was
+  /// not made twice.
+  public var copyRequests: Int {
+    state.withLock { $0.copyCount }
+  }
+
+  func recordCopy() {
+    state.withLock { $0.copyCount += 1 }
+  }
+
+  /// Parks the next server-side copy before it commits, so a newer save
+  /// arrives while the older copy is still in flight.
+  public func holdNextCopy() {
+    state.withLock { $0.holdNextCopy = true }
+  }
+
+  public func waitUntilCopyHeld(timeout: TimeInterval = 10) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if state.withLock({ $0.copiesHeld > 0 }) { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return false
+  }
+
+  public func releaseCopies() {
+    let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+      state.copiesHeld = 0
+      let waiters = state.copyWaiters
+      state.copyWaiters.removeAll()
+      return waiters
+    }
+    for waiter in waiters {
+      waiter.resume()
+    }
+  }
+
+  func waitIfCopyHeld() async {
+    await withCheckedContinuation { continuation in
+      let hold = state.withLock { state -> Bool in
+        guard state.holdNextCopy else { return false }
+        state.holdNextCopy = false
+        state.copiesHeld += 1
+        state.copyWaiters.append(continuation)
+        return true
+      }
+      if !hold {
+        continuation.resume()
+      }
+    }
   }
 
   /// Parks a creation of `name` in `parent` until the test releases folder

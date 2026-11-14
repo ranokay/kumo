@@ -120,6 +120,10 @@ extension AccountUploads {
       callbacks.releaseHeld(held)
       return .failure(UploadFailure.superseded)
     }
+    if call.stagedEdit != nil {
+      return await finishStaged(
+        run: id, claim: claim, call: call, node: node, error: error, current: current)
+    }
     let hasWaiters = !current.waiters.isEmpty
     let waiters = current.waiters
     running[call.item] = nil
@@ -149,10 +153,10 @@ extension AccountUploads {
       if hasWaiters {
         let committed = try ItemStoreWriter(url: storeURL).commitUpload(
           identifier: call.item,
-          templateIdentifier: call.template,
           node: node,
           parent: call.targetDestination.parentIdentifier,
-          inTrash: call.targetDestination == .trash,
+          commit: .init(
+            templateIdentifier: call.template, inTrash: call.targetDestination == .trash),
           now: clock.now
         )
         row = committed
@@ -221,6 +225,83 @@ extension AccountUploads {
     }
   }
   // swiftlint:enable cyclomatic_complexity function_body_length
+
+  /// A staged edit's transfer finished. With a call waiting, the second check
+  /// and the copy commit the edit; with none, the staged record waits for the
+  /// system's retry (ADR-0012), which claims it.
+  private func finishStaged(
+    run _: UUID,
+    claim: UUID,
+    call: Call,
+    node: MegaNode?,
+    error: (any Error)?,
+    current: Run
+  ) async -> Result<StoredItem?, any Error> {
+    let waiters = current.waiters
+    running[call.item] = nil
+    let held = claims.end(call.item, generation: claim)
+    if let error {
+      await pending.end()
+      sleepPrevention.uploadFinished()
+      callbacks.releaseHeld(held)
+      resume(waiters, result: .failure(error))
+      logger?.error("app staged upload failed", .identifier(call.item.hex), .error(error))
+      return .failure(error)
+    }
+    guard let node else {
+      await pending.end()
+      sleepPrevention.uploadFinished()
+      callbacks.releaseHeld(held)
+      resume(waiters, result: .failure(UploadFailure.superseded))
+      return .failure(UploadFailure.superseded)
+    }
+    guard let record = call.stagedEdit else {
+      await pending.end()
+      sleepPrevention.uploadFinished()
+      callbacks.releaseHeld(held)
+      resume(waiters, result: .failure(UploadFailure.itemMissing))
+      return .failure(UploadFailure.itemMissing)
+    }
+    try? ItemStoreWriter(url: storeURL).setStagedHandle(name: record.name, handle: node.handle)
+    guard !waiters.isEmpty else {
+      // No call is waiting: the record and its node wait for the retry.
+      await pending.end()
+      sleepPrevention.uploadFinished()
+      let owned = Set([node.handle, call.oldHandle].compactMap { $0 })
+      callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
+      logger?.info(
+        "app finished a staged upload with no call", .identifier(call.item.hex))
+      return .success(nil)
+    }
+    do {
+      let staged =
+        (try? ItemStoreReader(url: storeURL).stagedEdit(name: record.name))
+        ?? record.with(stagedHandle: node.handle)
+      // The item stays registered until the copy and its row are committed, so
+      // a newer save or a delete waits instead of racing the older copy.
+      let row = try await commitRegistered(call.item) {
+        try await commitStaged(call, record: staged, mega: call.mega)
+      }
+      await pending.end()
+      sleepPrevention.uploadFinished()
+      let owned = Set([node.handle, call.oldHandle].compactMap { $0 })
+      callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
+      resume(waiters, result: .success(row))
+      logger?.info(
+        "app committed a staged edit",
+        .identifier(call.item.hex),
+        .identifier(row.handle.hex)
+      )
+      return .success(row)
+    } catch {
+      await pending.end()
+      sleepPrevention.uploadFinished()
+      callbacks.releaseHeld(held)
+      resume(waiters, result: .failure(error))
+      logger?.error("app staged edit failed", .identifier(call.item.hex), .error(error))
+      return .failure(error)
+    }
+  }
 
   func resume(_ waiters: [UUID: Waiter], result: Result<StoredItem, any Error>) {
     for waiter in waiters.values {

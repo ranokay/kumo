@@ -142,6 +142,9 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     #expect(upload.targetParent == fixture.folderIdentifier.hex)
     #expect(upload.targetName == "budget.csv")
     #expect(upload.kind == "file")
+    #expect(
+      upload.version?.content == Data("000000000000c100".utf8),
+      "the save did not carry Finder's base version")
     #expect(try Data(contentsOf: URL(fileURLWithPath: try #require(upload.path))) == sourceContents)
   }
 

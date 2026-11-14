@@ -123,6 +123,16 @@
       case .armEdit(let id, let account, let path, let name, let parentPath):
         return await handleArmEdit(
           id: id, account: account, path: path, name: name, parentPath: parentPath)
+      case .armStopPoint(let id, let account, let point):
+        return await handleStopPoint(id: id, account: account, point: point, arm: true)
+      case .waitForStopPoint(let id, let account, let point, let timeout):
+        return await handleWaitForStopPoint(
+          id: id, account: account, point: point, timeout: timeout)
+      case .releaseStopPoint(let id, let account, let point):
+        return await handleStopPoint(id: id, account: account, point: point, arm: false)
+      case .readLocalName(let id, let account, let identifier):
+        return await handleReadLocalName(
+          id: id, account: account, identifier: identifier)
       case .uploadStates(let id, let account):
         return await handleUploadStates(id: id, account: account)
       case .setUploadSpeed(let id, let account, let bytesPerSecond):
@@ -260,7 +270,7 @@
       }
     }
 
-    private func serviceFailure(id: UUID) -> DebugAnswer {
+    func serviceFailure(id: UUID) -> DebugAnswer {
       .failure(id: id, reason: "Kumo could not reach its app group")
     }
 

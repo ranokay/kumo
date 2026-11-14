@@ -47,6 +47,40 @@ struct ItemStoreTests {
     #expect(try reader.rootHandle() == root)
   }
 
+  @Test func thePendingCloudVersionJoinsTheCopyTransaction() throws {
+    let directory = try makeTemporaryDirectory("store-pending-cloud")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+
+    let root = MegaHandle(0xE100)
+    let folder = node(0xE200, parent: root, name: "Documents", kind: .folder)
+    let cloud = node(0xE300, parent: folder.handle, name: "budget.csv", kind: .file, size: 76)
+    let copy = node(
+      0xE400, parent: folder.handle, name: "budget (Conflicted copy).csv",
+      kind: .file, size: 76)
+    let writer = try ItemStoreWriter(url: url)
+    try writer.writeFullDrive(root: root, items: [folder, cloud])
+    let reader = ItemStoreReader(url: url)
+    let row = try #require(try reader.item(handle: cloud.handle))
+    let pending = PendingCloudVersion(
+      identifier: row.identifier, cloudHandle: cloud.handle, cloudName: cloud.name,
+      cloudParent: folder.handle, createdAt: Date(timeIntervalSince1970: 1_800_000_000))
+
+    // The copy's row and the publication are one write: a crash after the copy
+    // cannot lose the cloud version.
+    let committed = try writer.commitUpload(
+      identifier: row.identifier, node: copy,
+      parent: try #require(try reader.item(at: ["Documents"])).identifier,
+      commit: .init(conflictedCopy: true, pendingCloud: pending),
+      now: Date(timeIntervalSince1970: 1_800_000_000))
+
+    #expect(committed.handle == copy.handle)
+    #expect(committed.conflictedCopy)
+    #expect(try reader.pendingCloudVersions() == [pending])
+    let hold = try reader.pendingCloudHold()
+    #expect(hold.holds(cloud), "the cloud version is no longer held")
+  }
+
   @Test func aPathLookupWalksTheStoreWithoutEnumerating() throws {
     let directory = try makeTemporaryDirectory("store-path")
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -283,7 +283,7 @@ final class FakeExtensionApp: @unchecked Sendable {
     guard
       case .upload(
         let id, let domain, let item, let template, let parent, let name, let renames,
-        let moves, let targetParent, let targetName, let kind, let path) = request
+        let moves, let targetParent, let targetName, let kind, let path, let version) = request
     else {
       return []
     }
@@ -301,7 +301,8 @@ final class FakeExtensionApp: @unchecked Sendable {
           targetParent: targetParent,
           targetName: targetName,
           kind: kind,
-          path: path
+          path: path,
+          version: version
         )
       )
     }

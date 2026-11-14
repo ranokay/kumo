@@ -25,7 +25,7 @@ extension FakeMegaServer {
       size: kind == .folder ? nil : size,
       creationDate: now,
       modificationDate: kind == .folder ? nil : now,
-      fingerprint: nil
+      fingerprint: contents.map { FakeFingerprint.of(contents: $0, modified: now) }
     )
     account.nodes[node.handle] = node
     if let contents {

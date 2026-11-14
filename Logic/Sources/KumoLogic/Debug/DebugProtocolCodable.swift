@@ -17,6 +17,7 @@
       case destination
       case name
       case parentPath
+      case point
       case bytesPerSecond
       case conflictsAndErrors
       case finishedUploads
@@ -36,6 +37,10 @@
       case placeItem
       case changeItem
       case armEdit
+      case armStopPoint
+      case waitForStopPoint
+      case releaseStopPoint
+      case readLocalName
       case uploadStates
       case setUploadSpeed
       case setNotificationSwitches
@@ -125,6 +130,31 @@
           path: try container.decode(String.self, forKey: .path),
           name: try container.decodeIfPresent(String.self, forKey: .name),
           parentPath: try container.decodeIfPresent(String.self, forKey: .parentPath)
+        )
+      case .armStopPoint:
+        self = .armStopPoint(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          point: try container.decode(String.self, forKey: .point)
+        )
+      case .waitForStopPoint:
+        self = .waitForStopPoint(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          point: try container.decode(String.self, forKey: .point),
+          timeout: try container.decode(TimeInterval.self, forKey: .timeout)
+        )
+      case .releaseStopPoint:
+        self = .releaseStopPoint(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          point: try container.decode(String.self, forKey: .point)
+        )
+      case .readLocalName:
+        self = .readLocalName(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          identifier: try container.decode(String.self, forKey: .identifier)
         )
       case .uploadStates:
         self = .uploadStates(
@@ -222,6 +252,27 @@
         try container.encode(path, forKey: .path)
         try container.encodeIfPresent(name, forKey: .name)
         try container.encodeIfPresent(parentPath, forKey: .parentPath)
+      case .armStopPoint(let id, let account, let point):
+        try container.encode(Kind.armStopPoint, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(point, forKey: .point)
+      case .waitForStopPoint(let id, let account, let point, let timeout):
+        try container.encode(Kind.waitForStopPoint, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(point, forKey: .point)
+        try container.encode(timeout, forKey: .timeout)
+      case .releaseStopPoint(let id, let account, let point):
+        try container.encode(Kind.releaseStopPoint, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(point, forKey: .point)
+      case .readLocalName(let id, let account, let identifier):
+        try container.encode(Kind.readLocalName, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(identifier, forKey: .identifier)
       case .uploadStates(let id, let account):
         try container.encode(Kind.uploadStates, forKey: .kind)
         try container.encode(id, forKey: .id)
@@ -245,182 +296,6 @@
       case .showQuitPrompt(let id):
         try container.encode(Kind.showQuitPrompt, forKey: .kind)
         try container.encode(id, forKey: .id)
-      }
-    }
-  }
-
-  extension DebugAnswer: Codable {
-    private enum CodingKeys: String, CodingKey {
-      case kind
-      case id
-      case email
-      case path
-      case drives
-      case elapsed
-      case row
-      case reason
-      case uploads
-      case applied
-      case notifications
-      case authorization
-    }
-
-    private enum Kind: String, Codable {
-      case signedIn
-      case driveStates
-      case stable
-      case row
-      case evicted
-      case signalHeld
-      case signalReleased
-      case caughtUp
-      case reloaded
-      case itemPlaced
-      case itemChanged
-      case editArmed
-      case uploads
-      case uploadSpeedSet
-      case notificationSwitchesSet
-      case deliveredNotifications
-      case quitting
-      case quitPromptShown
-      case failure
-    }
-
-    public init(from decoder: any Decoder) throws {
-      let container = try decoder.container(keyedBy: CodingKeys.self)
-      let id = try container.decode(UUID.self, forKey: .id)
-      switch try container.decode(Kind.self, forKey: .kind) {
-      case .signedIn:
-        self = .signedIn(
-          id: id,
-          email: try container.decode(String.self, forKey: .email),
-          path: try container.decode(DebugSignInPath.self, forKey: .path)
-        )
-      case .driveStates:
-        self = .driveStates(
-          id: id,
-          drives: try container.decode([DebugDriveState].self, forKey: .drives)
-        )
-      case .stable:
-        self = .stable(id: id, elapsed: try container.decode(TimeInterval.self, forKey: .elapsed))
-      case .row:
-        self = .row(id: id, row: try container.decode(DebugRow.self, forKey: .row))
-      case .evicted:
-        self = .evicted(id: id)
-      case .signalHeld:
-        self = .signalHeld(id: id)
-      case .signalReleased:
-        self = .signalReleased(id: id)
-      case .caughtUp:
-        self = .caughtUp(id: id)
-      case .reloaded:
-        self = .reloaded(id: id)
-      case .itemPlaced:
-        self = .itemPlaced(id: id)
-      case .itemChanged:
-        self = .itemChanged(id: id)
-      case .editArmed:
-        self = .editArmed(id: id)
-      case .uploads:
-        self = .uploads(
-          id: id,
-          uploads: try container.decode([DebugUpload].self, forKey: .uploads)
-        )
-      case .uploadSpeedSet:
-        self = .uploadSpeedSet(
-          id: id, applied: try container.decode(Bool.self, forKey: .applied))
-      case .notificationSwitchesSet:
-        self = .notificationSwitchesSet(id: id)
-      case .deliveredNotifications:
-        self = .deliveredNotifications(
-          id: id,
-          notifications: try container.decode(
-            [DebugDeliveredNotification].self, forKey: .notifications),
-          authorization: try container.decode(String.self, forKey: .authorization)
-        )
-      case .quitting:
-        self = .quitting(id: id)
-      case .quitPromptShown:
-        self = .quitPromptShown(id: id)
-      case .failure:
-        self = .failure(
-          id: id,
-          reason: try container.decode(String.self, forKey: .reason)
-        )
-      }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-      var container = encoder.container(keyedBy: CodingKeys.self)
-      switch self {
-      case .signedIn(let id, let email, let path):
-        try container.encode(Kind.signedIn, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(email, forKey: .email)
-        try container.encode(path, forKey: .path)
-      case .driveStates(let id, let drives):
-        try container.encode(Kind.driveStates, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(drives, forKey: .drives)
-      case .stable(let id, let elapsed):
-        try container.encode(Kind.stable, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(elapsed, forKey: .elapsed)
-      case .row(let id, let row):
-        try container.encode(Kind.row, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(row, forKey: .row)
-      case .evicted(let id):
-        try container.encode(Kind.evicted, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .signalHeld(let id):
-        try container.encode(Kind.signalHeld, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .signalReleased(let id):
-        try container.encode(Kind.signalReleased, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .caughtUp(let id):
-        try container.encode(Kind.caughtUp, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .reloaded(let id):
-        try container.encode(Kind.reloaded, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .itemPlaced(let id):
-        try container.encode(Kind.itemPlaced, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .itemChanged(let id):
-        try container.encode(Kind.itemChanged, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .editArmed(let id):
-        try container.encode(Kind.editArmed, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .uploads(let id, let uploads):
-        try container.encode(Kind.uploads, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(uploads, forKey: .uploads)
-      case .uploadSpeedSet(let id, let applied):
-        try container.encode(Kind.uploadSpeedSet, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(applied, forKey: .applied)
-      case .notificationSwitchesSet(let id):
-        try container.encode(Kind.notificationSwitchesSet, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .deliveredNotifications(let id, let notifications, let authorization):
-        try container.encode(Kind.deliveredNotifications, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(notifications, forKey: .notifications)
-        try container.encode(authorization, forKey: .authorization)
-      case .quitting(let id):
-        try container.encode(Kind.quitting, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .quitPromptShown(let id):
-        try container.encode(Kind.quitPromptShown, forKey: .kind)
-        try container.encode(id, forKey: .id)
-      case .failure(let id, let reason):
-        try container.encode(Kind.failure, forKey: .kind)
-        try container.encode(id, forKey: .id)
-        try container.encode(reason, forKey: .reason)
       }
     }
   }
