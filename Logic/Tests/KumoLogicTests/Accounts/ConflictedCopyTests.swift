@@ -1,6 +1,5 @@
 import Foundation
 import KumoMegaFake
-import Synchronization
 import Testing
 
 @testable import KumoLogic

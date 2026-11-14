@@ -1,5 +1,3 @@
-import Foundation
-
 /// The read side of the staged edits and pending publications, which the app
 /// reads to hold their nodes out of the store and to resume a publication.
 extension ItemStoreReader {
