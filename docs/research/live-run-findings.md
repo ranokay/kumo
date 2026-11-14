@@ -122,29 +122,29 @@ reload belongs in these scenarios.
 From the run for [Content edited on both sides becomes a Conflicted copy](https://github.com/ranokay/kumo/issues/68).
 
 CONF-1, CONF-2 and UPLOAD-7 passed live on 2026-11-14
-(`build/live/2026-11-14T11-18-31Z-live`, and the earlier
-`2026-11-14T09-22-26Z-live`), in the same run as CONF-10, CONF-11, CONF-13 and
-the UPLOAD scenarios. Each scenario seeded a file in the run folder,
+(`build/live/2026-11-14T13-27-39Z-live`, and the earlier
+`2026-11-14T11-18-31Z-live` and `2026-11-14T09-22-26Z-live`), in the same run as
+CONF-10, CONF-11, CONF-13 and the UPLOAD scenarios. Each scenario seeded a file in the run folder,
 downloaded it, armed `upload-commit`, saved the Mac's edit through the app, and
 then wrote another writer's Version with the runner's own client while the
 staged upload was held.
 
-- CONF-1: `conflict-20FB79C7 (Conflicted copy 2026-11-14 13.18).txt` kept
-  identifier `39a9f78cd5c32909`, and MEGA's version came back as
-  `conflict-20FB79C7.txt` with identifier `9c1dc57b24a19e4f`. The copy's
+- CONF-1: `conflict-51AC492C (Conflicted copy 2026-11-14 15.28).txt` kept
+  identifier `37a3c76382183cb6`, and MEGA's version came back as
+  `conflict-51AC492C.txt` with identifier `5422e577d923facc`. The copy's
   `kumo-mega versions` listed only its own handle, the cloud version kept its
   name and node, and `fileproviderctl evaluate` named both items.
 - CONF-2: the edit made while `upload-commit` held the staged transfer was
-  caught before the copy; MEGA's version `000041b65d61a246` stayed current and
+  caught before the copy; MEGA's version `0000889e15672c93` stayed current and
   the Mac's edit became the copy.
 - UPLOAD-7: a Version written right after the copy's row appeared did not
   collide. The test sampled the file on disk, `getUserVisibleURL`'s name through
   `readLocalName`, and the cloud row's first appearance: the disk showed the
-  renamed file at 1794655157.6899, the name signal changed at .6995 (9.6 ms
-  later), and the cloud row appeared at .7070. On the earlier run the three were
-  .5047, .5188 and .5291. The folder then held exactly
-  `conflict-C0A57284 (Conflicted copy 2026-11-14 13.19).txt` and
-  `conflict-C0A57284.txt`, with no bounced name. So `getUserVisibleURL` reports
+  renamed file at 1794662907.6340, the name signal changed at .6449 (10.9 ms
+  later), and the cloud row appeared at .6490. The earlier runs showed the same
+  order (.5047/.5188/.5291 and .6899/.6995/.7070). The folder then held exactly
+  `conflict-C6CA5661 (Conflicted copy 2026-11-14 15.28).txt` and
+  `conflict-C6CA5661.txt`, with no bounced name. So `getUserVisibleURL` reports
   the copy's name only after Finder renamed the file, which is the signal the
   publication waits for.
 
