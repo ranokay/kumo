@@ -58,18 +58,13 @@ extension ItemStoreWriter {
       let delete = try ItemStoreDatabase.prepare(
         handle, "DELETE FROM items WHERE identifier = ?")
       defer { sqlite3_finalize(delete) }
-      let tombstone = try ItemStoreDatabase.prepare(
-        handle,
-        """
-        INSERT INTO tombstones (identifier, sequence, deleted_at) VALUES (?, ?, ?)
-        ON CONFLICT(identifier) DO UPDATE SET
-          sequence = excluded.sequence, deleted_at = excluded.deleted_at
-        """
-      )
-      defer { sqlite3_finalize(tombstone) }
 
       while let next = pending.popLast() {
         let children = try childIdentifiers(of: next, in: handle)
+        // The row's path goes with its tombstone, so a later create or move
+        // into a folder the user deleted from the Trash can re-create it
+        // (ADR-0005).
+        let row = try row(next, in: handle)
         ItemStoreDatabase.bind(delete, 1, next.hex)
         _ = try ItemStoreDatabase.step(delete, in: handle)
         sqlite3_reset(delete)
@@ -78,12 +73,8 @@ extension ItemStoreWriter {
         if removed {
           deleted = true
           sequence += 1
-          ItemStoreDatabase.bind(tombstone, 1, next.hex)
-          ItemStoreDatabase.bind(tombstone, 2, Int64(sequence))
-          ItemStoreDatabase.bind(tombstone, 3, Int64(Self.seconds(now)))
-          _ = try ItemStoreDatabase.step(tombstone, in: handle)
-          sqlite3_reset(tombstone)
-          sqlite3_clear_bindings(tombstone)
+          try Self.recordTombstone(
+            identifier: next, removed: row, sequence: sequence, now: now, in: handle)
         }
         pending.append(contentsOf: children)
       }

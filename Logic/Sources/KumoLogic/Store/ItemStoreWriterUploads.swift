@@ -344,6 +344,13 @@ extension ItemStoreWriter {
     conflictedCopy: Bool = false,
     in handle: OpaquePointer
   ) throws {
+    // A creation may reuse the identifier of a row MEGA deleted, so its
+    // tombstone goes with the new row (ADR-0005, CONF-7).
+    let tombstone = try ItemStoreDatabase.prepare(
+      handle, "DELETE FROM tombstones WHERE identifier = ?")
+    defer { sqlite3_finalize(tombstone) }
+    ItemStoreDatabase.bind(tombstone, 1, identifier.hex)
+    _ = try ItemStoreDatabase.step(tombstone, in: handle)
     let insert = try ItemStoreDatabase.prepare(
       handle,
       """

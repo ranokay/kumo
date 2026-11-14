@@ -117,6 +117,57 @@ FEED-4, FEED-5 and FEED-14; the CLI add reached Finder in 0.09 s on head and
 CONF-11 rows were the test's own path bug, not the environment, and no forced
 reload belongs in these scenarios.
 
+### Moves and deletions on both sides
+
+From the run for [Moves and deletions on both sides never discard an edit](https://github.com/ranokay/kumo/issues/69).
+
+CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T21-39-35Z-live`, and
+`2026-11-14T20-32-20Z-live`, `19-45-31Z-live`, `19-19-40Z-live` and `18-32-35Z-live`):
+
+- CONF-7, a save against a permanent deletion. A folder and the file inside it
+  were placed through the app, `upload-commit` held the Mac's save, and
+  `kumo-mega remove` then deleted the folder and the file for good. Releasing
+  the save answered its call with `noSuchItem`, and fileproviderd sent the
+  edited file back as a create:
+  `extension received a create identifier=b6b1497d7288e942 name=conf7-39ED710E.txt flag=false flag=true`
+  (`kumo-window.log:2178`). Kumo reused the deleted identifier and re-created
+  the folder at its path. The store row, `kumo-mega list` and `download` all
+  showed the Mac's bytes at the original path, and `versions` showed the
+  re-upload is a new file, not a Version of the deleted node. The create's
+  template is the deleted item's identifier and its parent is the deleted
+  folder's identifier, which is why the tombstone path (`tombstones.name` and
+  `parent_identifier`) is enough to rebuild the folder. fileproviderd then also
+  sends the deleted folder's own `createItem` with `.deletionConflicted`; Kumo
+  answers it with the row another create already restored, or the row a second
+  writer's folder has, rather than creating or merging the folder again. The
+  run at `2026-11-14T21-39-35Z-live` added that case: before it, the folder's
+  own create merged into the restored folder and the reappearing file could not
+  be found at its path.
+- CONF-7, a permanent delete after a newer Version. With the working-set signal
+  held, `kumo-mega version <name> <file> --rubbish` gave a trashed file a new
+  Version, and a delete from the Trash arrived with Finder's older version. The
+  app answered `deletionRejected` with the row's current item
+  (`kumo-dev.log:273`, `app sent refused deletion … identifier=1787aa9d2fa4c48e`),
+  and the system put the item back on disk:
+  `CONF-7: conf7delete-CAC1043C.txt came back as a Placeholder at …/.Trash/…`,
+  and `waitForStabilization` then answered in 1.1 s. The test deleted the
+  restored item from the Trash, which carried the new Version and went through.
+  The six earlier runs (`2026-11-14T18-06-18Z-live` through `19-15-59`) built
+  the error as a bare `NSFileProviderError.deletionRejected`, and the Placeholder
+  never came back: `fileproviderctl evaluate` found nothing at `.Trash/<name>`
+  for 90 s, fileproviderd kept retrying the stale delete, and the Drive's
+  `waitForStabilization` went unanswered while the item stayed in the bin. The
+  header says to build this code with
+  `fileProviderErrorForRejectedDeletionOfItem:` so the system has the item's
+  latest metadata (`NSFileProviderError.h:51-54`, `197`), and that is what fixed
+  it. Signals were not the cause: a working-set signal and a `.trashContainer`
+  signal were both tried without the item and restored nothing.
+- CONF-8: `rm` of a folder holding `unseen-743E6F.txt`, a file the test CLI
+  added so no Finder window had enumerated it, moved the folder to the Rubbish
+  Bin. `kumo-mega rubbish` listed the folder, `node` still answered for the
+  child with the folder as its parent, and the store kept the child's row, so
+  nothing was deleted for good.
+
 ### A content edit on both sides
 
 From the run for [Content edited on both sides becomes a Conflicted copy](https://github.com/ranokay/kumo/issues/68).

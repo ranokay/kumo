@@ -252,13 +252,13 @@ struct DebugDriveExchange {
     case .deleted(let answerID):
       logger.info("extension received a deleted item", .identifier(answerID.uuidString))
       return .unreachable(reason: "the debug Drive does not delete items")
-    case .collision(let answerID, let item):
+    case .collision(let answerID, let item), .deletionRejected(let answerID, let item):
       logger.info(
-        "extension received a collision",
+        "extension received a collision or refused delete",
         .identifier(answerID.uuidString),
         .identifier(item.identifier)
       )
-      return .unreachable(reason: "the debug Drive does not create items")
+      return .unreachable(reason: "the debug Drive does not create or delete items")
     }
   }
 

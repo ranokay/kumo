@@ -8,6 +8,9 @@ struct FakeExtensionOptions: Sendable {
   var holdsUpload = false
   var answersUploadFailure: SocketUploadFailureCode?
   var answersDeleteFailure: SocketUploadFailureCode?
+  /// The row a delete answers as a refused deletion, so the extension has an
+  /// item to give the system (ADR-0005, CONF-7).
+  var answersDeletionRejectedItem: SocketItem?
   /// The item a create or modify call answers with as the existing name clash.
   var answersCollision: SocketItem?
 }
@@ -24,6 +27,9 @@ struct RecordedCreation: Sendable, Equatable {
   let parent: String?
   let name: String
   let kind: String
+  /// The system re-creates a local edit whose cloud item was deleted
+  /// (ADR-0005, CONF-7).
+  let deletionConflicted: Bool
 }
 
 struct RecordedUpload: Sendable, Equatable {

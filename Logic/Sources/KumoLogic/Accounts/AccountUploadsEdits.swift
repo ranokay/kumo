@@ -6,6 +6,10 @@ extension AccountUploads {
   /// What one conflict check found for a save.
   enum ConflictCheck: Sendable, Equatable {
     case none
+    /// The item, or the node MEGA holds for it, is gone: nothing can become
+    /// its new Version, so the save answers `noSuchItem` and the system
+    /// re-creates the local edit (ADR-0005, CONF-7).
+    case missing
     /// The Mac's content already equals MEGA's current version: not a conflict,
     /// and nothing to upload (CONF-3).
     case sameContent(MegaNode)
@@ -16,24 +20,33 @@ extension AccountUploads {
   /// The cloud version that is current for the item, or nil when MEGA no
   /// longer has it. With versioning on, the row's node becomes a child of the
   /// node that replaced it, so following that parent finds the current
-  /// version even when the feed has not written it yet.
+  /// version even when the feed has not written it yet. A lookup that fails
+  /// for any reason but a missing node is thrown: a transient error must never
+  /// read as a permanent deletion (CONF-7).
   func currentCloudNode(
     for row: StoredItem,
     folder: MegaHandle,
     mega: any MegaProtocol
   ) async throws -> MegaNode? {
-    if let node = try? await mega.node(row.handle) {
-      var current = node
-      while let parent = current.parent, let parentNode = try? await mega.node(parent),
-        parentNode.kind == .file
-      {
+    do {
+      var current = try await mega.node(row.handle)
+      while let parent = current.parent {
+        let parentNode: MegaNode
+        do {
+          parentNode = try await mega.node(parent)
+        } catch MegaError.nodeNotFound {
+          // The chain is broken; the node found so far is the newest one.
+          break
+        }
+        guard parentNode.kind == .file else { break }
         current = parentNode
       }
       return current
+    } catch MegaError.nodeNotFound {
+      // With versioning off the old node is deleted; the file keeps its name.
+      let children = try await mega.children(of: folder)
+      return children.first { $0.kind == .file && MacName.isSame($0.name, row.name) }
     }
-    // With versioning off the old node is deleted; the file keeps its name.
-    let children = (try? await mega.children(of: folder)) ?? []
-    return children.first { $0.kind == .file && MacName.isSame($0.name, row.name) }
   }
 
   /// The first and the second check (ADR-0005). Content handles only: a
@@ -44,13 +57,15 @@ extension AccountUploads {
     stagedPath: URL,
     mega: any MegaProtocol
   ) async throws -> ConflictCheck {
-    guard let base else { return .none }
     let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(item) else { return .none }
+    // A row or node MEGA deleted forever cannot take a new Version, whatever
+    // the base is: the save has nothing to replace (CONF-7).
+    guard let row = try reader.item(item) else { return .missing }
     let folder = try currentFolder(for: row, reader: reader)
     guard let current = try await currentCloudNode(for: row, folder: folder, mega: mega) else {
-      return .none
+      return .missing
     }
+    guard let base else { return .none }
     if current.handle == base { return .none }
     // The current version came from Kumo's own upload of this item, so a save
     // whose base is older is a newer save, not a conflict.
@@ -125,6 +140,38 @@ extension AccountUploads {
     return committed
   }
 
+  /// The folder a creation uploads into. The pending row already names it, so
+  /// a call naming the folder Finder had when it issued the create still lands
+  /// in the folder the restore adopted, even though that folder's identifier
+  /// is the second writer's (ADR-0005, CONF-7).
+  static func creationDestination(
+    _ request: UploadRequest,
+    reader: ItemStoreReader
+  ) throws -> ItemDestination {
+    guard case .parent(let parent) = request.targetDestination, let parent,
+      try reader.item(parent) == nil,
+      let recorded = try reader.pendingUpload(identifier: request.item)?.parent
+    else {
+      return request.targetDestination
+    }
+    return .parent(recorded)
+  }
+
+  /// The row the save replaces. A file MEGA deleted forever has none: the
+  /// staged record an earlier attempt left is dropped and the call answers
+  /// `noSuchItem`, so the system re-creates the local edit (CONF-7).
+  private func savedRow(
+    _ item: ItemIdentifier,
+    reader: ItemStoreReader,
+    mega: any MegaProtocol
+  ) async throws -> StoredItem {
+    guard let row = try reader.item(item) else {
+      await discardStagedEdit(item: item, mega: mega)
+      throw UploadFailure.noSuchItem
+    }
+    return row
+  }
+
   // MARK: The staged flow
 
   /// One copy that commits a staged edit.
@@ -165,7 +212,7 @@ extension AccountUploads {
     await awaitCommit(request.item)
     committedConflict.remove(request.item)
     let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(request.item) else { throw UploadFailure.itemMissing }
+    let row = try await savedRow(request.item, reader: reader, mega: mega)
 
     var existing = try reader.stagedEdit(identifier: request.item)
 

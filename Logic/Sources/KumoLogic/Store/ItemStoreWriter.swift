@@ -10,7 +10,7 @@ public struct ItemStoreWriter: Sendable {
   /// stamped with it needs no migration, so opening a writer costs one pragma
   /// read instead of the whole schema and a probe per added column. Raise it
   /// with every change to `ItemStoreDatabase.schema` or to `migrate`.
-  public static let schemaVersion: Int32 = 3
+  public static let schemaVersion: Int32 = 4
 
   public let url: URL
 
@@ -98,12 +98,65 @@ public struct ItemStoreWriter: Sendable {
       column: "cloud_parent",
       definition: "TEXT NOT NULL DEFAULT ''"
     )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "tombstones",
+      column: "name",
+      definition: "TEXT"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "tombstones",
+      column: "parent_identifier",
+      definition: "TEXT"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "tombstones",
+      column: "kind",
+      definition: "TEXT"
+    )
     // A pending publication written before the hold existed cannot be held
     // safely; it is dropped rather than published early.
     try ItemStoreDatabase.execute(
       handle, "DELETE FROM pending_cloud_versions WHERE cloud_parent = ''")
     try ItemStoreDatabase.execute(handle, ItemStoreDatabase.sequenceIndexes)
     try createMetadataIfNeeded(handle)
+  }
+
+  /// Writes a removed row's tombstone, and keeps the path an earlier delete
+  /// recorded when this removal has no row left to describe it (ADR-0005,
+  /// CONF-7). A tombstone written by a re-key has no path at all, and a later
+  /// delete fills it in.
+  static func recordTombstone(
+    identifier: ItemIdentifier,
+    removed: StoredItem?,
+    sequence: UInt64,
+    now: Date,
+    in handle: OpaquePointer
+  ) throws {
+    let tombstone = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      INSERT INTO tombstones (
+        identifier, sequence, deleted_at, name, parent_identifier, kind
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(identifier) DO UPDATE SET
+        sequence = excluded.sequence, deleted_at = excluded.deleted_at,
+        name = COALESCE(excluded.name, tombstones.name),
+        parent_identifier = COALESCE(excluded.parent_identifier, tombstones.parent_identifier),
+        kind = COALESCE(excluded.kind, tombstones.kind)
+      """
+    )
+    defer { sqlite3_finalize(tombstone) }
+    ItemStoreDatabase.bind(tombstone, 1, identifier.hex)
+    ItemStoreDatabase.bind(tombstone, 2, Int64(sequence))
+    ItemStoreDatabase.bind(tombstone, 3, Int64(seconds(now)))
+    ItemStoreDatabase.bindOptional(tombstone, 4, removed?.name)
+    ItemStoreDatabase.bindOptional(tombstone, 5, removed?.parent?.hex)
+    ItemStoreDatabase.bindOptional(
+      tombstone, 6, removed.map { $0.kind == .folder ? "folder" : "file" })
+    _ = try ItemStoreDatabase.step(tombstone, in: handle)
   }
 
   /// Replaces every row with the tree from a full fetch. The root is not an

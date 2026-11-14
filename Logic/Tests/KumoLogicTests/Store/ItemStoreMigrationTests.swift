@@ -184,6 +184,47 @@ struct ItemStoreMigrationTests {
     #expect(try reader.item(at: ["old.txt"]) == nil)
   }
 
+  @Test("CONF-7: an old store's tombstones gain the deleted row's path")
+  func anOldStoreGainsTheDeletedPath() throws {
+    let directory = try makeTemporaryDirectory("store-removed-migration")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    let root = MegaHandle(0xA100)
+    let identifier = ItemIdentifier(rawValue: 0x1234)
+    try writeOldStore(url: url, root: root, identifier: identifier)
+    // The tombstones table a store from before this ticket has: no path.
+    execute(
+      url,
+      """
+      CREATE TABLE tombstones (
+        identifier TEXT PRIMARY KEY NOT NULL,
+        sequence INTEGER NOT NULL,
+        deleted_at INTEGER NOT NULL
+      )
+      """)
+
+    let writer = try ItemStoreWriter(url: url)
+    let reader = ItemStoreReader(url: url)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let removed = MegaNode(
+      handle: MegaHandle(0xB100),
+      parent: root,
+      name: "old.txt",
+      kind: .file,
+      size: 3,
+      creationDate: now,
+      modificationDate: now,
+      fingerprint: nil
+    )
+    try writer.applyChanges([MegaNodeChange(node: removed, isRemoved: true)], now: now)
+
+    let path = try #require(
+      try reader.removedItem(identifier), "the delete recorded no path")
+    #expect(path.name == "old.txt")
+    #expect(path.parent == nil)
+    #expect(path.kind == .file)
+  }
+
   private func writeOldStore(
     url: URL,
     root: MegaHandle,

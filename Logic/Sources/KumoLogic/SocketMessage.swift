@@ -23,14 +23,17 @@ public enum SocketRequest: Sendable, Equatable {
   case cancelThumbnails(id: UUID, domain: String)
   /// The extension asks the app to record a creation and return the item
   /// identifier the call must use. A replay with the same template identifier
-  /// gets the identifier recorded before a crash (ADR-0003).
+  /// gets the identifier recorded before a crash (ADR-0003). A
+  /// `.deletionConflicted` creation carries the deleted item's identifier in
+  /// its template and may name folders MEGA deleted too (ADR-0005, CONF-7).
   case beginCreation(
     id: UUID,
     domain: String,
     template: String,
     parent: String?,
     name: String,
-    kind: String
+    kind: String,
+    deletionConflicted: Bool
   )
   /// The extension cloned the system's content into the upload staging folder
   /// and asks the app to upload it. `parent` and `name` are what the call asks
@@ -94,6 +97,11 @@ public enum SocketUploadFailureCode: String, Sendable, Equatable, Codable {
   case cannotSynchronize
   /// A folder with children was deleted without the system's recursive option.
   case directoryNotEmpty
+  /// The item MEGA deleted has nothing left to change (ADR-0005, CONF-7).
+  case noSuchItem
+  /// Another writer made a new Version after Finder read the item, so the
+  /// system puts it back on disk (ADR-0005, CONF-7).
+  case deletionRejected
 }
 
 /// The fields of a socket item that are not its identity.
@@ -253,6 +261,10 @@ public enum SocketAnswer: Sendable, Equatable {
   /// so the extension can build the system's collision error
   /// (`NSFileProviderError.h:25-30`, `195`).
   case collision(id: UUID, item: SocketItem)
+  /// The Mac deleted an item MEGA has a newer Version of. `item` is the row's
+  /// current state, which the system needs to put the item back on disk
+  /// (`NSFileProviderError.h:51-54`, `197`; ADR-0005, CONF-7).
+  case deletionRejected(id: UUID, item: SocketItem)
   case uploadFailure(id: UUID, reason: String, code: SocketUploadFailureCode)
 }
 
@@ -277,7 +289,7 @@ extension SocketRequest {
       .cancelFetch(let id, _, _),
       .fetchThumbnails(let id, _, _),
       .cancelThumbnails(let id, _),
-      .beginCreation(let id, _, _, _, _, _),
+      .beginCreation(let id, _, _, _, _, _, _),
       .upload(let id, _, _, _, _, _, _, _, _, _, _, _, _),
       .modify(let id, _, _, _, _),
       .delete(let id, _, _, _, _):

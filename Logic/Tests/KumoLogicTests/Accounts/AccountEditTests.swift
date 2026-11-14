@@ -235,13 +235,15 @@ struct AccountEditTests {
     #expect(try context.reader.item(budget.identifier)?.inTrash == false)
   }
 
-  @Test("MOVE-1: a change of an item the store does not hold is refused")
+  @Test("MOVE-1: a change of an item the store does not hold answers noSuchItem")
   func aMissingItemIsRefused() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
     _ = try await signInForUploads(harness)
     let missing = ItemIdentifier(rawValue: 0xFFFF_0000_0000_0001)
-    await #expect(throws: UploadFailure.itemMissing) {
+    // A rename or move alone of a file MEGA deleted forever leaves it deleted
+    // (ADR-0005, CONF-7).
+    await #expect(throws: UploadFailure.noSuchItem) {
       _ = try await harness.engine.changeItem(
         item: missing, name: "x.txt", destination: .parent(nil))
     }

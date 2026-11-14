@@ -23,7 +23,7 @@ extension AppRuntime {
     case .fetchContents(_, let value, _), .cancelFetch(_, let value, _),
       .fetchThumbnails(_, let value, _), .cancelThumbnails(_, let value):
       domain = value
-    case .beginCreation(_, let value, _, _, _, _),
+    case .beginCreation(_, let value, _, _, _, _, _),
       .upload(_, let value, _, _, _, _, _, _, _, _, _, _, _),
       .modify(_, let value, _, _, _),
       .delete(_, let value, _, _, _):

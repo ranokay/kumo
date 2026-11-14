@@ -27,6 +27,13 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   /// claim or a finished upload no call has claimed. The system retries later
   /// (UPLOAD-15).
   case busy
+  /// The item is gone, so the rename, move or save has nothing to apply. The
+  /// system answers a save with a `createItem` for the local edit (ADR-0005).
+  case noSuchItem
+  /// The Mac deleted an item the provider has a newer Version of. The row is
+  /// the item's latest state, which the system needs to put it back on disk
+  /// (`NSFileProviderError.h:51-54`, ADR-0005, CONF-7).
+  case deletionRejected(StoredItem)
 
   public var description: String {
     switch self {
@@ -40,6 +47,8 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
     case .directoryNotEmpty: return "the folder still holds items"
     case .collision(let item): return "the name is taken by \(item.name)"
     case .busy: return "another change to MEGA is still settling"
+    case .noSuchItem: return "the item is not on MEGA any more"
+    case .deletionRejected: return "MEGA has a newer Version of the item"
     }
   }
 }
@@ -384,13 +393,30 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   /// row already recorded for this template identifier (ADR-0003). A finished
   /// creation no call claimed is answered by its marker's identifier without
   /// writing an item.
+  ///
+  /// A `.deletionConflicted` creation carries the deleted item's identifier in
+  /// its template and may name a folder MEGA deleted too: the folder comes back
+  /// from its tombstone and the item keeps the identifier Finder knows
+  /// (ADR-0005, CONF-7).
   func beginCreation(
     template: String,
     parent: ItemIdentifier?,
     name: String,
-    kind: MegaNodeKind
-  ) throws -> PendingUpload {
+    kind: MegaNodeKind,
+    deletionConflicted: Bool = false,
+    mega: (any MegaProtocol)? = nil
+  ) async throws -> PendingUpload {
     let reader = ItemStoreReader(url: storeURL)
+    var parent = parent
+    if let named = parent, try reader.item(named) == nil, let mega,
+      let restored = try await AccountRemovedItems.restoreFolder(
+        named, storeURL: storeURL, mega: mega, now: clock.now)
+    {
+      // The folder comes back, or is the one a second writer already made, so
+      // the pending row names the identifier the store actually holds.
+      await callbacks.storeDidChange()
+      parent = restored.identifier
+    }
     try validateParent(parent, reader: reader)
     guard !name.isEmpty else { throw UploadFailure.itemMissing }
     let writer = try ItemStoreWriter(url: storeURL)
@@ -420,8 +446,28 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     if (try reader.createdItem(templateIdentifier: template)) != nil {
       try writer.deleteCreatedItem(templateIdentifier: template)
     }
+    var identifier = ItemIdentifier.random()
+    if deletionConflicted, kind == .folder,
+      let restored = try? reader.item(named: name, parent: parent)
+    {
+      // The folder is already back, because another create restored it or a
+      // second writer made it. Answer that row instead of creating or merging
+      // it again (ADR-0005, CONF-7).
+      identifier = restored.identifier
+    } else if deletionConflicted, let templateIdentifier = ItemIdentifier(hex: template) {
+      if (try? reader.item(templateIdentifier)) != nil {
+        // MEGA deleted the item before its feed reached the store: forget the
+        // dead row now, with its path, so the create can keep its identifier.
+        try writer.deleteItemRows(identifier: templateIdentifier, now: clock.now)
+        identifier = templateIdentifier
+      } else if (try? reader.removedItem(templateIdentifier)) != nil {
+        // The deleted item's identifier keeps Finder's item and the new file's
+        // parent identifier valid (ADR-0005, CONF-7).
+        identifier = templateIdentifier
+      }
+    }
     return try writer.beginUpload(
-      identifier: ItemIdentifier.random(),
+      identifier: identifier,
       templateIdentifier: template,
       parent: parent,
       name: name,
@@ -765,10 +811,11 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       baseDestination = targetDestination
       baseName = marker.node.name
     } else {
-      try validateTarget(request.targetDestination, reader: reader)
-      targetDestination = request.targetDestination
+      let destination = try Self.creationDestination(request, reader: reader)
+      try validateTarget(destination, reader: reader)
+      targetDestination = destination
       targetName = request.targetName
-      baseDestination = request.targetDestination
+      baseDestination = destination
       baseName = request.targetName
     }
     let target = try Self.target(

@@ -90,6 +90,7 @@ final class FakeExtensionApp: @unchecked Sendable {
   private let thumbnailAnswers: [String: SocketThumbnail]
   private let holdsThumbnailCall: Bool
   private let answersDeleteFailure: SocketUploadFailureCode?
+  private let answersDeletionRejectedItem: SocketItem?
   private let gate = DispatchSemaphore(value: 0)
   private let held = DispatchSemaphore(value: 0)
   private let state = Mutex(State())
@@ -111,6 +112,7 @@ final class FakeExtensionApp: @unchecked Sendable {
     self.thumbnailAnswers = thumbnails.answers
     self.holdsThumbnailCall = thumbnails.holdsCall
     self.answersDeleteFailure = options.answersDeleteFailure
+    self.answersDeletionRejectedItem = options.answersDeletionRejectedItem
     self.creationIdentifier = options.creationIdentifier
     server = try ExtensionSocketServer(path: socketURL) { [weak self] message, send in
       self?.handle(message, send: send) ?? []
@@ -187,9 +189,11 @@ final class FakeExtensionApp: @unchecked Sendable {
       return fetchThumbnails(id: id, items: items)
     case .cancelThumbnails(let id, _):
       return cancelThumbnails(id: id)
-    case .beginCreation(let id, let domain, let template, let parent, let name, let kind):
+    case .beginCreation(
+      let id, let domain, let template, let parent, let name, let kind, let deletionConflicted):
       return beginCreation(
-        id: id, domain: domain, template: template, parent: parent, name: name, kind: kind)
+        id: id, domain: domain, template: template, parent: parent, name: name, kind: kind,
+        deletionConflicted: deletionConflicted)
     case .upload:
       return upload(request, send: send)
     case .modify(let id, let domain, let item, let parent, let name):
@@ -259,7 +263,8 @@ final class FakeExtensionApp: @unchecked Sendable {
     template: String,
     parent: String?,
     name: String,
-    kind: String
+    kind: String,
+    deletionConflicted: Bool
   ) -> [SocketMessage] {
     state.withLock {
       $0.creations.append(
@@ -269,7 +274,8 @@ final class FakeExtensionApp: @unchecked Sendable {
           template: template,
           parent: parent,
           name: name,
-          kind: kind
+          kind: kind,
+          deletionConflicted: deletionConflicted
         )
       )
     }
@@ -386,6 +392,9 @@ extension FakeExtensionApp {
     }
     if let answersDeleteFailure {
       return [.answer(.uploadFailure(id: id, reason: "fake app", code: answersDeleteFailure))]
+    }
+    if let answersDeletionRejectedItem {
+      return [.answer(.deletionRejected(id: id, item: answersDeletionRejectedItem))]
     }
     return [.answer(.deleted(id: id))]
   }

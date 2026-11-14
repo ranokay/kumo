@@ -203,7 +203,10 @@ enum ItemStoreDatabase {
     CREATE TABLE IF NOT EXISTS tombstones (
       identifier TEXT PRIMARY KEY NOT NULL,
       sequence INTEGER NOT NULL,
-      deleted_at INTEGER NOT NULL
+      deleted_at INTEGER NOT NULL,
+      name TEXT,
+      parent_identifier TEXT,
+      kind TEXT
     );
     CREATE INDEX IF NOT EXISTS tombstones_sequence
       ON tombstones (sequence, identifier);

@@ -19,6 +19,7 @@ extension SocketRequest: Codable {
     case path
     case recursive
     case version
+    case deletionConflicted
   }
 
   private enum Kind: String, Codable {
@@ -69,7 +70,9 @@ extension SocketRequest: Codable {
         template: try container.decode(String.self, forKey: .template),
         parent: try container.decodeIfPresent(String.self, forKey: .parent),
         name: try container.decode(String.self, forKey: .name),
-        kind: try container.decode(String.self, forKey: .itemKind)
+        kind: try container.decode(String.self, forKey: .itemKind),
+        deletionConflicted: try container.decodeIfPresent(
+          Bool.self, forKey: .deletionConflicted) ?? false
       )
     case .upload:
       let parent = try container.decodeIfPresent(String.self, forKey: .parent)
@@ -136,7 +139,9 @@ extension SocketRequest: Codable {
       try container.encode(Kind.cancelThumbnails, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
-    case .beginCreation(let id, let domain, let template, let parent, let name, let kind):
+    case .beginCreation(
+      let id, let domain, let template, let parent, let name, let kind,
+      let deletionConflicted):
       try container.encode(Kind.beginCreation, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
@@ -144,6 +149,7 @@ extension SocketRequest: Codable {
       try container.encodeIfPresent(parent, forKey: .parent)
       try container.encode(name, forKey: .name)
       try container.encode(kind, forKey: .itemKind)
+      try container.encode(deletionConflicted, forKey: .deletionConflicted)
     case .upload(
       let id, let domain, let item, let template, let parent, let name, let renames,
       let moves, let targetParent, let targetName, let kind, let path, let version):
@@ -259,6 +265,7 @@ extension SocketAnswer: Codable {
     case modified
     case deleted
     case collision
+    case deletionRejected
     case uploadFailure
   }
 
@@ -311,6 +318,11 @@ extension SocketAnswer: Codable {
         id: id,
         item: try container.decode(SocketItem.self, forKey: .item)
       )
+    case .deletionRejected:
+      self = .deletionRejected(
+        id: id,
+        item: try container.decode(SocketItem.self, forKey: .item)
+      )
     case .uploadFailure:
       self = .uploadFailure(
         id: id,
@@ -360,6 +372,10 @@ extension SocketAnswer: Codable {
       try container.encode(id, forKey: .id)
     case .collision(let id, let item):
       try container.encode(Kind.collision, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(item, forKey: .item)
+    case .deletionRejected(let id, let item):
+      try container.encode(Kind.deletionRejected, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(item, forKey: .item)
     case .uploadFailure(let id, let reason, let code):

@@ -15,7 +15,12 @@ extension AccountUploads {
     #endif
     guard let stagedHandle = record.stagedHandle else { throw UploadFailure.itemMissing }
     let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(call.item) else { throw UploadFailure.itemMissing }
+    guard let row = try reader.item(call.item) else {
+      // MEGA deleted the file while the transfer ran: the staged node goes and
+      // the system re-creates the local edit (ADR-0005, CONF-7).
+      try await dropStaged(record, mega: mega)
+      throw UploadFailure.noSuchItem
+    }
     let check = try await checkConflict(
       item: call.item,
       base: call.baseHandle ?? row.handle,
@@ -24,6 +29,9 @@ extension AccountUploads {
       mega: mega
     )
     switch check {
+    case .missing:
+      try await dropStaged(record, mega: mega)
+      throw UploadFailure.noSuchItem
     case .sameContent(let cloud):
       try await dropStaged(record, mega: mega)
       return try await completeSameContent(
@@ -251,6 +259,16 @@ extension AccountUploads {
       try? await mega.remove(handle)
     }
     try? ItemStoreWriter(url: storeURL).deleteStagedEdit(name: record.name)
+  }
+
+  /// Drops the staged edit the store still holds for the item, deleting its
+  /// node for good. A save whose item MEGA deleted leaves no copy on MEGA
+  /// (ADR-0005, CONF-7).
+  func discardStagedEdit(item: ItemIdentifier, mega: any MegaProtocol) async {
+    let reader = ItemStoreReader(url: storeURL)
+    if let record = try? reader.stagedEdit(identifier: item) {
+      await supersede(record, mega: mega)
+    }
   }
 
   func stagedCall(

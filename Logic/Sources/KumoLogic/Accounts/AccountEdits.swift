@@ -135,7 +135,7 @@ actor AccountEdits {
   ) async throws -> StoredItem {
     await uploads.awaitRunning(item)
     let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(item) else { throw UploadFailure.itemMissing }
+    guard let row = try reader.item(item) else { throw UploadFailure.noSuchItem }
     var name = name
     var destination = destination
     #if KUMO_DEBUG
@@ -197,7 +197,7 @@ actor AccountEdits {
       guard let completed = applied.node else {
         // The row already had the name and parent the destination asks for.
         guard let stored = try ItemStoreReader(url: storeURL).item(call.item) else {
-          throw UploadFailure.itemMissing
+          throw UploadFailure.noSuchItem
         }
         finish(id, call: call)
         await pending.end()
@@ -211,7 +211,7 @@ actor AccountEdits {
           inTrash: applied.target.inTrash
         )
       else {
-        throw UploadFailure.itemMissing
+        throw UploadFailure.noSuchItem
       }
       finish(id, call: call)
       await callbacks.storeDidChange()
@@ -238,7 +238,7 @@ actor AccountEdits {
     let reader = ItemStoreReader(url: storeURL)
     let rootHandle = try reader.rootHandle()
     let rubbishHandle = try reader.rubbishHandle()
-    let target = try Self.target(
+    var target = try Self.target(
       call.destination, reader: reader, rootHandle: rootHandle, rubbishHandle: rubbishHandle)
     var node: MegaNode?
     if !MacName.bytesEqual(call.name, call.row.name) {
@@ -246,7 +246,19 @@ actor AccountEdits {
     }
     let currentParent = try Self.currentParentHandle(
       call.row, reader: reader, rootHandle: rootHandle, rubbishHandle: rubbishHandle)
-    if target.handle != currentParent {
+    var cycle = false
+    if let currentParent, target.handle != currentParent,
+      Self.wouldCycle(call.item, into: target, reader: reader)
+    {
+      // MEGA wins a move cycle: the Mac's rename still applies, and the row
+      // keeps the parent MEGA has so Finder puts the item back there
+      // (ADR-0005).
+      cycle = true
+      logger?.warning("app move would make a cycle", .identifier(call.item.hex))
+      target = Target(
+        handle: currentParent, parent: call.row.parent, inTrash: call.row.inTrash)
+    }
+    if !cycle, target.handle != currentParent {
       node = try await call.mega.move(call.row.handle, to: target.handle)
     }
     return (node, target)
@@ -295,7 +307,7 @@ extension AccountEdits {
   private func serializedChange(
     item: ItemIdentifier,
     name: String,
-    destination: ItemDestination,
+    destination requestedDestination: ItemDestination,
     mega: any MegaProtocol,
     awaitDelete: Bool
   ) async throws -> StoredItem {
@@ -307,7 +319,7 @@ extension AccountEdits {
         continue
       }
       if let run = running[item] {
-        if MacName.bytesEqual(run.name, name), run.destination == destination {
+        if MacName.bytesEqual(run.name, name), run.destination == requestedDestination {
           return try await Self.stored(from: await run.task.value)
         }
         queuedChanges[item, default: 0] += 1
@@ -322,18 +334,51 @@ extension AccountEdits {
       }
       let reader = ItemStoreReader(url: storeURL)
       guard let current = try reader.item(item) else {
-        throw UploadFailure.itemMissing
+        throw UploadFailure.noSuchItem
       }
+      let destination = try await restoreDestination(
+        requestedDestination, reader: reader, mega: mega)
       if MacName.bytesEqual(current.name, name), destination == Self.currentDestination(current) {
         return current
       }
       try await refuseNameClash(
         item: item, name: name, destination: destination, mega: mega)
+      // Both checks suspend, so another call for this item may have started a
+      // run or changed the row meanwhile. Joining it, or starting from a fresh
+      // row, happens in one actor step.
+      if running[item] != nil {
+        continue
+      }
+      guard let fresh = try reader.item(item) else {
+        throw UploadFailure.noSuchItem
+      }
       let run = start(
-        item: item, row: current, name: name, destination: destination, mega: mega)
+        item: item, row: fresh, name: name, destination: destination, mega: mega)
       running[item] = run
       return try await Self.stored(from: await run.task.value)
     }
+  }
+
+  /// Puts back a destination folder MEGA deleted, from the path its tombstone
+  /// remembers, and answers the destination the change should use. A folder a
+  /// second writer already made at that path is adopted through the row it
+  /// already has, so the move reaches it and no second row appears (ADR-0005,
+  /// CONF-7).
+  private func restoreDestination(
+    _ destination: ItemDestination,
+    reader: ItemStoreReader,
+    mega: any MegaProtocol
+  ) async throws -> ItemDestination {
+    guard case .parent(let parent) = destination, let parent else { return destination }
+    guard try reader.item(parent) == nil else { return destination }
+    guard
+      let restored = try await AccountRemovedItems.restoreFolder(
+        parent, storeURL: storeURL, mega: mega, now: clock.now)
+    else {
+      return destination
+    }
+    await callbacks.storeDidChange()
+    return .parent(restored.identifier)
   }
 
   /// The same-name check a content-less rename, move or Put Back runs before it
@@ -487,11 +532,16 @@ extension AccountEdits {
       throw UploadFailure.directoryNotEmpty
     }
     let inTrash = try Self.isInTrash(row, reader: reader)
-    // A retry of a delete that already moved the item to the Trash carries the
-    // version Finder deleted. The item's parent and metadata version changed,
-    // so the move already happened; do not escalate it to a permanent delete.
     if inTrash, let version, !Self.matches(version, row: row) {
-      return
+      switch Self.deleteIntent(version, row: row, reader: reader) {
+      case .alreadyTrashed:
+        // The earlier call moved the item here; a retry must not escalate.
+        return
+      case .rejected:
+        throw UploadFailure.deletionRejected(row)
+      case .delete:
+        break
+      }
     }
     if !inTrash {
       _ = try await change(

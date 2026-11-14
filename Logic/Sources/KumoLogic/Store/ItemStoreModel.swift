@@ -56,6 +56,29 @@ public struct StoredItem: Sendable, Equatable {
   }
 }
 
+/// The path a row had when the store deleted it, kept with its tombstone so a
+/// create or move into a folder MEGA or the user deleted can re-create it
+/// (ADR-0005). The identifier is the one Finder knows, and re-creating the
+/// folder keeps it.
+public struct RemovedItem: Sendable, Equatable {
+  public let identifier: ItemIdentifier
+  public let name: String
+  public let parent: ItemIdentifier?
+  public let kind: MegaNodeKind
+
+  public init(
+    identifier: ItemIdentifier,
+    name: String,
+    parent: ItemIdentifier?,
+    kind: MegaNodeKind
+  ) {
+    self.identifier = identifier
+    self.name = name
+    self.parent = parent
+    self.kind = kind
+  }
+}
+
 /// One page of the change journal: the rows and tombstones above an anchor,
 /// and the anchor that describes the end of the page.
 public struct ItemChangePage: Sendable, Equatable {

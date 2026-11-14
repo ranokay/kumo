@@ -113,6 +113,8 @@ final class AnswerServer: @unchecked Sendable {
       logger.info("app sent deleted item", .identifier(id.uuidString))
     case .collision(let id, let item):
       logItem("app sent collision", id: id, item: item, logger: logger)
+    case .deletionRejected(let id, let item):
+      logItem("app sent refused deletion", id: id, item: item, logger: logger)
     case .uploadFailure(let id, let reason, let code):
       logUploadFailure(id: id, reason: reason, code: code, logger: logger)
     }
