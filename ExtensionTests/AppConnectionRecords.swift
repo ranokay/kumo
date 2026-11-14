@@ -24,6 +24,9 @@ struct RecordedCreation: Sendable, Equatable {
   let parent: String?
   let name: String
   let kind: String
+  /// The system re-creates a local edit whose cloud item was deleted
+  /// (ADR-0005, CONF-7).
+  let deletionConflicted: Bool
 }
 
 struct RecordedUpload: Sendable, Equatable {

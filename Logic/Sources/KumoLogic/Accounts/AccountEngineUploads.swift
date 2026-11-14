@@ -9,14 +9,17 @@ extension AccountEngine {
     template: String,
     parent: ItemIdentifier?,
     name: String,
-    kind: MegaNodeKind
+    kind: MegaNodeKind,
+    deletionConflicted: Bool = false
   ) async throws -> PendingUpload {
-    guard mega != nil, record != nil else { throw UploadFailure.notSignedIn }
+    guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     return try await uploads.beginCreation(
       template: template,
       parent: parent,
       name: name,
-      kind: kind
+      kind: kind,
+      deletionConflicted: deletionConflicted,
+      mega: mega
     )
   }
 
@@ -63,12 +66,19 @@ extension AccountEngine {
     let requestedDestination = destination ?? .parent(parent)
     let baseHandle = baseVersion.flatMap { AccountUploads.contentHandle($0) }
     var firstCheckConflict = false
-    if template == nil, kind == .file, let stagedPath {
+    if template == nil, kind == .file, let stagedPath, baseHandle != nil {
       // The first check, before the exposure rename changes MEGA's file
-      // (ADR-0005, CONF-15).
+      // (ADR-0005, CONF-15). A save carries Finder's base version; a creation
+      // retry has none and takes the direct path.
       switch try await uploads.checkConflict(
         item: item, base: baseHandle, stagedPath: stagedPath, mega: mega)
       {
+      case .missing:
+        // MEGA deleted the file forever: nothing can take the save, so Kumo
+        // keeps the Mac's file untouched and the system re-creates it
+        // (ADR-0005, CONF-7).
+        await uploads.discardStagedEdit(item: item, mega: mega)
+        throw UploadFailure.noSuchItem
       case .sameContent(let cloud):
         let row = try await uploads.completeSameContent(
           item: item, cloud: cloud, stagedPath: stagedPath, mega: mega)

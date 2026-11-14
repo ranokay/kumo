@@ -199,6 +199,7 @@ final class KumoFileProviderExtension:
     forwardCreate(
       basedOn: itemTemplate,
       contents: url,
+      deletionConflicted: options.contains(.deletionConflicted),
       completionHandler: completionHandler
     )
   }

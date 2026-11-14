@@ -171,7 +171,8 @@ struct AccountEditTimeoutTests {
     try await delete.value
     var error: (any Error)?
     do { _ = try await rename.value } catch let failure { error = failure }
-    #expect(error as? UploadFailure == .itemMissing)
+    // The delete won: the rename has nothing left to change (CONF-7).
+    #expect(error as? UploadFailure == .noSuchItem)
     #expect(try context.reader.item(budget.identifier) == nil)
     #expect(harness.server.edits.requestCount(.rename, named: budget.name) == 0)
   }

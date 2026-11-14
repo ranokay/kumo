@@ -116,6 +116,9 @@ extension ItemStoreChangeApplication {
     recordsHalf: Bool,
     sequence: UInt64
   ) throws {
+    // The row's path is kept with its tombstone so a later create or move into
+    // a folder MEGA deleted can re-create the folder (ADR-0005).
+    let removed = try loadRemovedItem(identifier)
     if recordsHalf, let item = try? loadItem(identifier) {
       try ItemStoreVersionHalves.recordRemoval(of: item, now: now, in: handle)
     }
@@ -125,16 +128,35 @@ extension ItemStoreChangeApplication {
     let tombstone = try ItemStoreDatabase.prepare(
       handle,
       """
-      INSERT INTO tombstones (identifier, sequence, deleted_at) VALUES (?, ?, ?)
+      INSERT INTO tombstones (
+        identifier, sequence, deleted_at, name, parent_identifier, kind
+      ) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(identifier) DO UPDATE SET
-        sequence = excluded.sequence, deleted_at = excluded.deleted_at
+        sequence = excluded.sequence, deleted_at = excluded.deleted_at,
+        name = excluded.name, parent_identifier = excluded.parent_identifier,
+        kind = excluded.kind
       """
     )
     defer { sqlite3_finalize(tombstone) }
     ItemStoreDatabase.bind(tombstone, 1, identifier.hex)
     ItemStoreDatabase.bind(tombstone, 2, Int64(sequence))
     ItemStoreDatabase.bind(tombstone, 3, ItemStoreWriter.seconds(now))
+    ItemStoreDatabase.bindOptional(tombstone, 4, removed?.name)
+    ItemStoreDatabase.bindOptional(tombstone, 5, removed?.parent?.hex)
+    ItemStoreDatabase.bindOptional(
+      tombstone, 6, removed.map { $0.kind == .folder ? "folder" : "file" })
     _ = try ItemStoreDatabase.step(tombstone, in: handle)
+  }
+
+  /// The row a delete removes, so its path goes with the tombstone. A row that
+  /// has already gone keeps the path an earlier delete recorded.
+  private func loadRemovedItem(_ identifier: ItemIdentifier) throws -> StoredItem? {
+    let select = try ItemStoreDatabase.prepare(
+      handle, "SELECT \(ItemStoreColumns.names) FROM items WHERE identifier = ?")
+    defer { sqlite3_finalize(select) }
+    ItemStoreDatabase.bind(select, 1, identifier.hex)
+    guard try ItemStoreDatabase.step(select, in: handle) else { return nil }
+    return try ItemStoreColumns.item(from: select)
   }
 
   func bind(

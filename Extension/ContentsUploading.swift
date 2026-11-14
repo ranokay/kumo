@@ -13,6 +13,7 @@ extension KumoFileProviderExtension {
   func forwardCreate(
     basedOn itemTemplate: NSFileProviderItem,
     contents url: URL?,
+    deletionConflicted: Bool,
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
@@ -39,12 +40,15 @@ extension KumoFileProviderExtension {
     }
     let kind: MegaNodeKind = itemTemplate.contentType == .folder ? .folder : .file
     #if KUMO_DEBUG
-      // CONF-10: the name the system sends on each create, a retry's included. Debug builds only.
+      // CONF-10 and CONF-7: the name the system sends on each create, a retry's
+      // included, and whether a working-set deletion met a local edit. Debug
+      // builds only.
       logger.info(
         "extension received a create",
         .identifier(template),
         .name(itemTemplate.filename),
-        .flag(kind == .folder)
+        .flag(kind == .folder),
+        .flag(deletionConflicted)
       )
     #endif
     if kind == .file, url == nil {
@@ -56,6 +60,7 @@ extension KumoFileProviderExtension {
       parent: parent,
       name: itemTemplate.filename,
       kind: kind,
+      deletionConflicted: deletionConflicted,
       contents: url,
       connection: connection,
       domainIdentifier: domain.identifier.rawValue,
@@ -224,6 +229,9 @@ private struct CreateRequest: Sendable {
   let parent: ItemIdentifier?
   let name: String
   let kind: MegaNodeKind
+  /// The system is re-creating a local edit whose cloud item was deleted from
+  /// the working set (ADR-0005, CONF-7).
+  let deletionConflicted: Bool
   let contents: URL?
   let connection: AppConnection
   let domainIdentifier: String
@@ -276,7 +284,8 @@ private func performCreate(_ request: CreateRequest) {
       template: request.template,
       parent: request.parent?.hex,
       name: request.name,
-      kind: request.kind
+      kind: request.kind,
+      deletionConflicted: request.deletionConflicted
     )
     guard let identifier = ItemIdentifier(hex: identifierHex) else {
       throw AppConnection.Failure.malformedAnswer
@@ -412,6 +421,13 @@ func uploadError(_ error: any Error) -> any Error {
       return NSFileProviderError(.cannotSynchronize)
     case .directoryNotEmpty:
       return NSFileProviderError(.directoryNotEmpty)
+    case .noSuchItem:
+      // The item MEGA deleted is gone, so the system re-creates the local
+      // edit with a `.deletionConflicted` create (ADR-0005, CONF-7).
+      return NSFileProviderError(.noSuchItem)
+    case .deletionRejected:
+      // The system puts the deleted item back on disk (ADR-0005, CONF-7).
+      return NSFileProviderError(.deletionRejected)
     }
   case AppConnection.Failure.cancelled:
     return NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)

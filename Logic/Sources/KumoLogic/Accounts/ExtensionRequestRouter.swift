@@ -28,9 +28,11 @@ public struct ExtensionRequestRouter: Sendable {
       return await fetchThumbnails(id: id, items: items, send: send)
     case .cancelThumbnails(let id, _):
       return await cancelThumbnails(id: id)
-    case .beginCreation(let id, _, let template, let parent, let name, let kind):
+    case .beginCreation(
+      let id, _, let template, let parent, let name, let kind, let deletionConflicted):
       return await beginCreation(
-        id: id, template: template, parent: parent, name: name, kind: kind, send: send)
+        id: id, template: template, parent: parent, name: name, kind: kind,
+        deletionConflicted: deletionConflicted, send: send)
     case .upload:
       return await upload(request, send: send)
     case .modify(let id, _, let item, let parent, let name):
@@ -114,6 +116,7 @@ public struct ExtensionRequestRouter: Sendable {
     parent: String?,
     name: String,
     kind: String,
+    deletionConflicted: Bool,
     send: @escaping @Sendable (SocketProgress) -> Void
   ) async -> SocketAnswer {
     send(.started(id: id))
@@ -122,7 +125,8 @@ public struct ExtensionRequestRouter: Sendable {
         template: template,
         parent: try Self.parent(from: parent),
         name: name,
-        kind: try Self.kind(from: kind)
+        kind: try Self.kind(from: kind),
+        deletionConflicted: deletionConflicted
       )
       return .creationBegun(id: id, item: pending.identifier.hex)
     } catch {
@@ -249,6 +253,10 @@ public struct ExtensionRequestRouter: Sendable {
     switch error {
     case UploadFailure.collision(let existing):
       return .collision(id: id, item: SocketItem(existing))
+    case UploadFailure.noSuchItem:
+      return .uploadFailure(id: id, reason: String(describing: error), code: .noSuchItem)
+    case UploadFailure.deletionRejected:
+      return .uploadFailure(id: id, reason: String(describing: error), code: .deletionRejected)
     case UploadFailure.serverUnreachable, UploadFailure.busy:
       return .uploadFailure(id: id, reason: String(describing: error), code: .serverUnreachable)
     case UploadFailure.notSignedIn, MegaError.notSignedIn, MegaError.sessionExpired:

@@ -61,15 +61,23 @@ extension ItemStoreWriter {
       let tombstone = try ItemStoreDatabase.prepare(
         handle,
         """
-        INSERT INTO tombstones (identifier, sequence, deleted_at) VALUES (?, ?, ?)
+        INSERT INTO tombstones (
+          identifier, sequence, deleted_at, name, parent_identifier, kind
+        ) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(identifier) DO UPDATE SET
-          sequence = excluded.sequence, deleted_at = excluded.deleted_at
+          sequence = excluded.sequence, deleted_at = excluded.deleted_at,
+          name = excluded.name, parent_identifier = excluded.parent_identifier,
+          kind = excluded.kind
         """
       )
       defer { sqlite3_finalize(tombstone) }
 
       while let next = pending.popLast() {
         let children = try childIdentifiers(of: next, in: handle)
+        // The row's path goes with its tombstone, so a later create or move
+        // into a folder the user deleted from the Trash can re-create it
+        // (ADR-0005).
+        let row = try row(next, in: handle)
         ItemStoreDatabase.bind(delete, 1, next.hex)
         _ = try ItemStoreDatabase.step(delete, in: handle)
         sqlite3_reset(delete)
@@ -81,6 +89,10 @@ extension ItemStoreWriter {
           ItemStoreDatabase.bind(tombstone, 1, next.hex)
           ItemStoreDatabase.bind(tombstone, 2, Int64(sequence))
           ItemStoreDatabase.bind(tombstone, 3, Int64(Self.seconds(now)))
+          ItemStoreDatabase.bindOptional(tombstone, 4, row?.name)
+          ItemStoreDatabase.bindOptional(tombstone, 5, row?.parent?.hex)
+          ItemStoreDatabase.bindOptional(
+            tombstone, 6, row.map { $0.kind == .folder ? "folder" : "file" })
           _ = try ItemStoreDatabase.step(tombstone, in: handle)
           sqlite3_reset(tombstone)
           sqlite3_clear_bindings(tombstone)

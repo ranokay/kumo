@@ -166,6 +166,25 @@ Two things are untested: a rename made in Finder itself for CONF-11, where the
 only evidence is the system's `modifyItem` with `.filename` set, and the cause
 of one MOVE-2 failure on 2026-11-07 whose log was lost.
 
+CONF-7 and CONF-8 ran live on 2026-11-14, and
+[live-run-findings](research/live-run-findings.md) holds the run. CONF-5 and
+CONF-6 are Logic only. What the run settled:
+
+- A working-set deletion that meets a local edit arrives as `createItem` with
+  `NSFileProviderCreateItemDeletionConflicted`, its template is the deleted
+  item's identifier, and its parent is the deleted folder's identifier. Kumo
+  re-creates the folder from its tombstone under the identifier Finder holds,
+  then uploads the file, so the edit lands at its old path (CONF-7).
+- `deletionRejected` keeps the row and MEGA's node, but macOS 27 does not put a
+  trashed item back on disk during the run: fileproviderd retries the refused
+  delete and leaves `waitForStabilization` unanswered. The item comes back as a
+  Placeholder only across a domain re-enumeration, such as `mise run
+  live-reset`. CONF-7's live test therefore asserts the refusal and the kept
+  bytes, and prints whether the Placeholder returned; the restoration itself is
+  not proven within a run.
+- A recursive `rm` of a folder holding a file the Mac never saw only moves the
+  folder to the Rubbish Bin; the child keeps its row and its node (CONF-8).
+
 ### SHARE: Shared folders and Access levels
 
 From [How do Shared with me access levels map to what Finder allows?](https://github.com/ranokay/kumo/issues/18) and ADR-0006.

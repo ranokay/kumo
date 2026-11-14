@@ -6,6 +6,10 @@ extension AccountUploads {
   /// What one conflict check found for a save.
   enum ConflictCheck: Sendable, Equatable {
     case none
+    /// The item, or the node MEGA holds for it, is gone: nothing can become
+    /// its new Version, so the save answers `noSuchItem` and the system
+    /// re-creates the local edit (ADR-0005, CONF-7).
+    case missing
     /// The Mac's content already equals MEGA's current version: not a conflict,
     /// and nothing to upload (CONF-3).
     case sameContent(MegaNode)
@@ -44,13 +48,15 @@ extension AccountUploads {
     stagedPath: URL,
     mega: any MegaProtocol
   ) async throws -> ConflictCheck {
-    guard let base else { return .none }
     let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(item) else { return .none }
+    // A row or node MEGA deleted forever cannot take a new Version, whatever
+    // the base is: the save has nothing to replace (CONF-7).
+    guard let row = try reader.item(item) else { return .missing }
     let folder = try currentFolder(for: row, reader: reader)
     guard let current = try await currentCloudNode(for: row, folder: folder, mega: mega) else {
-      return .none
+      return .missing
     }
+    guard let base else { return .none }
     if current.handle == base { return .none }
     // The current version came from Kumo's own upload of this item, so a save
     // whose base is older is a newer save, not a conflict.
@@ -125,6 +131,21 @@ extension AccountUploads {
     return committed
   }
 
+  /// The row the save replaces. A file MEGA deleted forever has none: the
+  /// staged record an earlier attempt left is dropped and the call answers
+  /// `noSuchItem`, so the system re-creates the local edit (CONF-7).
+  private func savedRow(
+    _ item: ItemIdentifier,
+    reader: ItemStoreReader,
+    mega: any MegaProtocol
+  ) async throws -> StoredItem {
+    guard let row = try reader.item(item) else {
+      await discardStagedEdit(item: item, mega: mega)
+      throw UploadFailure.noSuchItem
+    }
+    return row
+  }
+
   // MARK: The staged flow
 
   /// One copy that commits a staged edit.
@@ -165,7 +186,7 @@ extension AccountUploads {
     await awaitCommit(request.item)
     committedConflict.remove(request.item)
     let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(request.item) else { throw UploadFailure.itemMissing }
+    let row = try await savedRow(request.item, reader: reader, mega: mega)
 
     var existing = try reader.stagedEdit(identifier: request.item)
 

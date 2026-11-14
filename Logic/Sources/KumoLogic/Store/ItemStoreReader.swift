@@ -104,6 +104,35 @@ public struct ItemStoreReader: Sendable {
     return try ItemStorePendingUploads.find(template: templateIdentifier, in: handle)
   }
 
+  /// The path a deleted row had, kept with its tombstone. A tombstone written
+  /// by a re-key or by a store that predates the columns has none.
+  public func removedItem(_ identifier: ItemIdentifier) throws -> RemovedItem? {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    let statement = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      SELECT name, parent_identifier, kind FROM tombstones
+      WHERE identifier = ? AND name IS NOT NULL
+      """
+    )
+    defer { sqlite3_finalize(statement) }
+    ItemStoreDatabase.bind(statement, 1, identifier.hex)
+    guard try ItemStoreDatabase.step(statement, in: handle),
+      let name = ItemStoreDatabase.text(statement, 0),
+      let kindText = ItemStoreDatabase.text(statement, 2)
+    else {
+      return nil
+    }
+    let parent = ItemStoreDatabase.text(statement, 1).flatMap(ItemIdentifier.init(hex:))
+    return RemovedItem(
+      identifier: identifier,
+      name: name,
+      parent: parent,
+      kind: kindText == "folder" ? .folder : .file
+    )
+  }
+
   /// The identifier a creation committed, for a replay after its completion
   /// was lost.
   public func createdItem(templateIdentifier: String) throws -> ItemIdentifier? {

@@ -135,7 +135,7 @@ actor AccountEdits {
   ) async throws -> StoredItem {
     await uploads.awaitRunning(item)
     let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(item) else { throw UploadFailure.itemMissing }
+    guard let row = try reader.item(item) else { throw UploadFailure.noSuchItem }
     var name = name
     var destination = destination
     #if KUMO_DEBUG
@@ -197,7 +197,7 @@ actor AccountEdits {
       guard let completed = applied.node else {
         // The row already had the name and parent the destination asks for.
         guard let stored = try ItemStoreReader(url: storeURL).item(call.item) else {
-          throw UploadFailure.itemMissing
+          throw UploadFailure.noSuchItem
         }
         finish(id, call: call)
         await pending.end()
@@ -211,7 +211,7 @@ actor AccountEdits {
           inTrash: applied.target.inTrash
         )
       else {
-        throw UploadFailure.itemMissing
+        throw UploadFailure.noSuchItem
       }
       finish(id, call: call)
       await callbacks.storeDidChange()
@@ -238,7 +238,7 @@ actor AccountEdits {
     let reader = ItemStoreReader(url: storeURL)
     let rootHandle = try reader.rootHandle()
     let rubbishHandle = try reader.rubbishHandle()
-    let target = try Self.target(
+    var target = try Self.target(
       call.destination, reader: reader, rootHandle: rootHandle, rubbishHandle: rubbishHandle)
     var node: MegaNode?
     if !MacName.bytesEqual(call.name, call.row.name) {
@@ -246,7 +246,19 @@ actor AccountEdits {
     }
     let currentParent = try Self.currentParentHandle(
       call.row, reader: reader, rootHandle: rootHandle, rubbishHandle: rubbishHandle)
-    if target.handle != currentParent {
+    var cycle = false
+    if let currentParent, target.handle != currentParent,
+      Self.wouldCycle(call.item, into: target, reader: reader)
+    {
+      // MEGA wins a move cycle: the Mac's rename still applies, and the row
+      // keeps the parent MEGA has so Finder puts the item back there
+      // (ADR-0005).
+      cycle = true
+      logger?.warning("app move would make a cycle", .identifier(call.item.hex))
+      target = Target(
+        handle: currentParent, parent: call.row.parent, inTrash: call.row.inTrash)
+    }
+    if !cycle, target.handle != currentParent {
       node = try await call.mega.move(call.row.handle, to: target.handle)
     }
     return (node, target)
@@ -322,17 +334,37 @@ extension AccountEdits {
       }
       let reader = ItemStoreReader(url: storeURL)
       guard let current = try reader.item(item) else {
-        throw UploadFailure.itemMissing
+        throw UploadFailure.noSuchItem
       }
       if MacName.bytesEqual(current.name, name), destination == Self.currentDestination(current) {
         return current
       }
+      // A destination MEGA deleted keeps the identifier Finder holds: put the
+      // folder back before the move names it (ADR-0005).
+      try await restoreDestination(destination, reader: reader, mega: mega)
       try await refuseNameClash(
         item: item, name: name, destination: destination, mega: mega)
       let run = start(
         item: item, row: current, name: name, destination: destination, mega: mega)
       running[item] = run
       return try await Self.stored(from: await run.task.value)
+    }
+  }
+
+  /// Puts back a destination folder MEGA deleted, from the path its tombstone
+  /// remembers, so the move reaches a folder Finder still holds under the same
+  /// identifier (ADR-0005).
+  private func restoreDestination(
+    _ destination: ItemDestination,
+    reader: ItemStoreReader,
+    mega: any MegaProtocol
+  ) async throws {
+    guard case .parent(let parent) = destination, let parent else { return }
+    guard try reader.item(parent) == nil else { return }
+    if try await AccountRemovedItems.restoreFolder(
+      parent, storeURL: storeURL, mega: mega, now: clock.now) != nil
+    {
+      await callbacks.storeDidChange()
     }
   }
 
@@ -487,11 +519,16 @@ extension AccountEdits {
       throw UploadFailure.directoryNotEmpty
     }
     let inTrash = try Self.isInTrash(row, reader: reader)
-    // A retry of a delete that already moved the item to the Trash carries the
-    // version Finder deleted. The item's parent and metadata version changed,
-    // so the move already happened; do not escalate it to a permanent delete.
     if inTrash, let version, !Self.matches(version, row: row) {
-      return
+      switch Self.deleteIntent(version, row: row, reader: reader) {
+      case .alreadyTrashed:
+        // The earlier call moved the item here; a retry must not escalate.
+        return
+      case .rejected:
+        throw UploadFailure.deletionRejected
+      case .delete:
+        break
+      }
     }
     if !inTrash {
       _ = try await change(

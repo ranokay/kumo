@@ -42,7 +42,8 @@ struct SocketMessageTests {
         template: "7C0F1D2A-0000-4000-8000-000000000001",
         parent: "0123456789abcdef",
         name: "notes.txt",
-        kind: "file"
+        kind: "file",
+        deletionConflicted: false
       )
     )
     let data = try JSONEncoder().encode(message)

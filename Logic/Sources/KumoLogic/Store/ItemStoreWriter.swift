@@ -10,7 +10,7 @@ public struct ItemStoreWriter: Sendable {
   /// stamped with it needs no migration, so opening a writer costs one pragma
   /// read instead of the whole schema and a probe per added column. Raise it
   /// with every change to `ItemStoreDatabase.schema` or to `migrate`.
-  public static let schemaVersion: Int32 = 3
+  public static let schemaVersion: Int32 = 4
 
   public let url: URL
 
@@ -97,6 +97,24 @@ public struct ItemStoreWriter: Sendable {
       table: "pending_cloud_versions",
       column: "cloud_parent",
       definition: "TEXT NOT NULL DEFAULT ''"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "tombstones",
+      column: "name",
+      definition: "TEXT"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "tombstones",
+      column: "parent_identifier",
+      definition: "TEXT"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "tombstones",
+      column: "kind",
+      definition: "TEXT"
     )
     // A pending publication written before the hold existed cannot be held
     // safely; it is dropped rather than published early.

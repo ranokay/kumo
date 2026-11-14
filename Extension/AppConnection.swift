@@ -165,7 +165,8 @@ struct AppConnection: Sendable {
     template: String,
     parent: String?,
     name: String,
-    kind: MegaNodeKind
+    kind: MegaNodeKind,
+    deletionConflicted: Bool
   ) throws -> String {
     let answer = try perform(
       .beginCreation(
@@ -174,7 +175,8 @@ struct AppConnection: Sendable {
         template: template,
         parent: parent,
         name: name,
-        kind: kind == .folder ? "folder" : "file"
+        kind: kind == .folder ? "folder" : "file",
+        deletionConflicted: deletionConflicted
       ),
       timeout: downloadTimeout,
       progress: Self.noProgress

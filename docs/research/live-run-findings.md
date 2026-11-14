@@ -117,6 +117,47 @@ FEED-4, FEED-5 and FEED-14; the CLI add reached Finder in 0.09 s on head and
 CONF-11 rows were the test's own path bug, not the environment, and no forced
 reload belongs in these scenarios.
 
+### Moves and deletions on both sides
+
+From the run for [Moves and deletions on both sides never discard an edit](https://github.com/ranokay/kumo/issues/69).
+
+CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T18-32-35Z-live`):
+
+- CONF-7, a save against a permanent deletion. A folder and the file inside it
+  were placed through the app, `upload-commit` held the Mac's save, and
+  `kumo-mega remove` then deleted the folder and the file for good. Releasing
+  the save answered its call with `noSuchItem`, and fileproviderd sent the
+  edited file back as a create:
+  `extension received a create identifier=d1d24baf109e5e02 name=conf7-CA8EF3A3.txt flag=false flag=true`
+  (`kumo-window.log:1454`). Kumo reused the deleted identifier and re-created
+  the folder under `444c254d7772276e`, the identifier Finder held. The store row,
+  `kumo-mega list` and `download` all showed the Mac's bytes at the original
+  path, and `versions` showed the re-upload is a new file, not a Version of the
+  deleted node. The create's template is the deleted item's identifier and its
+  parent is the deleted folder's identifier, which is why the tombstone path
+  (`tombstones.name` and `parent_identifier`) is enough to rebuild the folder.
+- CONF-7, a permanent delete after a newer Version. With the working-set signal
+  held, `kumo-mega version <name> <file> --rubbish` gave a trashed file a new
+  Version, and a delete from the Trash arrived with Finder's older version. The
+  app answered `deletionRejected` at 20:33:27, 20:33:32 and later
+  (`kumo-dev.log`), and kept the row and MEGA's node: no bytes were lost. macOS
+  27 did not put the item back on disk during the run, though. `fileproviderctl
+  evaluate` found nothing at the domain's `.Trash/<name>` for 90 seconds, and
+  fileproviderd kept retrying the refused delete. Four earlier runs
+  (`2026-11-14T18-06-18Z-live`, `18-17-53`, `18-26-53`) showed the same, and the
+  refused item from the first of them appeared in the domain's `.Trash` only
+  after `live-reset` removed and re-added the domain. So the file comes back as
+  a Placeholder only across a domain re-enumeration, not within the run, and a
+  refused delete leaves the Drive's `waitForStabilization` unanswered until the
+  item is gone or the domain is reset. Kumo signals nothing on a rejection; a
+  working-set signal and a `.trashContainer` signal were both tried in those
+  runs and neither restored the item.
+- CONF-8: `rm` of a folder holding `unseen-45FF1A.txt`, a file the test CLI
+  added so no Finder window had enumerated it, moved the folder to the Rubbish
+  Bin. `kumo-mega rubbish` listed the folder, `node` still answered for the
+  child with the folder as its parent, and the store kept the child's row, so
+  nothing was deleted for good.
+
 ### A content edit on both sides
 
 From the run for [Content edited on both sides becomes a Conflicted copy](https://github.com/ranokay/kumo/issues/68).

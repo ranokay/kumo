@@ -27,6 +27,12 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   /// claim or a finished upload no call has claimed. The system retries later
   /// (UPLOAD-15).
   case busy
+  /// The item is gone, so the rename, move or save has nothing to apply. The
+  /// system answers a save with a `createItem` for the local edit (ADR-0005).
+  case noSuchItem
+  /// The Mac deleted an item the provider has a newer Version of, so the
+  /// system puts it back on disk (ADR-0005, CONF-7).
+  case deletionRejected
 
   public var description: String {
     switch self {
@@ -40,6 +46,8 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
     case .directoryNotEmpty: return "the folder still holds items"
     case .collision(let item): return "the name is taken by \(item.name)"
     case .busy: return "another change to MEGA is still settling"
+    case .noSuchItem: return "the item is not on MEGA any more"
+    case .deletionRejected: return "MEGA has a newer Version of the item"
     }
   }
 }
@@ -384,13 +392,26 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   /// row already recorded for this template identifier (ADR-0003). A finished
   /// creation no call claimed is answered by its marker's identifier without
   /// writing an item.
+  ///
+  /// A `.deletionConflicted` creation carries the deleted item's identifier in
+  /// its template and may name a folder MEGA deleted too: the folder comes back
+  /// from its tombstone and the item keeps the identifier Finder knows
+  /// (ADR-0005, CONF-7).
   func beginCreation(
     template: String,
     parent: ItemIdentifier?,
     name: String,
-    kind: MegaNodeKind
-  ) throws -> PendingUpload {
+    kind: MegaNodeKind,
+    deletionConflicted: Bool = false,
+    mega: any MegaProtocol? = nil
+  ) async throws -> PendingUpload {
     let reader = ItemStoreReader(url: storeURL)
+    if let parent, try reader.item(parent) == nil, let mega,
+      try await AccountRemovedItems.restoreFolder(
+        parent, storeURL: storeURL, mega: mega, now: clock.now) != nil
+    {
+      await callbacks.storeDidChange()
+    }
     try validateParent(parent, reader: reader)
     guard !name.isEmpty else { throw UploadFailure.itemMissing }
     let writer = try ItemStoreWriter(url: storeURL)
@@ -420,8 +441,16 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     if (try reader.createdItem(templateIdentifier: template)) != nil {
       try writer.deleteCreatedItem(templateIdentifier: template)
     }
+    var identifier = ItemIdentifier.random()
+    if deletionConflicted, let templateIdentifier = ItemIdentifier(hex: template),
+      (try? reader.removedItem(templateIdentifier)) != nil
+    {
+      // The deleted item's identifier keeps Finder's item and the new file's
+      // parent identifier valid (ADR-0005, CONF-7).
+      identifier = templateIdentifier
+    }
     return try writer.beginUpload(
-      identifier: ItemIdentifier.random(),
+      identifier: identifier,
       templateIdentifier: template,
       parent: parent,
       name: name,
