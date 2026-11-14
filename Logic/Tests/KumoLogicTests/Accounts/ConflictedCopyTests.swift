@@ -375,12 +375,13 @@ extension ConflictedCopyTests {
     name: String
   ) async throws -> StoredItem {
     manager.setLocalName(name, forItem: item.identifier.hex)
-    try await waitForTimer(harness.clock, of: 0.1, "the publication never polled the name")
-    harness.clock.advance(by: 1)
     let reader = ItemStoreReader(
       url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
+    // The publication may start before or after the name is set; move the
+    // clock past whichever poll it is on and watch for the row.
     let deadline = Date().addingTimeInterval(5)
     while Date() < deadline {
+      harness.clock.advance(by: 0.1)
       if let row = try? reader.item(handle: cloud.handle) {
         return row
       }
