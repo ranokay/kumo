@@ -85,6 +85,7 @@ extension AccountEngine {
         try await mega.catchup()
       }
       logger?.info("app caught up with MEGA")
+      await uploads.cleanupStaging(mega: mega)
       outcome = .completed
     } catch CompletionRace.Failure.timedOut {
       logger?.warning("app catch-up timed out")
@@ -207,6 +208,7 @@ extension AccountEngine {
           items: items,
           root: root.handle,
           trashRoot: rubbish.handle,
+          staging: (try? ItemStoreReader(url: storeURL).stagingHandle()) ?? nil,
           now: clock.now,
           hidden: hidden
         )

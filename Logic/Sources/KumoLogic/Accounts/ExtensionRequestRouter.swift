@@ -137,7 +137,7 @@ public struct ExtensionRequestRouter: Sendable {
     guard
       case .upload(
         let id, _, let item, let template, let parent, let name, let renames, let moves,
-        let targetParent, let targetName, let kind, let path) = request
+        let targetParent, let targetName, let kind, let path, let version) = request
     else {
       return .failure(id: request.requestID, reason: "not an upload")
     }
@@ -157,6 +157,7 @@ public struct ExtensionRequestRouter: Sendable {
         targetName: targetName,
         kind: try Self.kind(from: kind),
         stagedPath: path.map { URL(fileURLWithPath: $0) },
+        baseVersion: version,
         options: .init(call: id, renames: renames, moves: moves) { progress in
           send(
             .upload(

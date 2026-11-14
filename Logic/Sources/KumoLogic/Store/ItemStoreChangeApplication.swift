@@ -42,14 +42,28 @@ final class ItemStoreChangeApplication {
 
   func apply(_ changes: [MegaNodeChange]) throws -> UInt64? {
     let hidden = try ItemStoreUnclaimedUploads.handles(in: handle)
-    let visible: [MegaNodeChange]
-    if hidden.isEmpty {
-      visible = changes
-    } else {
-      visible = changes.filter { change in
-        !hidden.finished.contains(change.node.handle)
-          && !hidden.old.contains(change.node.handle)
+    let staging = try ItemStoreDatabase.metadata(handle, key: "staging_handle")
+      .flatMap(MegaHandle.init(hex:))
+    let staged = try ItemStoreStagedEdits.handles(in: handle)
+    let visible = changes.filter { change in
+      guard
+        !hidden.finished.contains(change.node.handle),
+        !hidden.old.contains(change.node.handle)
+      else {
+        return false
       }
+      // The staging folder is Kumo's own scratch space: it and everything the
+      // app put in it never become items (ADR-0012, UPLOAD-19).
+      guard let staging else { return !staged.contains(change.node.handle) }
+      guard change.node.handle != staging, change.node.parent != staging else { return false }
+      // A recreated staging folder's creation change can arrive before the
+      // store records its new handle, so its reserved name keeps it out too.
+      if change.node.kind == .folder, change.node.name == AccountStaging.folderName,
+        change.node.parent == root
+      {
+        return false
+      }
+      return !staged.contains(change.node.handle)
     }
     let (order, final) = Self.collapse(visible)
     guard !order.isEmpty else {

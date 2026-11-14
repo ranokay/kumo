@@ -96,7 +96,8 @@ struct SocketMessageTests {
         targetParent: nil,
         targetName: "notes.txt",
         kind: "file",
-        path: uploadPath
+        path: uploadPath,
+        version: nil
       )
     )
     let data = try JSONEncoder().encode(request)
@@ -122,7 +123,8 @@ struct SocketMessageTests {
         targetParent: nil,
         targetName: "notes.txt",
         kind: "file",
-        path: "/Uploads/domain/0123456789abcdef"
+        path: "/Uploads/domain/0123456789abcdef",
+        version: nil
       )
     )
     let data = try JSONEncoder().encode(request)
@@ -183,7 +185,8 @@ struct SocketMessageTests {
             targetParent: nil,
             targetName: "a.txt",
             kind: "file",
-            path: nil
+            path: nil,
+            version: nil
           )
         )
     )

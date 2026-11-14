@@ -311,6 +311,15 @@ public protocol MegaProtocol: Sendable {
   /// Commits the SDK's transfer cache before the process exits. A normal quit
   /// destroys the client; exiting without this leaves the cache uncommitted.
   func shutdown()
+  /// MEGA's fingerprint for the local file, the value a node's `c` attribute
+  /// holds: four CRC32s and the file's modification time (`FileFingerprint`).
+  func fingerprint(of url: URL) async throws -> String
+  /// Copies a node on the server into `parent` under `name`. The SDK resolves
+  /// the file the copy replaces by that name when it commits
+  /// (`src/megaapi_impl.cpp`, `getovnode`), so a copy under an existing file's
+  /// name becomes its new Version and a copy under a free name is a new file
+  /// with no Version chain. The returned node is the copy, not the source.
+  func copy(_ handle: MegaHandle, to parent: MegaHandle, as name: String) async throws -> MegaNode
   /// Renames a node in place. MEGA keeps its handle (ADR-0003).
   func rename(_ handle: MegaHandle, to name: String) async throws -> MegaNode
   /// Moves a node inside the Account's own trees. MEGA keeps its handle

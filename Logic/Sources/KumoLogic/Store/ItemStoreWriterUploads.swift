@@ -34,12 +34,14 @@ extension ItemStoreWriter {
   /// matching the node needs no sequence, and a row another path wrote for the
   /// same handle is re-keyed to the identifier `createItem` minted.
   @discardableResult
-  public func commitUpload(
+  public func commitUpload(  // NOSONAR: the commit's fields travel together.
     identifier: ItemIdentifier,
     templateIdentifier: String?,
     node: MegaNode,
     parent: ItemIdentifier?,
     inTrash: Bool = false,
+    conflictedCopy: Bool = false,
+    own: Bool = true,
     now: Date
   ) throws -> StoredItem {
     try inTransaction { handle in
@@ -68,13 +70,18 @@ extension ItemStoreWriter {
 
       if let existing = try selectRow(handle, identifier: identifier) {
         if hadUnclaimed
+          || conflictedCopy
           || !ItemStoreChangeApplication.matches(node, parent: parent, existing: existing)
         {
           sequence += 1
           try writeRow(
             node, parent: parent, inTrash: inTrash, identifier: identifier,
-            sequence: sequence, in: handle)
+            sequence: sequence, conflictedCopy: conflictedCopy, in: handle)
           try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+        }
+        if own {
+          try ItemStoreStagedEdits.recordOwnVersion(
+            identifier: identifier, handle: node.handle, in: handle)
         }
         guard let stored = try selectRow(handle, identifier: identifier) else {
           throw ItemStoreError.corruptedRow("uploaded row \(identifier.hex) vanished")
@@ -92,8 +99,12 @@ extension ItemStoreWriter {
       sequence += 1
       try insertRow(
         node, parent: parent, inTrash: inTrash, identifier: identifier,
-        sequence: sequence, in: handle)
+        sequence: sequence, conflictedCopy: conflictedCopy, in: handle)
       try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+      if own {
+        try ItemStoreStagedEdits.recordOwnVersion(
+          identifier: identifier, handle: node.handle, in: handle)
+      }
       guard let stored = try selectRow(handle, identifier: identifier) else {
         throw ItemStoreError.corruptedRow("uploaded row \(identifier.hex) vanished")
       }
@@ -163,7 +174,7 @@ extension ItemStoreWriter {
         sequence += 1
         try writeRow(
           node, parent: parent, inTrash: inTrash, identifier: identifier,
-          sequence: sequence, in: handle)
+          sequence: sequence, conflictedCopy: false, in: handle)
       } else {
         if let claimed = try selectRow(handle, handle: node.handle) {
           sequence += 1
@@ -172,9 +183,11 @@ extension ItemStoreWriter {
         sequence += 1
         try insertRow(
           node, parent: parent, inTrash: inTrash, identifier: identifier,
-          sequence: sequence, in: handle)
+          sequence: sequence, conflictedCopy: false, in: handle)
       }
       try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+      try ItemStoreStagedEdits.recordOwnVersion(
+        identifier: identifier, handle: node.handle, in: handle)
       try ItemStoreUnclaimedUploads.delete(identifier: identifier, in: handle)
       guard let stored = try selectRow(handle, identifier: identifier) else {
         throw ItemStoreError.corruptedRow("claimed upload \(identifier.hex) vanished")
@@ -214,7 +227,11 @@ extension ItemStoreWriter {
   /// can answer with a real item (ADR-0005). The next change batch pairs the
   /// row by handle, so the node keeps this identifier when the feed reports it.
   @discardableResult
-  public func adoptNode(_ node: MegaNode, parent: ItemIdentifier?) throws -> StoredItem {
+  public func adoptNode(
+    _ node: MegaNode,
+    parent: ItemIdentifier?,
+    inTrash: Bool = false
+  ) throws -> StoredItem {
     try inTransaction { handle in
       if let existing = try selectRow(handle, handle: node.handle) {
         return existing
@@ -225,7 +242,8 @@ extension ItemStoreWriter {
       let identifier = try mintIdentifier(mint, handle)
       let sequence = try sequence(handle) + 1
       try insertRow(
-        node, parent: parent, identifier: identifier, sequence: sequence, in: handle)
+        node, parent: parent, inTrash: inTrash, identifier: identifier,
+        sequence: sequence, in: handle)
       try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
       guard let stored = try selectRow(handle, identifier: identifier) else {
         throw ItemStoreError.corruptedRow("adopted node \(node.handle.hex) vanished")
@@ -280,6 +298,7 @@ extension ItemStoreWriter {
     inTrash: Bool = false,
     identifier: ItemIdentifier,
     sequence: UInt64,
+    conflictedCopy: Bool = false,
     in handle: OpaquePointer
   ) throws {
     let insert = try ItemStoreDatabase.prepare(
@@ -287,8 +306,9 @@ extension ItemStoreWriter {
       """
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
-        creation_date, modification_date, fingerprint, sequence, in_trash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        creation_date, modification_date, fingerprint, sequence, in_trash,
+        conflicted_copy
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """
     )
     defer { sqlite3_finalize(insert) }
@@ -307,6 +327,7 @@ extension ItemStoreWriter {
     ItemStoreDatabase.bindOptional(insert, 9, node.fingerprint)
     ItemStoreDatabase.bind(insert, 10, Int64(sequence))
     ItemStoreDatabase.bind(insert, 11, Int64(inTrash ? 1 : 0))
+    ItemStoreDatabase.bind(insert, 12, Int64(conflictedCopy ? 1 : 0))
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
@@ -316,6 +337,7 @@ extension ItemStoreWriter {
     inTrash: Bool = false,
     identifier: ItemIdentifier,
     sequence: UInt64,
+    conflictedCopy: Bool = false,
     in handle: OpaquePointer
   ) throws {
     let update = try ItemStoreDatabase.prepare(
@@ -324,7 +346,7 @@ extension ItemStoreWriter {
       UPDATE items SET
         handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
         creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?,
-        in_trash = ?
+        in_trash = ?, conflicted_copy = conflicted_copy OR ?
       WHERE identifier = ?
       """
     )
@@ -343,7 +365,8 @@ extension ItemStoreWriter {
     ItemStoreDatabase.bindOptional(update, 8, node.fingerprint)
     ItemStoreDatabase.bind(update, 9, Int64(sequence))
     ItemStoreDatabase.bind(update, 10, Int64(inTrash ? 1 : 0))
-    ItemStoreDatabase.bind(update, 11, identifier.hex)
+    ItemStoreDatabase.bind(update, 11, Int64(conflictedCopy ? 1 : 0))
+    ItemStoreDatabase.bind(update, 12, identifier.hex)
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 

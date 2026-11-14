@@ -143,6 +143,7 @@ extension KumoFileProviderExtension {
 
   func forwardModify(
     _ item: NSFileProviderItem,
+    baseVersion: NSFileProviderItemVersion,
     changedFields: NSFileProviderItemFields,
     contents url: URL?,
     completionHandler:
@@ -194,6 +195,7 @@ extension KumoFileProviderExtension {
     let request = ModifyRequest(
       identifier: identifier,
       row: row,
+      version: SocketItemVersion(baseVersion: baseVersion),
       name: renames ? item.filename : row.name,
       destination: parent,
       renames: renames,
@@ -235,6 +237,9 @@ private struct CreateRequest: Sendable {
 private struct ModifyRequest: Sendable {
   let identifier: ItemIdentifier
   let row: StoredItem
+  /// The version Finder saved from, which the conflict checks compare with
+  /// MEGA's current one (ADR-0005).
+  let version: SocketItemVersion?
   /// What the call asks the item to be after the save.
   let name: String
   let destination: ItemDestination
@@ -299,7 +304,8 @@ private func performCreate(_ request: CreateRequest) {
         targetParent: request.parent?.hex,
         targetName: request.name,
         kind: request.kind == .folder ? "folder" : "file",
-        path: staged?.path
+        path: staged?.path,
+        version: nil
       )
     ) { transferred, total in
       request.progress.progress.completedUnitCount = transferred
@@ -338,7 +344,8 @@ private func performModify(_ request: ModifyRequest) {
         targetParent: uploadParent(request.targetDestination),
         targetName: request.row.name,
         kind: "file",
-        path: destination.path
+        path: destination.path,
+        version: request.version
       )
     ) { transferred, total in
       request.progress.progress.completedUnitCount = transferred

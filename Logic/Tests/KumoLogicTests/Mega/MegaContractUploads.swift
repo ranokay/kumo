@@ -394,3 +394,67 @@ private final class UploadProgressLog: @unchecked Sendable {
     state.withLock { $0 }
   }
 }
+
+extension MegaContract {
+  /// A server-side copy resolves the file it replaces by name when it commits:
+  /// under an existing file's name it becomes that file's new Version, and
+  /// under a free name it is a new file with no Version chain. The local file's
+  /// fingerprint is the node's, which CONF-3 compares. MEGA-21.
+  public static func aServerSideCopyVersionsOrCreates(_ context: MegaContractContext) async {
+    await withMega(context) { mega in
+      _ = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password
+      )
+      try await mega.fetchNodes { _ in
+        // The contract test needs the tree, not fetch progress.
+      }
+      let original = try await mega.fileVersioning()
+      do {
+        try await mega.setFileVersioning(true)
+        let root = try await mega.rootNode()
+        let tests = try await MegaTestRun.ensureTestsFolder(mega, root: root)
+        try await MegaTestRun.withRun(
+          mega,
+          testsFolder: tests,
+          runID: MegaTestRun.runID(at: Date(), suffix: "copy")
+        ) { run in
+          let sourceContents = Data("the staged copy source \(UUID().uuidString)".utf8)
+          let sourceLocal = try writeUploadFile(sourceContents)
+          defer { try? FileManager.default.removeItem(at: sourceLocal.deletingLastPathComponent()) }
+          let source = try await mega.uploadFile(
+            at: sourceLocal, named: "staged.kumo-staging", in: run.handle)
+          let local = try await mega.fingerprint(of: sourceLocal)
+          #expect(local == source.fingerprint, "the node's fingerprint is not the file's")
+
+          let secondContents = Data("the item's first version \(UUID().uuidString)".utf8)
+          let secondLocal = try writeUploadFile(secondContents)
+          defer { try? FileManager.default.removeItem(at: secondLocal.deletingLastPathComponent()) }
+          let item = try await mega.uploadFile(
+            at: secondLocal, named: "item.txt", in: run.handle)
+
+          let version = try await mega.copy(source.handle, to: run.handle, as: "item.txt")
+          #expect(version.parent == run.handle)
+          #expect(version.name == "item.txt")
+          let children = try await mega.children(of: run.handle)
+          #expect(children.count { $0.name == "item.txt" } == 1)
+          #expect(children.first { $0.name == "item.txt" }?.handle == version.handle)
+          let old = try await mega.node(item.handle)
+          #expect(old.parent == version.handle, "the copy did not become a new Version")
+
+          let fresh = try await mega.copy(source.handle, to: run.handle, as: "fresh.txt")
+          #expect(fresh.name == "fresh.txt")
+          let after = try await mega.children(of: run.handle)
+          #expect(after.contains { $0.handle == fresh.handle })
+          #expect(
+            !after.contains { $0.parent == fresh.handle },
+            "a copy under a free name took a Version chain")
+        }
+      } catch {
+        try? await mega.setFileVersioning(original)
+        throw error
+      }
+      try await mega.setFileVersioning(original)
+    }
+  }
+}

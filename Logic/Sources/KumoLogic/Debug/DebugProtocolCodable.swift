@@ -1,6 +1,10 @@
 #if KUMO_DEBUG
   import Foundation
 
+  // The wire format keeps one case per message kind in one place, so a reader
+  // sees the whole protocol in one file.
+  // swiftlint:disable file_length
+
   extension DebugRequest: Codable {
     private enum CodingKeys: String, CodingKey {
       case kind
@@ -17,6 +21,7 @@
       case destination
       case name
       case parentPath
+      case point
       case bytesPerSecond
       case conflictsAndErrors
       case finishedUploads
@@ -36,6 +41,10 @@
       case placeItem
       case changeItem
       case armEdit
+      case armStopPoint
+      case waitForStopPoint
+      case releaseStopPoint
+      case readLocalName
       case uploadStates
       case setUploadSpeed
       case setNotificationSwitches
@@ -125,6 +134,31 @@
           path: try container.decode(String.self, forKey: .path),
           name: try container.decodeIfPresent(String.self, forKey: .name),
           parentPath: try container.decodeIfPresent(String.self, forKey: .parentPath)
+        )
+      case .armStopPoint:
+        self = .armStopPoint(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          point: try container.decode(String.self, forKey: .point)
+        )
+      case .waitForStopPoint:
+        self = .waitForStopPoint(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          point: try container.decode(String.self, forKey: .point),
+          timeout: try container.decode(TimeInterval.self, forKey: .timeout)
+        )
+      case .releaseStopPoint:
+        self = .releaseStopPoint(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          point: try container.decode(String.self, forKey: .point)
+        )
+      case .readLocalName:
+        self = .readLocalName(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          identifier: try container.decode(String.self, forKey: .identifier)
         )
       case .uploadStates:
         self = .uploadStates(
@@ -222,6 +256,27 @@
         try container.encode(path, forKey: .path)
         try container.encodeIfPresent(name, forKey: .name)
         try container.encodeIfPresent(parentPath, forKey: .parentPath)
+      case .armStopPoint(let id, let account, let point):
+        try container.encode(Kind.armStopPoint, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(point, forKey: .point)
+      case .waitForStopPoint(let id, let account, let point, let timeout):
+        try container.encode(Kind.waitForStopPoint, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(point, forKey: .point)
+        try container.encode(timeout, forKey: .timeout)
+      case .releaseStopPoint(let id, let account, let point):
+        try container.encode(Kind.releaseStopPoint, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(point, forKey: .point)
+      case .readLocalName(let id, let account, let identifier):
+        try container.encode(Kind.readLocalName, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(identifier, forKey: .identifier)
       case .uploadStates(let id, let account):
         try container.encode(Kind.uploadStates, forKey: .kind)
         try container.encode(id, forKey: .id)
@@ -261,6 +316,7 @@
       case reason
       case uploads
       case applied
+      case name
       case notifications
       case authorization
     }
@@ -278,6 +334,10 @@
       case itemPlaced
       case itemChanged
       case editArmed
+      case stopArmed
+      case stopped
+      case stopReleased
+      case localName
       case uploads
       case uploadSpeedSet
       case notificationSwitchesSet
@@ -322,6 +382,15 @@
         self = .itemChanged(id: id)
       case .editArmed:
         self = .editArmed(id: id)
+      case .stopArmed:
+        self = .stopArmed(id: id)
+      case .stopped:
+        self = .stopped(id: id)
+      case .stopReleased:
+        self = .stopReleased(id: id)
+      case .localName:
+        self = .localName(
+          id: id, name: try container.decodeIfPresent(String.self, forKey: .name))
       case .uploads:
         self = .uploads(
           id: id,
@@ -351,6 +420,8 @@
       }
     }
 
+    // The wire format's one case per message kind.
+    // swiftlint:disable:next function_body_length
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       switch self {
@@ -395,6 +466,19 @@
       case .editArmed(let id):
         try container.encode(Kind.editArmed, forKey: .kind)
         try container.encode(id, forKey: .id)
+      case .stopArmed(let id):
+        try container.encode(Kind.stopArmed, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .stopped(let id):
+        try container.encode(Kind.stopped, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .stopReleased(let id):
+        try container.encode(Kind.stopReleased, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .localName(let id, let name):
+        try container.encode(Kind.localName, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(name, forKey: .name)
       case .uploads(let id, let uploads):
         try container.encode(Kind.uploads, forKey: .kind)
         try container.encode(id, forKey: .id)

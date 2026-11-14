@@ -11,6 +11,8 @@ public actor AccountEngine {
   private let storeDirectory: URL
   private let downloadStagingDirectory: URL
   let uploadStagingDirectory: URL
+  /// The Account's one staging folder for content edits (ADR-0012).
+  let staging: AccountStaging
   private let registry: AccountRegistry
   let sessions: any SessionStore
   let fileProvider: any FileProviderManaging
@@ -37,6 +39,10 @@ public actor AccountEngine {
   let notifier: any Notifying
   let pending = PendingWork()
   let clock: any KumoClock
+  #if KUMO_DEBUG
+    /// The named stop points Kumo Dev's live tests hold (CONF-2).
+    public nonisolated let stopPoints = DebugStopPoints()
+  #endif
   let logger: KumoLogger?
   let macEvents: any MacEvents
   var mega: (any MegaProtocol)?
@@ -143,6 +149,8 @@ public actor AccountEngine {
     self.panelAccountContinuation = panelAccountContinuation
     let domainIdentifier = self.domainIdentifier
     let storeURL = storeDirectory.appendingPathComponent("\(domainIdentifier).sqlite")
+    let staging = AccountStaging(storeURL: storeURL, logger: logger)
+    self.staging = staging
     self.downloads = AccountDownloads(
       domainIdentifier: domainIdentifier,
       storeURL: storeURL,
@@ -160,13 +168,16 @@ public actor AccountEngine {
       // Each Account owns its staging folder, as downloads do.
       stagingURL: uploadDirectory.appendingPathComponent(
         domainIdentifier, isDirectory: true),
+      domainIdentifier: domainIdentifier,
       clock: clock,
       pending: pending,
       claims: uploadClaims,
       logger: logger,
       callbacks: uploadCallbacks,
       sleepPrevention: sleepPrevention,
-      notifier: notifier
+      notifier: notifier,
+      fileProvider: fileProvider,
+      staging: staging
     )
     self.edits = AccountEdits(
       storeURL: storeURL,
@@ -240,14 +251,21 @@ public actor AccountEngine {
       let account = try await mega.account()
       let panelAccount = await loadPanelAccount(mega, email: account.email)
       await uploads.setAccountEmail(account.email)
+      await uploads.setMega(mega)
       await uploads.observeResumedUploads(mega)
       let root = try await mega.rootNode()
       let rubbish = try await mega.rubbishNode()
       let nodes = try await accountNodes(mega, root: root.handle, rubbish: rubbish.handle)
+      let stagingFolder = try await staging.findOrCreate(mega: mega, root: root.handle)
 
       let writer = try ItemStoreWriter(url: storeURL(for: domainIdentifier))
       try writer.writeFullDrive(
-        root: root.handle, trashRoot: rubbish.handle, items: nodes)
+        root: root.handle, trashRoot: rubbish.handle, items: nodes,
+        staging: stagingFolder)
+      try writer.setStagingHandle(stagingFolder)
+      #if KUMO_DEBUG
+        await uploads.setStopPoints(stopPoints)
+      #endif
       // Action packets replayed during the fetch were held because the store
       // did not exist yet; apply them now that it does.
       changeApplier?.goLive()

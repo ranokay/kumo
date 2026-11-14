@@ -144,6 +144,43 @@
       try await engine(for: record).forceReload()
     }
 
+    /// Arms a named stop point on the Account's engine. The work that reaches
+    /// it holds until `releaseStopPoint` (CONF-2).
+    func armStopPoint(email: String, point: String) async throws {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      await engine(for: record).armStopPoint(point)
+    }
+
+    /// Waits until the armed point holds.
+    func waitForStopPoint(
+      email: String, point: String, timeout: TimeInterval
+    ) async throws -> Bool {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      return await engine(for: record).waitForStopPoint(point, timeout: timeout)
+    }
+
+    /// Lets the work held at the point continue.
+    func releaseStopPoint(email: String, point: String) async throws {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      await engine(for: record).releaseStopPoint(point)
+    }
+
+    /// The name the system reports for the item's user-visible file. UPLOAD-7
+    /// samples it against the file on disk.
+    func localName(email: String, identifier: String) async throws -> String? {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      return await fileProvider.localName(
+        driveIdentifier: record.domainIdentifier, itemIdentifier: identifier)
+    }
+
     /// Holds or releases the Drive's working-set signal. A live test uses it as
     /// a named stop point while it makes several changes.
     func setWorkingSetSignalHeld(email: String, held: Bool) async throws {

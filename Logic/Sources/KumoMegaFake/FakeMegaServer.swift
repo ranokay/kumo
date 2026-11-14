@@ -81,6 +81,9 @@ public final class FakeMegaServer: Sendable {
     var childrenReadCounts: [String: Int] = [:]
     var nodeReadsHeld: Set<String> = []
     var nodeReadWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// A failure the next server-side copy ends with, so a test can see what a
+    /// failed Conflicted copy upload leaves on the Mac.
+    var failNextCopy: MegaError?
   }
 
   let state: Mutex<State>

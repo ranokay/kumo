@@ -23,6 +23,9 @@ public struct StoredItem: Sendable, Equatable {
   /// The Account-wide change sequence of the last change that touched the row
   /// (ADR-0004).
   public let sequence: UInt64
+  /// True on the item that kept the Mac's edit in a conflict: the Conflicted
+  /// copy (ADR-0005). It stays with the row for the item's life.
+  public let conflictedCopy: Bool
 
   public init(
     identifier: ItemIdentifier,
@@ -35,7 +38,8 @@ public struct StoredItem: Sendable, Equatable {
     modificationDate: Date?,
     fingerprint: String?,
     inTrash: Bool = false,
-    sequence: UInt64
+    sequence: UInt64,
+    conflictedCopy: Bool = false
   ) {
     self.identifier = identifier
     self.handle = handle
@@ -48,6 +52,7 @@ public struct StoredItem: Sendable, Equatable {
     self.fingerprint = fingerprint
     self.inTrash = inTrash
     self.sequence = sequence
+    self.conflictedCopy = conflictedCopy
   }
 }
 

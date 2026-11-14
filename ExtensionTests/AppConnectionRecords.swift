@@ -39,6 +39,8 @@ struct RecordedUpload: Sendable, Equatable {
   let targetName: String
   let kind: String
   let path: String?
+  /// Finder's base version for a save (ADR-0005).
+  let version: SocketItemVersion?
 }
 
 struct RecordedModify: Sendable, Equatable {

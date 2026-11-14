@@ -122,6 +122,10 @@ public protocol FileProviderManaging: Sendable {
   /// Waits for the system to catch up with the Drive and the provider. It never
   /// answers for a turned-off Drive, so `timeout` always applies.
   func waitForStabilization(identifier: String, timeout: TimeInterval) async throws
+  /// The name the item has in the Drive's user-visible folder, from
+  /// `NSFileProviderManager.getUserVisibleURL`. nil when the system has no URL
+  /// for it yet, which is how a rename a completion returned is observed.
+  func localName(driveIdentifier: String, itemIdentifier: String) async -> String?
   /// Asks the system to download the item, which makes it call `fetchContents`.
   func requestDownloadForItem(driveIdentifier: String, itemIdentifier: String) async
   /// Clears `error` on every item a Drive failed with it (ADR-0012).

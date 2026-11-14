@@ -85,6 +85,21 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     logger.info("drive stabilized", .identifier(identifier))
   }
 
+  /// The item's name in the Drive's user-visible folder. A completion that
+  /// returns another name is applied to the disk by fileproviderd first, so a
+  /// name that differs from the requested one is the rename landing.
+  func localName(driveIdentifier: String, itemIdentifier: String) async -> String? {
+    guard let manager = await manager(for: driveIdentifier) else { return nil }
+    let box = ManagerBox(manager)
+    return await withCheckedContinuation { continuation in
+      box.manager.getUserVisibleURL(
+        for: NSFileProviderItemIdentifier(itemIdentifier)
+      ) { url, _ in
+        continuation.resume(returning: url?.lastPathComponent)
+      }
+    }
+  }
+
   /// Asks the system to download the item, which makes it call `fetchContents`.
   func requestDownloadForItem(driveIdentifier: String, itemIdentifier: String) async {
     guard let manager = await manager(for: driveIdentifier) else { return }

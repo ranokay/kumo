@@ -205,6 +205,9 @@ struct AccountReloadTests {
     let session = try await signedIn(harness)
     let email = session.email
     let record = session.record
+    // Starting an Account lists the staging folder once for its cleanup. A
+    // wrongly triggered reconciliation reads the whole tree, so the count must
+    // stay still after sign-in returns.
     let afterSignIn = harness.server.childrenReadCount(for: email)
     try await Task.sleep(for: .milliseconds(100))
     #expect(harness.server.childrenReadCount(for: email) == afterSignIn)
@@ -222,9 +225,10 @@ struct AccountReloadTests {
     let reader = ItemStoreReader(url: resumed.engine.storeURL(for: record.domainIdentifier))
     let anchor = try reader.anchor()
     try await resumed.engine.resume(record)
+    let afterResume = harness.server.childrenReadCount(for: email)
     try await Task.sleep(for: .milliseconds(100))
     #expect(
-      harness.server.childrenReadCount(for: email) == afterSignIn,
+      harness.server.childrenReadCount(for: email) == afterResume,
       "resume's NULL started a reconciliation")
     #expect(try reader.anchor() == anchor, "resume's NULL moved the journal")
   }

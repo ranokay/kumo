@@ -89,7 +89,8 @@ extension SocketRequest: Codable {
         targetName: try container.decodeIfPresent(String.self, forKey: .targetName)
           ?? name,
         kind: try container.decode(String.self, forKey: .itemKind),
-        path: try container.decodeIfPresent(String.self, forKey: .path)
+        path: try container.decodeIfPresent(String.self, forKey: .path),
+        version: try container.decodeIfPresent(SocketItemVersion.self, forKey: .version)
       )
     case .modify:
       self = .modify(
@@ -145,7 +146,7 @@ extension SocketRequest: Codable {
       try container.encode(kind, forKey: .itemKind)
     case .upload(
       let id, let domain, let item, let template, let parent, let name, let renames,
-      let moves, let targetParent, let targetName, let kind, let path):
+      let moves, let targetParent, let targetName, let kind, let path, let version):
       try container.encode(Kind.upload, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
@@ -159,6 +160,7 @@ extension SocketRequest: Codable {
       try container.encode(targetName, forKey: .targetName)
       try container.encode(kind, forKey: .itemKind)
       try container.encodeIfPresent(path, forKey: .path)
+      try container.encodeIfPresent(version, forKey: .version)
     case .modify(let id, let domain, let item, let parent, let name):
       try container.encode(Kind.modify, forKey: .kind)
       try container.encode(id, forKey: .id)

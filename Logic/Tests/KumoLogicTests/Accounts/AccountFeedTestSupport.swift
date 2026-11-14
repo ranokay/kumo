@@ -34,6 +34,16 @@ extension ForwardingMega {
   func cancelImage(_ kind: MegaImageKind, of handle: MegaHandle) async {
     await inner.cancelImage(kind, of: handle)
   }
+
+  func fingerprint(of url: URL) async throws -> String {
+    try await inner.fingerprint(of: url)
+  }
+
+  func copy(_ handle: MegaHandle, to parent: MegaHandle, as name: String) async throws
+    -> MegaNode
+  {
+    try await inner.copy(handle, to: parent, as: name)
+  }
 }
 
 /// Waits for a row at a slash-separated path below the Cloud Drive root.

@@ -315,6 +315,20 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 - (void)removeNodeWithHandle:(uint64_t)handle
                   completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
 
+/// Copies a node on the server into `parent` under `name`. The SDK resolves
+/// the file the copy replaces by that name when it commits, so a copy under an
+/// existing file's name becomes its new Version and a copy under a free name is
+/// a new file with no Version chain. The answer is the copy's node.
+- (void)copyNodeWithHandle:(uint64_t)handle
+                    parent:(uint64_t)parentHandle
+                      name:(NSString *)name
+                completion:(void (^)(KumoMegaNode *_Nullable node,
+                                     KumoMegaFailure *_Nullable failure))completion;
+
+/// MEGA's fingerprint for the local file, the value a node's `c` attribute
+/// holds: four CRC32s and the file's modification time.
+- (nullable NSString *)fingerprintOfFileAtPath:(NSString *)path;
+
 /// Receives every node-feed event on the SDK thread, including a reload's
 /// `EVENT_RELOADING` and the `NULL` that ends any full fetch. Setting it
 /// replaces the previous handler; the first call installs the listener.
