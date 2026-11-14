@@ -7,6 +7,11 @@ import SQLite3
 enum ItemStoreDatabase {
   static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+  /// Closes a connection the reader opened.
+  static func close(_ handle: OpaquePointer) {
+    sqlite3_close(handle)
+  }
+
   static func open(_ url: URL, readOnly: Bool) throws -> OpaquePointer {
     var handle: OpaquePointer?
     let access = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
