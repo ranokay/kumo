@@ -261,6 +261,10 @@ public enum SocketAnswer: Sendable, Equatable {
   /// so the extension can build the system's collision error
   /// (`NSFileProviderError.h:25-30`, `195`).
   case collision(id: UUID, item: SocketItem)
+  /// The Mac deleted an item MEGA has a newer Version of. `item` is the row's
+  /// current state, which the system needs to put the item back on disk
+  /// (`NSFileProviderError.h:51-54`, `197`; ADR-0005, CONF-7).
+  case deletionRejected(id: UUID, item: SocketItem)
   case uploadFailure(id: UUID, reason: String, code: SocketUploadFailureCode)
 }
 

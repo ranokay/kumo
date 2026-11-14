@@ -50,6 +50,9 @@ struct AppConnection: Sendable {
     /// The name is taken by an item MEGA already has. The extension turns this
     /// into the system's collision error (`NSFileProviderError.h:25-30`).
     case collision(SocketItem)
+    /// The item's latest state, which the extension passes with the system's
+    /// rejected-deletion error (`NSFileProviderError.h:51-54`).
+    case rejectedDeletion(SocketItem)
   }
 
   /// How long a launched Kumo has to put its socket up. The app's socket comes
@@ -152,7 +155,7 @@ struct AppConnection: Sendable {
     case .cancelled:
       throw Failure.cancelled
     case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .modified,
-      .deleted, .uploadFailure, .collision:
+      .deleted, .uploadFailure, .collision, .deletionRejected:
       throw Failure.serverUnreachable
     }
   }
@@ -221,7 +224,7 @@ struct AppConnection: Sendable {
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
     case .failure, .appDescription, .contents, .creationBegun, .thumbnails, .modified,
-      .deleted:
+      .deleted, .deletionRejected:
       throw Failure.serverUnreachable
     }
   }
@@ -268,6 +271,9 @@ struct AppConnection: Sendable {
     case .deleted(let answerID):
       guard answerID == id else { throw Failure.malformedAnswer }
       return
+    case .deletionRejected(let answerID, let item):
+      guard answerID == id else { throw Failure.malformedAnswer }
+      throw Failure.rejectedDeletion(item)
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
     case .failure:

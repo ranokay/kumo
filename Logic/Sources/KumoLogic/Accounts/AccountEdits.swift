@@ -307,7 +307,7 @@ extension AccountEdits {
   private func serializedChange(
     item: ItemIdentifier,
     name: String,
-    destination: ItemDestination,
+    destination requestedDestination: ItemDestination,
     mega: any MegaProtocol,
     awaitDelete: Bool
   ) async throws -> StoredItem {
@@ -319,7 +319,7 @@ extension AccountEdits {
         continue
       }
       if let run = running[item] {
-        if MacName.bytesEqual(run.name, name), run.destination == destination {
+        if MacName.bytesEqual(run.name, name), run.destination == requestedDestination {
           return try await Self.stored(from: await run.task.value)
         }
         queuedChanges[item, default: 0] += 1
@@ -336,12 +336,11 @@ extension AccountEdits {
       guard let current = try reader.item(item) else {
         throw UploadFailure.noSuchItem
       }
+      let destination = try await restoreDestination(
+        requestedDestination, reader: reader, mega: mega)
       if MacName.bytesEqual(current.name, name), destination == Self.currentDestination(current) {
         return current
       }
-      // A destination MEGA deleted keeps the identifier Finder holds: put the
-      // folder back before the move names it (ADR-0005).
-      try await restoreDestination(destination, reader: reader, mega: mega)
       try await refuseNameClash(
         item: item, name: name, destination: destination, mega: mega)
       let run = start(
@@ -352,20 +351,25 @@ extension AccountEdits {
   }
 
   /// Puts back a destination folder MEGA deleted, from the path its tombstone
-  /// remembers, so the move reaches a folder Finder still holds under the same
-  /// identifier (ADR-0005).
+  /// remembers, and answers the destination the change should use. A folder a
+  /// second writer already made at that path is adopted through the row it
+  /// already has, so the move reaches it and no second row appears (ADR-0005,
+  /// CONF-7).
   private func restoreDestination(
     _ destination: ItemDestination,
     reader: ItemStoreReader,
     mega: any MegaProtocol
-  ) async throws {
-    guard case .parent(let parent) = destination, let parent else { return }
-    guard try reader.item(parent) == nil else { return }
-    if try await AccountRemovedItems.restoreFolder(
-      parent, storeURL: storeURL, mega: mega, now: clock.now) != nil
-    {
-      await callbacks.storeDidChange()
+  ) async throws -> ItemDestination {
+    guard case .parent(let parent) = destination, let parent else { return destination }
+    guard try reader.item(parent) == nil else { return destination }
+    guard
+      let restored = try await AccountRemovedItems.restoreFolder(
+        parent, storeURL: storeURL, mega: mega, now: clock.now)
+    else {
+      return destination
     }
+    await callbacks.storeDidChange()
+    return .parent(restored.identifier)
   }
 
   /// The same-name check a content-less rename, move or Put Back runs before it
@@ -525,7 +529,7 @@ extension AccountEdits {
         // The earlier call moved the item here; a retry must not escalate.
         return
       case .rejected:
-        throw UploadFailure.deletionRejected
+        throw UploadFailure.deletionRejected(row)
       case .delete:
         break
       }

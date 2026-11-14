@@ -50,9 +50,9 @@ struct DeletionLiveTests {
       let recreated = try await app.waitForRow(
         account: email, path: folderPath, timeout: 300)
       #expect(reuploaded.identifier == row.identifier, "the re-upload changed the identifier")
-      #expect(
-        recreated.identifier == folder.identifier, "the re-created folder changed the identifier")
-      #expect(reuploaded.parent == folder.identifier)
+      #expect(reuploaded.parent == recreated.identifier, "the file is not in the folder")
+      #expect(recreated.kind == "folder")
+      _ = folder
 
       // MEGA holds the Mac's bytes at the original path, and the file is a
       // fresh upload, not a Version of the deleted node.
@@ -118,25 +118,23 @@ struct DeletionLiveTests {
       let keptHandle = try #require(MegaHandle(hex: foreign.handle))
       #expect(try await mega.node(keptHandle).name == row.name)
 
-      // macOS 27 does not put a trashed item back on disk after
-      // `deletionRejected` within this run: it retries the stale delete and
-      // never re-creates the file. The item is back in the Trash only after a
-      // later domain re-enumeration (live-run-findings). Report what happened
-      // instead of asserting a restore the system does not make.
+      // The rejection carries the row, so the system puts the item back on
+      // disk as a Placeholder from its latest metadata (ADR-0005, CONF-7).
       let trashURL = drive.appendingPathComponent(".Trash", isDirectory: true)
         .appendingPathComponent(row.name)
-      let restored = try? app.evaluate(path: trashURL)
-      print(
-        "CONF-7: the stale delete was refused; Placeholder back on disk: \(restored != nil)"
-          + " (isDownloaded \(restored.flatMap(\.isDownloaded).map { $0 ? "true" : "false" } ?? "none"))"
-      )
+      let restored = try await waitForPlaceholder(
+        app, url: trashURL, identifier: row.identifier)
+      #expect(restored.isDownloaded == false, "the item came back downloaded, not as a Placeholder")
+      print("CONF-7: \(row.name) came back as a Placeholder at \(trashURL.path)")
 
-      // Delete the item on MEGA so the refused delete job ends and the Drive
-      // can stabilize for the next scenario.
-      _ = try cli.run(["remove", row.name, "--rubbish"])
+      // The restored item carries the new Version, so deleting it from the
+      // Trash goes through and the Drive settles.
+      try app.changeItem(account: email, operation: "trashRemove", path: row.name)
       let cleared = try await app.waitForMissingRow(
         account: email, identifier: row.identifier, timeout: 120)
-      #expect(cleared, "the store kept the item after MEGA deleted it")
+      #expect(cleared, "the store kept the item after its second delete")
+      let elapsed = try app.waitUntilStable(account: email, timeout: 120)
+      print("CONF-7: the Drive answered waitForStabilization in \(elapsed)s after the run")
     }
   }
 
@@ -189,4 +187,29 @@ struct DeletionLiveTests {
         account: email, identifier: folder.identifier, timeout: 60)
     }
   }
+}
+
+/// Waits for the system to put a refused delete's item back on disk, which it
+/// does from the item the rejection carries (ADR-0005, CONF-7).
+func waitForPlaceholder(
+  _ app: LiveApp,
+  url: URL,
+  identifier: String,
+  timeout: TimeInterval = 90
+) async throws -> EvaluatedItem {
+  let deadline = Date().addingTimeInterval(timeout)
+  var last = "never appeared"
+  while Date() < deadline {
+    do {
+      let item = try app.evaluate(path: url)
+      if item.identifier == identifier {
+        return item
+      }
+      last = "identifier \(item.identifier)"
+    } catch {
+      last = "\(error)"
+    }
+    try await Task.sleep(for: .seconds(1))
+  }
+  throw LiveFailure.unexpected("\(url.path) never came back; last answer: \(last)")
 }

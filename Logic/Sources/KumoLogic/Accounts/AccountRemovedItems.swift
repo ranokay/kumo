@@ -40,6 +40,14 @@ enum AccountRemovedItems {
     }
     let node = try await folderNode(
       named: removed.name, in: parentHandle, mega: mega)
+    // A row the change feed already wrote for this folder is the folder: use
+    // it rather than write a second row for the same handle, which Finder
+    // would show as two folders (ADR-0005, CONF-7).
+    if let claimed = try ItemStoreReader(url: storeURL).item(handle: node.handle),
+      claimed.kind == .folder
+    {
+      return claimed
+    }
     let row = try ItemStoreWriter(url: storeURL).commitUpload(
       identifier: identifier,
       node: node,

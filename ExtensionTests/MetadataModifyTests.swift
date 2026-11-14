@@ -144,6 +144,44 @@ struct MetadataModifyTests {
     #expect(request.recursive)
   }
 
+  @Test("CONF-7: a refused permanent delete carries the item the system restores")
+  func aRejectedDeletionCarriesTheItem() async throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let row = SocketItem(
+      identifier: fixture.fileIdentifier.hex,
+      name: "budget.csv",
+      kind: "file",
+      handle: fixture.file.handle.hex,
+      metadata: SocketItemMetadata(
+        parent: nil,
+        size: 76,
+        creationDate: 1_800_000_000,
+        modificationDate: 1_800_000_001,
+        inTrash: true
+      )
+    )
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: .init(answersDeletionRejectedItem: row)
+    )
+    defer { app.stop() }
+
+    let error = await fixture.delete(NSFileProviderItemIdentifier(fixture.fileIdentifier.hex))
+    let providerError = try #require(error as? NSError)
+    #expect(providerError.domain == NSFileProviderErrorDomain)
+    #expect(providerError.code == NSFileProviderError.deletionRejected.rawValue)
+    // The header says this code is built with the item, and the system
+    // re-creates the item from it.
+    let carried = try #require(
+      providerError.userInfo[NSFileProviderErrorItemKey] as? FileProviderItem)
+    #expect(carried.itemIdentifier.rawValue == fixture.fileIdentifier.hex)
+    #expect(carried.filename == "budget.csv")
+    #expect(app.deleteRequests.first?.item == fixture.fileIdentifier.hex)
+  }
+
   @Test("MOVE-3: a non-empty folder's refusal reaches Finder as directoryNotEmpty")
   func aDirectoryNotEmptyRefusalMaps() async throws {
     let fixture = try ExtensionFixture()

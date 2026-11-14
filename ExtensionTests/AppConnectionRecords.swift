@@ -8,6 +8,9 @@ struct FakeExtensionOptions: Sendable {
   var holdsUpload = false
   var answersUploadFailure: SocketUploadFailureCode?
   var answersDeleteFailure: SocketUploadFailureCode?
+  /// The row a delete answers as a refused deletion, so the extension has an
+  /// item to give the system (ADR-0005, CONF-7).
+  var answersDeletionRejectedItem: SocketItem?
   /// The item a create or modify call answers with as the existing name clash.
   var answersCollision: SocketItem?
 }

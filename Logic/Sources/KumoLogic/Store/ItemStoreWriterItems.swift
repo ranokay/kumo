@@ -58,19 +58,6 @@ extension ItemStoreWriter {
       let delete = try ItemStoreDatabase.prepare(
         handle, "DELETE FROM items WHERE identifier = ?")
       defer { sqlite3_finalize(delete) }
-      let tombstone = try ItemStoreDatabase.prepare(
-        handle,
-        """
-        INSERT INTO tombstones (
-          identifier, sequence, deleted_at, name, parent_identifier, kind
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(identifier) DO UPDATE SET
-          sequence = excluded.sequence, deleted_at = excluded.deleted_at,
-          name = excluded.name, parent_identifier = excluded.parent_identifier,
-          kind = excluded.kind
-        """
-      )
-      defer { sqlite3_finalize(tombstone) }
 
       while let next = pending.popLast() {
         let children = try childIdentifiers(of: next, in: handle)
@@ -86,16 +73,8 @@ extension ItemStoreWriter {
         if removed {
           deleted = true
           sequence += 1
-          ItemStoreDatabase.bind(tombstone, 1, next.hex)
-          ItemStoreDatabase.bind(tombstone, 2, Int64(sequence))
-          ItemStoreDatabase.bind(tombstone, 3, Int64(Self.seconds(now)))
-          ItemStoreDatabase.bindOptional(tombstone, 4, row?.name)
-          ItemStoreDatabase.bindOptional(tombstone, 5, row?.parent?.hex)
-          ItemStoreDatabase.bindOptional(
-            tombstone, 6, row.map { $0.kind == .folder ? "folder" : "file" })
-          _ = try ItemStoreDatabase.step(tombstone, in: handle)
-          sqlite3_reset(tombstone)
-          sqlite3_clear_bindings(tombstone)
+          try Self.recordTombstone(
+            identifier: next, removed: row, sequence: sequence, now: now, in: handle)
         }
         pending.append(contentsOf: children)
       }

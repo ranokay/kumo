@@ -121,39 +121,44 @@ reload belongs in these scenarios.
 
 From the run for [Moves and deletions on both sides never discard an edit](https://github.com/ranokay/kumo/issues/69).
 
-CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T19-19-40Z-live`, and
-`2026-11-14T18-32-35Z-live`):
+CONF-7 and CONF-8 passed live on 2026-11-14 (`build/live/2026-11-14T19-45-31Z-live`, and
+`2026-11-14T19-19-40Z-live` and `18-32-35Z-live`):
 
 - CONF-7, a save against a permanent deletion. A folder and the file inside it
   were placed through the app, `upload-commit` held the Mac's save, and
   `kumo-mega remove` then deleted the folder and the file for good. Releasing
   the save answered its call with `noSuchItem`, and fileproviderd sent the
   edited file back as a create:
-  `extension received a create identifier=d4215312938dbf20 name=conf7-46803ADD.txt flag=false flag=true`
-  (`kumo-window.log:2012`). Kumo reused the deleted identifier and re-created
-  the folder under `c9cfd31f3285083e`, the identifier Finder held. The store row,
-  `kumo-mega list` and `download` all showed the Mac's bytes at the original
-  path, and `versions` showed the re-upload is a new file, not a Version of the
-  deleted node. The create's template is the deleted item's identifier and its
-  parent is the deleted folder's identifier, which is why the tombstone path
-  (`tombstones.name` and `parent_identifier`) is enough to rebuild the folder.
+  `extension received a create identifier=0d5ed1b9a974563e name=conf7-2903C8A7.txt flag=false flag=true`
+  (`kumo-window.log:1641`). Kumo reused the deleted identifier and re-created
+  the folder at its path. The store row, `kumo-mega list` and `download` all
+  showed the Mac's bytes at the original path, and `versions` showed the
+  re-upload is a new file, not a Version of the deleted node. The create's
+  template is the deleted item's identifier and its parent is the deleted
+  folder's identifier, which is why the tombstone path (`tombstones.name` and
+  `parent_identifier`) is enough to rebuild the folder. When a second writer
+  already made a folder at that path, the restore uses the row that folder
+  already has rather than writing a second row for its handle.
 - CONF-7, a permanent delete after a newer Version. With the working-set signal
   held, `kumo-mega version <name> <file> --rubbish` gave a trashed file a new
   Version, and a delete from the Trash arrived with Finder's older version. The
-  app answered `deletionRejected` at 20:33:27, 20:33:32 and later
-  (`kumo-dev.log`), and kept the row and MEGA's node: no bytes were lost. macOS
-  27 did not put the item back on disk during the run, though. `fileproviderctl
-  evaluate` found nothing at the domain's `.Trash/<name>` for 90 seconds, and
-  fileproviderd kept retrying the refused delete. Four earlier runs
-  (`2026-11-14T18-06-18Z-live`, `18-17-53`, `18-26-53`) showed the same, and the
-  refused item from the first of them appeared in the domain's `.Trash` only
-  after `live-reset` removed and re-added the domain. So the file comes back as
-  a Placeholder only across a domain re-enumeration, not within the run, and a
-  refused delete leaves the Drive's `waitForStabilization` unanswered until the
-  item is gone or the domain is reset. Kumo signals nothing on a rejection; a
-  working-set signal and a `.trashContainer` signal were both tried in those
-  runs and neither restored the item.
-- CONF-8: `rm` of a folder holding `unseen-45FF1A.txt`, a file the test CLI
+  app answered `deletionRejected` with the row's current item
+  (`kumo-dev.log:272`, `app sent refused deletion … identifier=775d8309c36a473b`),
+  and the system put the item back on disk:
+  `CONF-7: conf7delete-846E2645.txt came back as a Placeholder at …/.Trash/…`,
+  and `waitForStabilization` then answered in 1.2 s. The test deleted the
+  restored item from the Trash, which carried the new Version and went through.
+  The six earlier runs (`2026-11-14T18-06-18Z-live` through `19-15-59`) built
+  the error as a bare `NSFileProviderError.deletionRejected`, and the Placeholder
+  never came back: `fileproviderctl evaluate` found nothing at `.Trash/<name>`
+  for 90 s, fileproviderd kept retrying the stale delete, and the Drive's
+  `waitForStabilization` went unanswered while the item stayed in the bin. The
+  header says to build this code with
+  `fileProviderErrorForRejectedDeletionOfItem:` so the system has the item's
+  latest metadata (`NSFileProviderError.h:51-54`, `197`), and that is what fixed
+  it. Signals were not the cause: a working-set signal and a `.trashContainer`
+  signal were both tried without the item and restored nothing.
+- CONF-8: `rm` of a folder holding `unseen-C844EA.txt`, a file the test CLI
   added so no Finder window had enumerated it, moved the folder to the Rubbish
   Bin. `kumo-mega rubbish` listed the folder, `node` still answered for the
   child with the folder as its parent, and the store kept the child's row, so

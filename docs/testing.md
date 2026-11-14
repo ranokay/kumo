@@ -173,16 +173,15 @@ CONF-6 are Logic only. What the run settled:
 - A working-set deletion that meets a local edit arrives as `createItem` with
   `NSFileProviderCreateItemDeletionConflicted`, its template is the deleted
   item's identifier, and its parent is the deleted folder's identifier. Kumo
-  re-creates the folder from its tombstone under the identifier Finder holds,
-  then uploads the file, so the edit lands at its old path (CONF-7).
-- `deletionRejected` keeps the row and MEGA's node, but macOS 27 does not put a
-  trashed item back on disk during the run: fileproviderd retries the refused
-  delete, the item waits in the bin, and `waitForStabilization` goes unanswered
-  while it does. The item comes back as a Placeholder only across a domain
-  re-enumeration, such as `mise run live-reset`, and a live test that leaves one
-  in the bin blocks the next run's first wait. CONF-7's live test therefore asserts the refusal and the kept
-  bytes, and prints whether the Placeholder returned; the restoration itself is
-  not proven within a run.
+  re-creates the folder from its tombstone, then uploads the file, so the edit
+  lands at its old path. A folder a second writer already made at that path is
+  used through the row it already has (CONF-7).
+- A permanent delete from the Trash whose version moved on answers
+  `deletionRejected` built with `fileProviderErrorForRejectedDeletionOfItem:`
+  and the row's current item (`NSFileProviderError.h:51-54`, `197`). The system
+  then puts the item back on disk as a Placeholder and the Drive answers
+  `waitForStabilization`; without the item in the error it stays off disk and
+  retries the delete. CONF-7's live test checks both.
 - A recursive `rm` of a folder holding a file the Mac never saw only moves the
   folder to the Rubbish Bin; the child keeps its row and its node (CONF-8).
 

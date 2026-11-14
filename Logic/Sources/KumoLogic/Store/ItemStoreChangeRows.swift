@@ -125,27 +125,8 @@ extension ItemStoreChangeApplication {
     try ItemStoreDatabase.execute(
       handle,
       "DELETE FROM items WHERE identifier = \(Self.quoted(identifier.hex))")
-    let tombstone = try ItemStoreDatabase.prepare(
-      handle,
-      """
-      INSERT INTO tombstones (
-        identifier, sequence, deleted_at, name, parent_identifier, kind
-      ) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(identifier) DO UPDATE SET
-        sequence = excluded.sequence, deleted_at = excluded.deleted_at,
-        name = excluded.name, parent_identifier = excluded.parent_identifier,
-        kind = excluded.kind
-      """
-    )
-    defer { sqlite3_finalize(tombstone) }
-    ItemStoreDatabase.bind(tombstone, 1, identifier.hex)
-    ItemStoreDatabase.bind(tombstone, 2, Int64(sequence))
-    ItemStoreDatabase.bind(tombstone, 3, ItemStoreWriter.seconds(now))
-    ItemStoreDatabase.bindOptional(tombstone, 4, removed?.name)
-    ItemStoreDatabase.bindOptional(tombstone, 5, removed?.parent?.hex)
-    ItemStoreDatabase.bindOptional(
-      tombstone, 6, removed.map { $0.kind == .folder ? "folder" : "file" })
-    _ = try ItemStoreDatabase.step(tombstone, in: handle)
+    try ItemStoreWriter.recordTombstone(
+      identifier: identifier, removed: removed, sequence: sequence, now: now, in: handle)
   }
 
   /// The row a delete removes, so its path goes with the tombstone. A row that

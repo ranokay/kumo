@@ -255,8 +255,8 @@ public struct ExtensionRequestRouter: Sendable {
       return .collision(id: id, item: SocketItem(existing))
     case UploadFailure.noSuchItem:
       return .uploadFailure(id: id, reason: String(describing: error), code: .noSuchItem)
-    case UploadFailure.deletionRejected:
-      return .uploadFailure(id: id, reason: String(describing: error), code: .deletionRejected)
+    case UploadFailure.deletionRejected(let item):
+      return .deletionRejected(id: id, item: SocketItem(item))
     case UploadFailure.serverUnreachable, UploadFailure.busy:
       return .uploadFailure(id: id, reason: String(describing: error), code: .serverUnreachable)
     case UploadFailure.notSignedIn, MegaError.notSignedIn, MegaError.sessionExpired:

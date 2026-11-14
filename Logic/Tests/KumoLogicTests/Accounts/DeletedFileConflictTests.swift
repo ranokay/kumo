@@ -94,7 +94,8 @@ struct DeletedFileConflictTests {
     try? await client.logout()
   }
 
-  @Test("CONF-7: a deletion-conflicted create re-creates the folder and keeps the identifier")
+  @Test(
+    "CONF-7: a deletion-conflicted create re-creates the folder and keeps the file\'s identifier")
   func aDeletionConflictedCreateRestoresTheFolder() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -118,10 +119,11 @@ struct DeletedFileConflictTests {
 
     #expect(pending.identifier == budget.identifier, "the create minted a new identifier")
     let folder = try #require(
-      try context.reader.item(reports.identifier), "the folder was not re-created")
+      try context.reader.item(at: ["Documents", reports.name]),
+      "the folder was not re-created")
     #expect(folder.kind == .folder)
     #expect(folder.parent == context.documents.identifier)
-    #expect(try context.reader.removedItem(reports.identifier) == nil, "the folder is a tombstone")
+    #expect(try context.reader.removedItem(folder.identifier) == nil, "the folder is a tombstone")
 
     let staged = try stageUpload(
       Data("the Mac's edit".utf8), for: pending.identifier, in: harness)
@@ -135,7 +137,7 @@ struct DeletedFileConflictTests {
     )
 
     #expect(row.identifier == budget.identifier)
-    #expect(row.parent == reports.identifier)
+    #expect(row.parent == folder.identifier)
     let node = try await client.node(row.handle)
     #expect(node.parent == folder.handle)
     let children = try await client.children(of: folder.handle)
@@ -161,9 +163,10 @@ struct DeletedFileConflictTests {
     )
 
     let folder = try #require(
-      try context.reader.item(reports.identifier), "the folder was not re-created")
+      try context.reader.item(at: ["Documents", reports.name]),
+      "the folder was not re-created")
     #expect(folder.parent == context.documents.identifier)
-    #expect(row.parent == reports.identifier)
+    #expect(row.parent == folder.identifier)
     let node = try await client.node(versioned.handle)
     #expect(node.parent == folder.handle)
     try? await client.logout()
@@ -248,7 +251,11 @@ struct DeletedFileConflictTests {
       )
     }
 
-    #expect(error as? UploadFailure == .deletionRejected, "the delete answered \(error as Any)")
+    if case .deletionRejected? = error as? UploadFailure {
+      // The rejection carries the row the system needs to put the item back.
+    } else {
+      Issue.record("the delete answered \(error as Any)")
+    }
     let row = try #require(try context.reader.item(budget.identifier), "the row went")
     #expect(row.inTrash)
     #expect(row.handle == foreign.handle)

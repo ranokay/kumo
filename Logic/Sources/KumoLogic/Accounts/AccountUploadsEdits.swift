@@ -131,6 +131,23 @@ extension AccountUploads {
     return committed
   }
 
+  /// The folder a creation uploads into. The pending row already names it, so
+  /// a call naming the folder Finder had when it issued the create still lands
+  /// in the folder the restore adopted, even though that folder's identifier
+  /// is the second writer's (ADR-0005, CONF-7).
+  static func creationDestination(
+    _ request: UploadRequest,
+    reader: ItemStoreReader
+  ) throws -> ItemDestination {
+    guard case .parent(let parent) = request.targetDestination, let parent,
+      try reader.item(parent) == nil,
+      let recorded = try reader.pendingUpload(identifier: request.item)?.parent
+    else {
+      return request.targetDestination
+    }
+    return .parent(recorded)
+  }
+
   /// The row the save replaces. A file MEGA deleted forever has none: the
   /// staged record an earlier attempt left is dropped and the call answers
   /// `noSuchItem`, so the system re-creates the local edit (CONF-7).

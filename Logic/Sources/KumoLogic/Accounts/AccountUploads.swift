@@ -30,9 +30,10 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   /// The item is gone, so the rename, move or save has nothing to apply. The
   /// system answers a save with a `createItem` for the local edit (ADR-0005).
   case noSuchItem
-  /// The Mac deleted an item the provider has a newer Version of, so the
-  /// system puts it back on disk (ADR-0005, CONF-7).
-  case deletionRejected
+  /// The Mac deleted an item the provider has a newer Version of. The row is
+  /// the item's latest state, which the system needs to put it back on disk
+  /// (`NSFileProviderError.h:51-54`, ADR-0005, CONF-7).
+  case deletionRejected(StoredItem)
 
   public var description: String {
     switch self {
@@ -406,11 +407,15 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     mega: any MegaProtocol? = nil
   ) async throws -> PendingUpload {
     let reader = ItemStoreReader(url: storeURL)
-    if let parent, try reader.item(parent) == nil, let mega,
-      try await AccountRemovedItems.restoreFolder(
-        parent, storeURL: storeURL, mega: mega, now: clock.now) != nil
+    var parent = parent
+    if let named = parent, try reader.item(named) == nil, let mega,
+      let restored = try await AccountRemovedItems.restoreFolder(
+        named, storeURL: storeURL, mega: mega, now: clock.now)
     {
+      // The folder comes back, or is the one a second writer already made, so
+      // the pending row names the identifier the store actually holds.
       await callbacks.storeDidChange()
+      parent = restored.identifier
     }
     try validateParent(parent, reader: reader)
     guard !name.isEmpty else { throw UploadFailure.itemMissing }
@@ -794,10 +799,11 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       baseDestination = targetDestination
       baseName = marker.node.name
     } else {
-      try validateTarget(request.targetDestination, reader: reader)
-      targetDestination = request.targetDestination
+      let destination = try Self.creationDestination(request, reader: reader)
+      try validateTarget(destination, reader: reader)
+      targetDestination = destination
       targetName = request.targetName
-      baseDestination = request.targetDestination
+      baseDestination = destination
       baseName = request.targetName
     }
     let target = try Self.target(

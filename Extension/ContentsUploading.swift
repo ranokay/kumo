@@ -409,6 +409,13 @@ func uploadError(_ error: any Error) -> any Error {
     // existing item is what tells the system which item it met.
     return NSError.fileProviderErrorForCollision(
       with: FileProviderItem(ItemPresentation.present(item.stored)))
+  case AppConnection.Failure.rejectedDeletion(let item):
+    // The header says this code is built with
+    // `fileProviderErrorForRejectedDeletionOfItem:`, and the system re-creates
+    // the item from the item the error carries (`NSFileProviderError.h:51-54`,
+    // `NSFileProviderReplicatedExtension.h:805-812`).
+    return NSError.fileProviderErrorForRejectedDeletion(
+      of: FileProviderItem(ItemPresentation.present(item.stored)))
   case AppConnection.Failure.uploadFailed(let code):
     switch code {
     case .serverUnreachable:
