@@ -13,40 +13,34 @@ public struct StagedEdit: Sendable, Equatable {
   /// The content the staged transfer holds.
   public let stamp: UploadStamp
   /// The staged node's MEGA handle, once its transfer finished.
-  public let stagedHandle: MegaHandle?
+  public private(set) var stagedHandle: MegaHandle?
   /// The Conflicted copy's name, decided by the second check.
-  public let copyName: String?
+  public private(set) var copyName: String?
   /// The second check found a conflict.
-  public let conflicted: Bool
+  public private(set) var conflicted: Bool
   /// The folder the copy commits into, or the Rubbish Bin.
-  public let target: ItemDestination
+  public private(set) var target: ItemDestination
   /// The cloud version a conflict kept, for the row published after the rename.
-  public let cloudHandle: MegaHandle?
+  public private(set) var cloudHandle: MegaHandle?
   /// The edit committed; the staged node only waits for its delete.
-  public let committed: Bool
+  public private(set) var committed: Bool
   public let createdAt: Date
 
-  public init(  // NOSONAR: the record's columns travel together.
+  public init(
     identifier: ItemIdentifier,
     name: String,
     stamp: UploadStamp,
-    stagedHandle: MegaHandle? = nil,
-    copyName: String? = nil,
-    conflicted: Bool = false,
-    target: ItemDestination = .parent(nil),
-    cloudHandle: MegaHandle? = nil,
-    committed: Bool = false,
     createdAt: Date
   ) {
     self.identifier = identifier
     self.name = name
     self.stamp = stamp
-    self.stagedHandle = stagedHandle
-    self.copyName = copyName
-    self.conflicted = conflicted
-    self.target = target
-    self.cloudHandle = cloudHandle
-    self.committed = committed
+    self.stagedHandle = nil
+    self.copyName = nil
+    self.conflicted = false
+    self.target = .parent(nil)
+    self.cloudHandle = nil
+    self.committed = false
     self.createdAt = createdAt
   }
 
@@ -57,34 +51,38 @@ public struct StagedEdit: Sendable, Equatable {
 
   /// The same row with another staged handle.
   public func with(stagedHandle: MegaHandle) -> StagedEdit {
-    StagedEdit(
-      identifier: identifier, name: name, stamp: stamp,
-      stagedHandle: stagedHandle, copyName: copyName, conflicted: conflicted,
-      target: target, cloudHandle: cloudHandle, committed: committed,
-      createdAt: createdAt)
+    var row = self
+    row.stagedHandle = stagedHandle
+    return row
+  }
+
+  /// The same row with the destination a copy would commit into.
+  public func with(target: ItemDestination) -> StagedEdit {
+    var row = self
+    row.target = target
+    return row
   }
 
   /// The same row with the second check's decision.
   public func with(
-    copyName: String,
+    copyName: String?,
     conflicted: Bool,
     target: ItemDestination,
     cloudHandle: MegaHandle?
   ) -> StagedEdit {
-    StagedEdit(
-      identifier: identifier, name: name, stamp: stamp,
-      stagedHandle: stagedHandle, copyName: copyName, conflicted: conflicted,
-      target: target, cloudHandle: cloudHandle, committed: committed,
-      createdAt: createdAt)
+    var row = self
+    row.copyName = copyName
+    row.conflicted = conflicted
+    row.target = target
+    row.cloudHandle = cloudHandle
+    return row
   }
 
   /// The same row, marked committed.
   public var committedEdit: StagedEdit {
-    StagedEdit(
-      identifier: identifier, name: name, stamp: stamp,
-      stagedHandle: stagedHandle, copyName: copyName, conflicted: conflicted,
-      target: target, cloudHandle: cloudHandle, committed: true,
-      createdAt: createdAt)
+    var row = self
+    row.committed = true
+    return row
   }
 }
 
@@ -384,7 +382,7 @@ enum ItemStoreStagedEdits {
       throw ItemStoreError.corruptedRow("a staged edit is corrupt")
     }
     let inTrash = ItemStoreDatabase.int64(select, 8) != 0
-    return StagedEdit(
+    let row = StagedEdit(
       identifier: identifier,
       name: name,
       stamp: UploadStamp(
@@ -392,17 +390,19 @@ enum ItemStoreStagedEdits {
         modifiedMilliseconds: ItemStoreDatabase.isNull(select, 3)
           ? nil : ItemStoreDatabase.int64(select, 3)
       ),
-      stagedHandle: ItemStoreDatabase.text(select, 4).flatMap(MegaHandle.init(hex:)),
+      createdAt: Date(
+        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 11)))
+    )
+    .with(
       copyName: ItemStoreDatabase.text(select, 5),
       conflicted: ItemStoreDatabase.int64(select, 6) != 0,
       target: inTrash
         ? .trash
         : .parent(ItemStoreDatabase.text(select, 7).flatMap(ItemIdentifier.init(hex:))),
-      cloudHandle: ItemStoreDatabase.text(select, 9).flatMap(MegaHandle.init(hex:)),
-      committed: ItemStoreDatabase.int64(select, 10) != 0,
-      createdAt: Date(
-        timeIntervalSince1970: TimeInterval(ItemStoreDatabase.int64(select, 11)))
-    )
+      cloudHandle: ItemStoreDatabase.text(select, 9).flatMap(MegaHandle.init(hex:)))
+    let staged = ItemStoreDatabase.text(select, 4).flatMap(MegaHandle.init(hex:))
+    let withHandle = staged.map { row.with(stagedHandle: $0) } ?? row
+    return ItemStoreDatabase.int64(select, 10) != 0 ? withHandle.committedEdit : withHandle
   }
 }
 

@@ -66,7 +66,7 @@ final class ItemStoreChangeApplication {
       guard change.node.handle != staging, change.node.parent != staging else { return false }
       // A recreated staging folder's creation change can arrive before the
       // store records its new handle, so its reserved name keeps it out too.
-      if change.node.kind == .folder, change.node.name == AccountStaging.folderName,
+      if change.node.kind == .folder, AccountStaging.isFolderName(change.node.name),
         change.node.parent == root
       {
         return false

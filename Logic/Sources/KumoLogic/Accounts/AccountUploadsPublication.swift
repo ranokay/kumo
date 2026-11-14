@@ -18,23 +18,37 @@ extension AccountUploads {
   func publishCloudVersion(item: ItemIdentifier) async {
     defer {
       publicationTasks[item] = nil
-      // Every exit ends the hold: the publisher's fresh MEGA read, or the
-      // deletion of the pending row, is the authority from here.
+      // Every exit ends the hold. Its held changes go back to the applier, so
+      // one that arrived between the fresh read and here is never lost.
       if let hold = cloudHolds.removeValue(forKey: item) {
-        _ = claims.endHold(hold)
+        let held = claims.endHold(hold)
+        callbacks.releaseHeld(held)
       }
     }
     let reader = ItemStoreReader(url: storeURL)
     guard
       let pending = (try? reader.pendingCloudVersions())?.first(where: {
         $0.identifier == item
-      })
+      }),
+      await waitForCopyRename(item: item, pending: pending, reader: reader),
+      let mega
     else {
       return
     }
+    await publishResolved(item: item, pending: pending, reader: reader, mega: mega)
+  }
+
+  /// Waits until the copy's file no longer holds the cloud version's name. A
+  /// copy that is gone or in the Trash cannot collide, so it answers at once.
+  /// A cancelled publication answers false.
+  func waitForCopyRename(
+    item: ItemIdentifier,
+    pending: PendingCloudVersion,
+    reader: ItemStoreReader
+  ) async -> Bool {
     var delay: TimeInterval = 0.1
     while true {
-      if Task.isCancelled { return }
+      if Task.isCancelled { return false }
       let copy: StoredItem?
       do {
         copy = try reader.item(item)
@@ -44,25 +58,55 @@ extension AccountUploads {
         continue
       }
       if copy == nil || copy?.conflictedCopy == false || copy?.inTrash == true {
-        break
+        return true
       }
       let name = await fileProvider.localName(
         driveIdentifier: domainIdentifier, itemIdentifier: item.hex)
       if let name, name != pending.cloudName {
-        break
+        return true
       }
       do {
         try await clock.sleep(for: delay)
       } catch {
-        return
+        return false
       }
       delay = min(delay * 2, 5)
     }
-    guard let mega else { return }
-    guard let cloud = await latestCloudNode(pending.cloudHandle, mega: mega) else {
-      try? ItemStoreWriter(url: storeURL).deletePendingCloudVersion(identifier: item)
-      return
+  }
+
+  /// Resolves the pending version and writes its row. A read that fails for
+  /// another reason keeps the pending row: it is not a gone cloud version, and
+  /// the next attempt or launch publishes it.
+  func publishResolved(
+    item: ItemIdentifier,
+    pending: PendingCloudVersion,
+    reader: ItemStoreReader,
+    mega: any MegaProtocol
+  ) async {
+    var attempt = 0
+    while true {
+      if Task.isCancelled { return }
+      switch await resolveCloudVersion(pending, mega: mega) {
+      case .gone:
+        try? ItemStoreWriter(url: storeURL).deletePendingCloudVersion(identifier: item)
+        return
+      case .retry:
+        attempt += 1
+        guard attempt < 5 else { return }
+        do {
+          try await clock.sleep(for: min(pow(2, TimeInterval(attempt)), 30))
+        } catch {
+          return
+        }
+      case .node(let cloud):
+        await publish(cloud, item: item, reader: reader)
+        return
+      }
     }
+  }
+
+  /// Writes the resolved cloud version's row and requests its download.
+  func publish(_ cloud: MegaNode, item: ItemIdentifier, reader: ItemStoreReader) async {
     let target = (try? destination(of: cloud, reader: reader)) ?? .parent(nil)
     guard
       let published = try? ItemStoreWriter(url: storeURL).adoptNode(
@@ -81,18 +125,59 @@ extension AccountUploads {
     )
   }
 
-  /// The cloud version's current node: a later Version written while the copy
-  /// waited wins, as UPLOAD-7 requires.
-  func latestCloudNode(_ handle: MegaHandle, mega: any MegaProtocol) async -> MegaNode? {
-    guard var node = try? await mega.node(handle) else { return nil }
+  /// What the pending cloud version resolves to now.
+  enum CloudResolution: Sendable {
+    case node(MegaNode)
+    case gone
+    /// A read failed; the pending row stays for another attempt.
+    case retry
+  }
+
+  /// The cloud version's current node. With versioning under way, a later
+  /// Version written while the copy waited wins (UPLOAD-7). With versioning
+  /// off the pending node is gone and the file under the recorded name is the
+  /// replacement. A read that fails for any reason but `nodeNotFound` is
+  /// retried, never treated as a deletion.
+  func resolveCloudVersion(
+    _ pending: PendingCloudVersion,
+    mega: any MegaProtocol
+  ) async -> CloudResolution {
+    var node: MegaNode?
+    do {
+      node = try await mega.node(pending.cloudHandle)
+    } catch MegaError.nodeNotFound {
+      node = nil
+    } catch {
+      return .retry
+    }
+    if node == nil {
+      do {
+        let children = try await mega.children(of: pending.cloudParent)
+        node = children.first {
+          $0.kind == .file && MacName.isSame($0.name, pending.cloudName)
+        }
+      } catch MegaError.nodeNotFound {
+        return .gone
+      } catch {
+        return .retry
+      }
+    }
+    guard var current = node else { return .gone }
     // Each newer Version re-parents the one it replaced, so follow the chain
     // until the node that sits in the folder.
-    while let parent = node.parent, let parentNode = try? await mega.node(parent),
-      parentNode.kind == .file
-    {
-      node = parentNode
+    while let parent = current.parent {
+      let parentNode: MegaNode
+      do {
+        parentNode = try await mega.node(parent)
+      } catch MegaError.nodeNotFound {
+        break
+      } catch {
+        return .retry
+      }
+      guard parentNode.kind == .file else { break }
+      current = parentNode
     }
-    return node
+    return .node(current)
   }
 
   /// Stops the running publications, for shutdown. Their pending rows stay
@@ -102,9 +187,11 @@ extension AccountUploads {
       task.cancel()
     }
     publicationTasks.removeAll()
-    // A task cancelled before it ran never reached its own cleanup.
+    // A task cancelled before it ran never reached its own cleanup; its held
+    // changes still belong to the feed.
     for hold in cloudHolds.values {
-      _ = claims.endHold(hold)
+      let held = claims.endHold(hold)
+      callbacks.releaseHeld(held)
     }
     cloudHolds.removeAll()
   }

@@ -275,6 +275,14 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   var publicationTasks: [ItemIdentifier: Task<Void, Never>] = [:]
   /// The feed hold each pending cloud version owns until publication.
   var cloudHolds: [ItemIdentifier: UUID] = [:]
+  /// Items whose copy is being committed, so a newer save or a delete waits
+  /// for the row instead of racing the older copy.
+  var committing: Set<ItemIdentifier> = []
+  var commitWaiters: [ItemIdentifier: [CheckedContinuation<Void, Never>]] = [:]
+  /// The items whose current upload made the Conflicted copy. The row's
+  /// lifetime flag cannot stand in: a later save of the copy is an ordinary
+  /// save whose rename still applies.
+  var committedConflict: Set<ItemIdentifier> = []
   #if KUMO_DEBUG
     /// The staged run's stop point, for CONF-2's deterministic edit.
     var stopPoints: DebugStopPoints?
@@ -331,6 +339,45 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
 
   func setMega(_ client: any MegaProtocol) {
     mega = client
+  }
+
+  /// Registers an item whose copy is being committed.
+  func beginCommit(_ item: ItemIdentifier) {
+    committing.insert(item)
+  }
+
+  /// Ends the registration and lets the waiters through.
+  func endCommit(_ item: ItemIdentifier) {
+    committing.remove(item)
+    for waiter in commitWaiters.removeValue(forKey: item) ?? [] {
+      waiter.resume()
+    }
+  }
+
+  /// Runs a copy's commit with the item registered, so a newer save or a
+  /// delete waits for its row instead of racing the copy.
+  func commitRegistered(
+    _ item: ItemIdentifier,
+    _ body: () async throws -> StoredItem
+  ) async rethrows -> StoredItem {
+    beginCommit(item)
+    do {
+      let row = try await body()
+      endCommit(item)
+      return row
+    } catch {
+      endCommit(item)
+      throw error
+    }
+  }
+
+  /// Waits until no copy of the item is being committed.
+  func awaitCommit(_ item: ItemIdentifier) async {
+    while committing.contains(item) {
+      await withCheckedContinuation { continuation in
+        commitWaiters[item, default: []].append(continuation)
+      }
+    }
   }
 
   /// Records a creation before the extension clones its content, or returns the

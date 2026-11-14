@@ -166,9 +166,11 @@ struct ConflictedCopyTests {
     #expect(
       row.name == ConflictedCopyName.name(original: "renamed-by-the-mac.csv", stamp: stamp),
       "the copy ignored the Mac's rename: \(row.name)")
-    // The cloud version keeps MEGA's name and is published under it.
-    let published = try await publishCloudVersion(
-      harness, manager: harness.manager, item: row, cloud: cloud, name: row.name)
+    // The local file now has the Mac's name, which is not the cloud version's
+    // name, so publishing cannot collide even before the copy's rename lands.
+    harness.manager.setLocalName("renamed-by-the-mac.csv", forItem: row.identifier.hex)
+    let published = try await waitForCloudRow(
+      harness, item: row, cloud: cloud.handle)
     #expect(published.name == "budget.csv")
     try? await client.logout()
   }
@@ -207,6 +209,39 @@ struct ConflictedCopyTests {
     let children = try await client.children(of: context.documents.handle)
     #expect(children.count { $0.name == "budget.csv" } == 1)
     try? await client.logout()
+  }
+
+  @Test("CONF-3: a matching-fingerprint save still applies its rename")
+  func aMatchingFingerprintSaveStillRenames() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let original = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
+    let client = try await uploadSecondClient(harness)
+    let cloud = try await uploadVersion(
+      client, name: "budget.csv", in: context.documents.handle, contents: "MEGA's edit")
+    try await waitForHandle(context.reader, original.identifier, cloud.handle)
+
+    let staged = try stageUpload(Data("MEGA's edit".utf8), for: original.identifier, in: harness)
+    if let modified = try await client.node(cloud.handle).modificationDate {
+      try FileManager.default.setAttributes(
+        [.modificationDate: modified], ofItemAtPath: staged.path)
+    }
+    let row = try await harness.engine.upload(
+      item: original.identifier,
+      template: nil,
+      parent: original.parent,
+      name: "renamed.csv",
+      kind: .file,
+      stagedPath: staged,
+      baseVersion: SocketItemVersion(
+        content: Data(original.handle.hex.utf8), metadata: Data("m".utf8))
+    )
+
+    #expect(!row.conflictedCopy)
+    #expect(row.name == "renamed.csv", "the matching-fingerprint save lost its rename")
+    let node = try await client.node(row.handle)
+    #expect(node.name == "renamed.csv")
   }
 
   @Test("CONF-2: an edit made on MEGA while the staged upload is held is caught before the copy")

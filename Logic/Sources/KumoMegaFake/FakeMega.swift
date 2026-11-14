@@ -184,7 +184,7 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     as name: String
   ) async throws -> MegaNode {
     _ = try fetchedEmail()
-    return try server.copyFile(
+    return try await server.copyFile(
       handle, to: parent, named: name, token: try signedInToken())
   }
   public func observeNodeEvents(

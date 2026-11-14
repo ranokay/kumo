@@ -153,10 +153,10 @@ extension AccountUploads {
       if hasWaiters {
         let committed = try ItemStoreWriter(url: storeURL).commitUpload(
           identifier: call.item,
-          templateIdentifier: call.template,
           node: node,
           parent: call.targetDestination.parentIdentifier,
-          inTrash: call.targetDestination == .trash,
+          commit: .init(
+            templateIdentifier: call.template, inTrash: call.targetDestination == .trash),
           now: clock.now
         )
         row = committed
@@ -277,7 +277,11 @@ extension AccountUploads {
       let staged =
         (try? ItemStoreReader(url: storeURL).stagedEdit(name: record.name))
         ?? record.with(stagedHandle: node.handle)
-      let row = try await commitStaged(call, record: staged, mega: call.mega)
+      // The item stays registered until the copy and its row are committed, so
+      // a newer save or a delete waits instead of racing the older copy.
+      let row = try await commitRegistered(call.item) {
+        try await commitStaged(call, record: staged, mega: call.mega)
+      }
       await pending.end()
       sleepPrevention.uploadFinished()
       let owned = Set([node.handle, call.oldHandle].compactMap { $0 })

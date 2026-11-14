@@ -60,6 +60,40 @@ struct StagedUploadTests {
     #expect(!row.conflictedCopy)
   }
 
+  @Test("UPLOAD-19: a user folder named Kumo Staging is not adopted and its files survive cleanup")
+  func aUserStagingFolderIsNotAdopted() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let client = FakeMega(server: harness.server)
+    _ = try await client.signIn(
+      email: harness.fixture.account.email, password: MegaFixtures.fakePassword)
+    try await client.fetchNodes { _ in
+      // The setup does not need fetch progress.
+    }
+    let root = try await client.rootNode()
+    let userFolder = try await client.createFolder(
+      named: AccountStaging.folderName, in: root.handle)
+    let notesURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("kumo-user-\(UUID().uuidString).txt")
+    try Data("a user's file".utf8).write(to: notesURL)
+    defer { try? FileManager.default.removeItem(at: notesURL) }
+    let notes = try await client.uploadFile(
+      at: notesURL, named: "notes.txt", in: userFolder.handle)
+    try? await client.logout()
+
+    let context = try await signInForUploads(harness)
+    let staging = try #require(try context.reader.stagingHandle())
+    #expect(staging != userFolder.handle, "the user's folder was adopted as staging")
+    let located = try await uploadSecondClient(harness)
+    let stagingName = try await located.node(staging).name
+    #expect(
+      stagingName.hasPrefix(AccountStaging.folderName + " "),
+      "the new staging folder has no reserved name")
+
+    await harness.engine.cleanupStaging()
+    #expect(try await exists(located, notes.handle), "cleanup deleted the user's file")
+  }
+
   @Test("UPLOAD-19: cleanup deletes committed, superseded and old unrecorded staged nodes")
   func cleanupDeletesOnlyWhatNoEditCanClaim() async throws {
     let harness = try makeHarness()
@@ -76,14 +110,15 @@ struct StagedUploadTests {
       StagedEdit(
         identifier: original.identifier, name: committed.name,
         stamp: UploadStamp(size: 1, modifiedMilliseconds: nil),
-        stagedHandle: committed.handle, committed: true, createdAt: harness.clock.now))
+        createdAt: harness.clock.now
+      ).with(stagedHandle: committed.handle).committedEdit)
     let superseded = try await stagedNode(client, name: "old.kumo-staging", in: staging)
     try writer.beginStagedEdit(
       StagedEdit(
         identifier: original.identifier, name: superseded.name,
         stamp: UploadStamp(size: 2, modifiedMilliseconds: nil),
-        stagedHandle: superseded.handle,
-        createdAt: harness.clock.now.addingTimeInterval(-60)))
+        createdAt: harness.clock.now.addingTimeInterval(-60)
+      ).with(stagedHandle: superseded.handle))
     try writer.beginStagedEdit(
       StagedEdit(
         identifier: original.identifier, name: "new.kumo-staging",

@@ -44,7 +44,7 @@ extension AccountUploads {
         CopyPlan(
           record: record, stagedHandle: stagedHandle, cloud: cloud, folder: folder,
           target: target, name: cloud.name, conflicted: false, row: row,
-          pendingCloud: nil),
+          pendingCloud: nil, adopted: nil),
         mega: mega)
     case .conflict(let cloud):
       return try await commitConflict(
@@ -65,15 +65,24 @@ extension AccountUploads {
     let reader = ItemStoreReader(url: storeURL)
     let target = try destination(of: cloud, reader: reader)
     let folder = try Self.target(target, reader: reader, storeURL: storeURL).handle
-    let names = try await takenNames(
-      folder: folder, parent: target.parentIdentifier,
-      extra: [row.name, call.requestName], mega: mega)
-    let copyName = ConflictedCopyName.make(
-      original: call.requestName, at: clock.now,
-      isTaken: { candidate in names.contains { MacName.isSame($0, candidate) } })
+    // A retry keeps the name and target its earlier attempt recorded, so a
+    // copy MEGA accepted before a crash is found instead of made twice.
+    let copyName: String
+    if record.conflicted, let recorded = record.copyName {
+      copyName = recorded
+    } else {
+      let names = try await takenNames(
+        folder: folder, parent: target.parentIdentifier,
+        extra: [row.name, call.requestName], mega: mega)
+      copyName = ConflictedCopyName.make(
+        original: call.requestName, at: clock.now,
+        isTaken: { candidate in names.contains { MacName.isSame($0, candidate) } })
+    }
     try ItemStoreWriter(url: storeURL).setStagedCopy(
       name: record.name, copyName: copyName, conflicted: true,
       target: target, cloudHandle: cloud.handle)
+    let adopted = try await adoptedCopy(
+      named: copyName, stagedHandle: stagedHandle, folder: folder, mega: mega)
     // A hold a failed earlier attempt left cannot outlive its copy: release
     // what it kept before this attempt starts its own.
     if let old = cloudHolds.removeValue(forKey: call.item) {
@@ -93,7 +102,7 @@ extension AccountUploads {
         CopyPlan(
           record: record, stagedHandle: stagedHandle, cloud: cloud, folder: folder,
           target: target, name: copyName, conflicted: true, row: row,
-          pendingCloud: pending),
+          pendingCloud: pending, adopted: adopted),
         mega: mega)
     } catch {
       let held = claims.endHold(hold)
@@ -146,21 +155,28 @@ extension AccountUploads {
         size: record.stamp.size
       ))
     do {
-      let copy = try await mega.copy(stagedHandle, to: folder, as: name)
+      let copy: MegaNode
+      if let adopted = plan.adopted {
+        copy = adopted
+      } else {
+        copy = try await mega.copy(stagedHandle, to: folder, as: name)
+      }
       let committed = try ItemStoreWriter(url: storeURL).commitUpload(
         identifier: record.identifier,
-        templateIdentifier: nil,
         node: copy,
         parent: target.parentIdentifier,
-        inTrash: target == .trash,
-        conflictedCopy: conflicted,
-        pendingCloud: plan.pendingCloud,
+        commit: .init(
+          inTrash: target == .trash, conflictedCopy: conflicted,
+          pendingCloud: plan.pendingCloud),
         now: clock.now
       )
       let held = claims.end(record.identifier, generation: claim)
       let owned = Set([copy.handle, row.handle, cloud?.handle].compactMap { $0 })
       callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
       completed[record.identifier] = committed
+      if conflicted {
+        committedConflict.insert(record.identifier)
+      }
       await callbacks.storeDidChange()
       try? ItemStoreWriter(url: storeURL).markStagedCommitted(name: record.name)
       do {
@@ -174,6 +190,25 @@ extension AccountUploads {
     } catch {
       _ = claims.end(record.identifier, generation: claim)
       throw error
+    }
+  }
+
+  /// A copy an earlier attempt made and MEGA accepted before the process died:
+  /// same name, same folder, and the staged content's fingerprint.
+  private func adoptedCopy(
+    named name: String,
+    stagedHandle: MegaHandle,
+    folder: MegaHandle,
+    mega: any MegaProtocol
+  ) async throws -> MegaNode? {
+    guard let staged = try? await mega.node(stagedHandle),
+      let fingerprint = staged.fingerprint
+    else {
+      return nil
+    }
+    let children = try await mega.children(of: folder)
+    return children.first {
+      $0.kind == .file && MacName.isSame($0.name, name) && $0.fingerprint == fingerprint
     }
   }
 
@@ -249,9 +284,12 @@ extension AccountUploads {
   }
 
   /// The plan's base, so the engine applies the Mac's rename or move on top of
-  /// the copy (UPLOAD-1, MOVE-1) and never renames a Conflicted copy.
+  /// the copy (UPLOAD-1, MOVE-1) and never renames the copy this upload made.
+  /// A later save of that copy is an ordinary save: the row's lifetime flag
+  /// says nothing about this call.
   func outcome(for call: Call, row: StoredItem) -> UploadOutcome {
-    if row.conflictedCopy {
+    let madeCopy = committedConflict.remove(call.item) != nil
+    if madeCopy {
       return UploadOutcome(
         row: row, baseName: call.requestName, baseDestination: call.requestDestination)
     }

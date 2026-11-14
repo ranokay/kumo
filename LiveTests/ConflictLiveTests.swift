@@ -98,11 +98,18 @@ struct ConflictLiveTests {
       #expect(
         Set(names) == [result.originalName, result.copyRow.name],
         "Finder bounced a name: \(names.sorted())")
+      // A Version written at the completion can reach the app a moment after
+      // the publication; the row then takes the newest handle through the
+      // feed. Wait for that, so the check is about the end state.
+      let newest = try await waitForRow(
+        app, email: email, path: "\(result.runPath)/\(result.originalName)",
+        timeout: 60
+      ) { $0.handle == result.cloudVersionHandle }
       #expect(
-        result.cloudRow.handle == result.cloudVersionHandle,
-        "the newest cloud version was not published")
+        newest.handle == result.cloudVersionHandle,
+        "the newest cloud version did not reach the row")
       #expect(
-        result.cloudRow.sequence > result.copyRow.sequence,
+        newest.sequence > result.copyRow.sequence,
         "the cloud row was written before the copy's rename")
       print(
         "UPLOAD-7: disk \(result.diskRenameAt?.timeIntervalSince1970 ?? -1), signal \(result.signalAt?.timeIntervalSince1970 ?? -1), row \(result.rowPublishAt?.timeIntervalSince1970 ?? -1); names \(names.sorted())"

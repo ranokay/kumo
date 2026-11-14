@@ -69,9 +69,9 @@ struct ItemStoreTests {
     // The copy's row and the publication are one write: a crash after the copy
     // cannot lose the cloud version.
     let committed = try writer.commitUpload(
-      identifier: row.identifier, templateIdentifier: nil, node: copy,
+      identifier: row.identifier, node: copy,
       parent: try #require(try reader.item(at: ["Documents"])).identifier,
-      conflictedCopy: true, pendingCloud: pending,
+      commit: .init(conflictedCopy: true, pendingCloud: pending),
       now: Date(timeIntervalSince1970: 1_800_000_000))
 
     #expect(committed.handle == copy.handle)

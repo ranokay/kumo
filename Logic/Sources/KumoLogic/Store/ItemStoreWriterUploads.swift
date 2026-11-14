@@ -29,23 +29,49 @@ extension ItemStoreWriter {
     }
   }
 
+  /// The parts of the row an upload commits beside its node: the creation it
+  /// echoes, the Trash mark, the conflict flag, own-version recording, and the
+  /// cloud version a conflict keeps.
+  public struct UploadCommit: Sendable {
+    public var templateIdentifier: String?
+    public var inTrash: Bool
+    public var conflictedCopy: Bool
+    public var own: Bool
+    public var pendingCloud: PendingCloudVersion?
+
+    public init(
+      templateIdentifier: String? = nil,
+      inTrash: Bool = false,
+      conflictedCopy: Bool = false,
+      own: Bool = true,
+      pendingCloud: PendingCloudVersion? = nil
+    ) {
+      self.templateIdentifier = templateIdentifier
+      self.inTrash = inTrash
+      self.conflictedCopy = conflictedCopy
+      self.own = own
+      self.pendingCloud = pendingCloud
+    }
+  }
+
   /// Writes the row an upload produced and drops its pending creation. It is
   /// the only writer of an upload's journal entry (ADR-0012): a row already
   /// matching the node needs no sequence, and a row another path wrote for the
   /// same handle is re-keyed to the identifier `createItem` minted.
   @discardableResult
-  public func commitUpload(  // NOSONAR: the commit's fields travel together.
+  public func commitUpload(
     identifier: ItemIdentifier,
-    templateIdentifier: String?,
     node: MegaNode,
     parent: ItemIdentifier?,
-    inTrash: Bool = false,
-    conflictedCopy: Bool = false,
-    own: Bool = true,
-    pendingCloud: PendingCloudVersion? = nil,
+    commit: UploadCommit,
     now: Date
   ) throws -> StoredItem {
-    try inTransaction { handle in
+    let templateIdentifier = commit.templateIdentifier
+    let inTrash = commit.inTrash
+    let conflictedCopy = commit.conflictedCopy
+    let own = commit.own
+    let pendingCloud = commit.pendingCloud
+    return try inTransaction { handle in
       let hadUnclaimed =
         (try? ItemStoreUnclaimedUploads.find(identifier: identifier, in: handle)) != nil
       // The pending row's name is the name the system asked the creation under.

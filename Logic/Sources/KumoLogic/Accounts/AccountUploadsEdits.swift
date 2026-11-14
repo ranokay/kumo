@@ -115,11 +115,9 @@ extension AccountUploads {
     let destination = try destination(of: cloud, reader: reader)
     let committed = try ItemStoreWriter(url: storeURL).commitUpload(
       identifier: item,
-      templateIdentifier: nil,
       node: cloud,
       parent: destination.parentIdentifier,
-      inTrash: destination == .trash,
-      own: false,
+      commit: .init(inTrash: destination == .trash, own: false),
       now: clock.now
     )
     completed[item] = committed
@@ -141,6 +139,9 @@ extension AccountUploads {
     let row: StoredItem
     /// The cloud version a conflict keeps, written with the copy's row.
     let pendingCloud: PendingCloudVersion?
+    /// A copy a crashed attempt already made, which this attempt commits
+    /// instead of copying again.
+    let adopted: MegaNode?
   }
 
   /// One content edit's upload: stage the clone, check again, copy the staged
@@ -159,6 +160,10 @@ extension AccountUploads {
       throw UploadFailure.invalidStagingPath
     }
     let stamp = try sourceStamp(stagedPath)
+    // A copy an older call is still committing must finish first: its row and
+    // this save's row are the same item.
+    await awaitCommit(request.item)
+    committedConflict.remove(request.item)
     let reader = ItemStoreReader(url: storeURL)
     guard let row = try reader.item(request.item) else { throw UploadFailure.itemMissing }
 
@@ -186,8 +191,10 @@ extension AccountUploads {
         let call = stagedCall(
           request, row: row, record: current.with(stagedHandle: handle),
           stagingFolder: nil, mega: mega)
-        let committed = try await commitStaged(
-          call, record: current.with(stagedHandle: handle), mega: mega)
+        let committed = try await commitRegistered(request.item) {
+          try await commitStaged(
+            call, record: current.with(stagedHandle: handle), mega: mega)
+        }
         return outcome(for: call, row: committed)
       }
       if !current.matches(stamp) {
@@ -203,9 +210,8 @@ extension AccountUploads {
         identifier: request.item,
         name: Self.stagedName(),
         stamp: stamp,
-        target: AccountEdits.currentDestination(row),
         createdAt: clock.now
-      )
+      ).with(target: AccountEdits.currentDestination(row))
     try ItemStoreWriter(url: storeURL).beginStagedEdit(record)
     let call = stagedCall(request, row: row, record: record, stagingFolder: folder, mega: mega)
     let older = running[request.item]

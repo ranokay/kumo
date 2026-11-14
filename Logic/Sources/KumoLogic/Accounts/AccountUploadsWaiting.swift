@@ -8,6 +8,7 @@ extension AccountUploads {
     while let run = running[item] {
       _ = await run.task.value
     }
+    await awaitCommit(item)
   }
 
   func wait(

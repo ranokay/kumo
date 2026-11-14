@@ -70,8 +70,20 @@ extension AccountEngine {
         item: item, base: baseHandle, stagedPath: stagedPath, mega: mega)
       {
       case .sameContent(let cloud):
-        return try await uploads.completeSameContent(
+        let row = try await uploads.completeSameContent(
           item: item, cloud: cloud, stagedPath: stagedPath, mega: mega)
+        // The content is already MEGA's; a rename or move in the same save
+        // still applies.
+        let current = AccountEdits.currentDestination(row)
+        let wantsRename = options.renames && !MacName.bytesEqual(row.name, name)
+        let wantsMove = options.moves && current != requestedDestination
+        guard wantsRename || wantsMove else { return row }
+        return try await edits.change(
+          item: item,
+          name: wantsRename ? name : row.name,
+          destination: wantsMove ? requestedDestination : current,
+          mega: mega
+        )
       case .conflict:
         // The item's own file is the cloud version now; renaming it would
         // break "the cloud version keeps the original name" (ADR-0005). The

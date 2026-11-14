@@ -9,8 +9,17 @@ public actor AccountStaging {
   /// The folder's name at the Account root. A rename keeps the stored handle,
   /// so the folder is found again under whatever name it now has.
   public static let folderName = "Kumo Staging"
+  /// The suffix every staged node's name ends in. Cleanup deletes only names
+  /// with it, so a folder Kumo adopts can never lose a user's file.
+  public static let stagedSuffix = ".kumo-staging"
   /// A staged node no record names is deleted after this long.
   public static let orphanLifetime: TimeInterval = 24 * 60 * 60
+
+  /// The name a staging folder may have: the plain one, or the numbered one
+  /// Kumo makes when the plain name is a user's folder.
+  public static func isFolderName(_ name: String) -> Bool {
+    name == folderName || name.hasPrefix("\(folderName) ")
+  }
 
   private let storeURL: URL
   private let logger: KumoLogger?
@@ -29,7 +38,7 @@ public actor AccountStaging {
       cached = found.handle
       return found.handle
     }
-    let created = try await mega.createFolder(named: Self.folderName, in: root)
+    let created = try await createFolder(mega: mega, root: root)
     cached = created.handle
     logger?.info("app created the staging folder", .identifier(created.handle.hex))
     return created.handle
@@ -57,7 +66,7 @@ public actor AccountStaging {
     if let found = try await folder(in: mega, root: rootHandle) {
       handle = found.handle
     } else {
-      handle = try await mega.createFolder(named: Self.folderName, in: rootHandle).handle
+      handle = try await createFolder(mega: mega, root: rootHandle).handle
       logger?.info("app recreated the staging folder", .identifier(handle.hex))
     }
     cached = handle
@@ -100,7 +109,10 @@ public actor AccountStaging {
     }
     let live = try? reader.stagedEdits()
     let known = Set((live ?? []).map(\.name))
-    for child in children where child.kind == .file && !known.contains(child.name) {
+    for child in children
+    where child.kind == .file && child.name.hasSuffix(Self.stagedSuffix)
+      && !known.contains(child.name)
+    {
       guard now.timeIntervalSince(child.creationDate) >= Self.orphanLifetime else { continue }
       do {
         try await mega.remove(child.handle)
@@ -127,13 +139,39 @@ public actor AccountStaging {
     }
   }
 
-  /// The folder at the root that carries the staging name.
+  /// A folder at the root Kumo may use as staging: the plain name, or the
+  /// numbered one, and holding nothing but staged files. A same-named user
+  /// folder with other content is never adopted.
   private func folder(
     in mega: any MegaProtocol,
     root: MegaHandle
   ) async throws -> MegaNode? {
-    try await mega.children(of: root).first {
+    let folders = try await mega.children(of: root).filter {
+      $0.kind == .folder && Self.isFolderName($0.name)
+    }
+    for candidate in folders {
+      let children = try await mega.children(of: candidate.handle)
+      if children.allSatisfy({ $0.kind == .file && $0.name.hasSuffix(Self.stagedSuffix) }) {
+        return candidate
+      }
+    }
+    return nil
+  }
+
+  /// A fresh staging folder whose name cannot be a user folder: the plain name
+  /// when it is free, otherwise one with a short random suffix.
+  private func createFolder(
+    mega: any MegaProtocol,
+    root: MegaHandle
+  ) async throws -> MegaNode {
+    let taken = try await mega.children(of: root).contains {
       $0.kind == .folder && $0.name == Self.folderName
     }
+    guard taken else {
+      return try await mega.createFolder(named: Self.folderName, in: root)
+    }
+    let suffix = String(UUID().uuidString.prefix(8)).lowercased()
+    return try await mega.createFolder(
+      named: "\(Self.folderName) \(suffix)", in: root)
   }
 }
