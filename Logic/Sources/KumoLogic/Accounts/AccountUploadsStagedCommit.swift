@@ -46,9 +46,13 @@ extension AccountUploads {
         return try await completeSameContent(
           item: call.item, cloud: cloud, stagedPath: call.stagedPath, mega: mega)
       case .none:
-        // A package build may have placed this row while the check ran.
+        // A package build may have placed this row while the check ran, or
+        // started and be about to replace the tree this save would copy into.
         if let placed = packageResolved.removeValue(forKey: call.item) {
           return placed
+        }
+        if await waitForPackageBuildIfAny(containing: call.item) {
+          continue
         }
         guard
           let cloud = try await currentCloudNode(
@@ -61,12 +65,16 @@ extension AccountUploads {
         try ItemStoreWriter(url: storeURL).setStagedCopy(
           name: record.name, copyName: cloud.name, conflicted: false,
           target: target, cloudHandle: nil)
-        return try await copyAndCommit(
+        let copied = try await copyAndCommit(
           CopyPlan(
             record: record, stagedHandle: stagedHandle, cloud: cloud, folder: folder,
             target: target, name: cloud.name, conflicted: false, row: row,
             pendingCloud: nil, adopted: nil),
           mega: mega)
+        // A build that started while the copy ran owns this row: answer the one
+        // it wrote. Past this point the ADR-0005 gap applies: a copy already
+        // sent when the build starts lands in the tree it replaces.
+        return packageResolved.removeValue(forKey: call.item) ?? copied
       case .conflict(let cloud):
         // A conflict inside a package resolves at the package (ADR-0005, CONF-9).
         guard let package = try packageAncestor(of: call.item, reader: reader) else {
@@ -299,7 +307,7 @@ extension AccountUploads {
     guard let cloud = record.cloudHandle, let package = try? reader.item(handle: cloud),
       package.kind == .folder
     else { return }
-    await removeRecordedCopy(package: package.identifier, mega: mega)
+    try? await removeRecordedCopy(package: package.identifier, mega: mega)
   }
 
   func stagedCall(
