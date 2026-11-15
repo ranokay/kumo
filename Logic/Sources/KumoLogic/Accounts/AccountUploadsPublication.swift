@@ -99,29 +99,68 @@ extension AccountUploads {
           return
         }
       case .node(let cloud):
-        await publish(cloud, item: item, reader: reader)
+        await publish(cloud, item: item, reader: reader, mega: mega)
         return
       }
     }
   }
 
-  /// Writes the resolved cloud version's row and requests its download.
-  func publish(_ cloud: MegaNode, item: ItemIdentifier, reader: ItemStoreReader) async {
+  /// Writes the resolved cloud version's rows and requests their download. A
+  /// package's tree comes in whole: its folder and then each descendant, each
+  /// with the identifier the store mints for it (ADR-0005, CONF-9). A tree that
+  /// cannot be walked or adopted in full keeps its pending row, so the next
+  /// launch publishes the whole package instead of half of it.
+  func publish(
+    _ cloud: MegaNode,
+    item: ItemIdentifier,
+    reader: ItemStoreReader,
+    mega: any MegaProtocol
+  ) async {
     let target = (try? destination(of: cloud, reader: reader)) ?? .parent(nil)
     guard
-      let published = try? ItemStoreWriter(url: storeURL).adoptNode(
-        cloud, parent: target.parentIdentifier, inTrash: target == .trash)
+      let root = try? ItemStoreWriter(url: storeURL).adoptNode(
+        cloud, parent: target.parentIdentifier, inTrash: target == .trash),
+      let tree = try? await megaTree(below: cloud.handle, mega: mega)
     else {
+      logger?.error(
+        "app could not publish the cloud version of a conflict",
+        .identifier(item.hex))
+      return
+    }
+    var downloads: [ItemIdentifier] = cloud.kind == .file ? [root.identifier] : []
+    var identifiers: [MegaHandle: ItemIdentifier] = [cloud.handle: root.identifier]
+    var complete = true
+    for walked in tree {
+      guard let parent = walked.node.parent, let identifier = identifiers[parent],
+        let row = try? ItemStoreWriter(url: storeURL).adoptNode(
+          walked.node, parent: identifier)
+      else {
+        complete = false
+        continue
+      }
+      identifiers[walked.node.handle] = row.identifier
+      if walked.node.kind == .file {
+        downloads.append(row.identifier)
+      }
+    }
+    guard complete else {
+      // The rows written so far stay; the pending row makes the next launch
+      // adopt the rest, and adopting a row again is a no-op.
+      logger?.error(
+        "app could not publish the whole cloud package",
+        .identifier(item.hex))
       return
     }
     try? ItemStoreWriter(url: storeURL).deletePendingCloudVersion(identifier: item)
     await callbacks.storeDidChange()
-    await fileProvider.requestDownloadForItem(
-      driveIdentifier: domainIdentifier, itemIdentifier: published.identifier.hex)
+    for download in downloads {
+      await fileProvider.requestDownloadForItem(
+        driveIdentifier: domainIdentifier, itemIdentifier: download.hex)
+    }
     logger?.info(
       "app published the cloud version of a conflict",
       .identifier(item.hex),
-      .identifier(published.identifier.hex)
+      .identifier(root.identifier.hex)
     )
   }
 

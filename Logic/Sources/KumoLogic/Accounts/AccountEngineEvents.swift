@@ -205,6 +205,8 @@ extension AccountEngine {
       )
       let pendingCloud =
         (try? ItemStoreReader(url: storeURL).pendingCloudHold()) ?? PendingCloudHold.none
+      let building =
+        (try? ItemStoreReader(url: storeURL).packageCopyHandles()) ?? []
       let changed = try ItemStoreWriter(url: storeURL)
         .reconcile(
           items: items,
@@ -212,6 +214,7 @@ extension AccountEngine {
           trashRoot: rubbish.handle,
           staging: (try? ItemStoreReader(url: storeURL).stagingHandle()) ?? nil,
           pendingCloud: pendingCloud,
+          building: building,
           now: clock.now,
           hidden: hidden
         )

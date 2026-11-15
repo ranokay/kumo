@@ -311,7 +311,7 @@ extension ItemStoreWriter {
     try ItemStoreStagedEdits.recordPending(pending, in: handle)
   }
 
-  private func selectRow(
+  func selectRow(
     _ handle: OpaquePointer,
     identifier: ItemIdentifier
   ) throws -> StoredItem? {
@@ -323,7 +323,7 @@ extension ItemStoreWriter {
     return try ItemStoreColumns.item(from: select)
   }
 
-  private func selectRow(
+  func selectRow(
     _ handle: OpaquePointer,
     handle nodeHandle: MegaHandle
   ) throws -> StoredItem? {
@@ -342,6 +342,7 @@ extension ItemStoreWriter {
     identifier: ItemIdentifier,
     sequence: UInt64,
     conflictedCopy: Bool = false,
+    presentedContentVersion: MegaHandle? = nil,
     in handle: OpaquePointer
   ) throws {
     // A creation may reuse the identifier of a row MEGA deleted, so its
@@ -357,8 +358,8 @@ extension ItemStoreWriter {
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
         creation_date, modification_date, fingerprint, sequence, in_trash,
-        conflicted_copy
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        conflicted_copy, presented_content_version
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """
     )
     defer { sqlite3_finalize(insert) }
@@ -378,16 +379,18 @@ extension ItemStoreWriter {
     ItemStoreDatabase.bind(insert, 10, Int64(sequence))
     ItemStoreDatabase.bind(insert, 11, Int64(inTrash ? 1 : 0))
     ItemStoreDatabase.bind(insert, 12, Int64(conflictedCopy ? 1 : 0))
+    ItemStoreDatabase.bindOptional(insert, 13, presentedContentVersion?.hex)
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
-  private func writeRow(
+  func writeRow(
     _ node: MegaNode,
     parent: ItemIdentifier?,
     inTrash: Bool = false,
     identifier: ItemIdentifier,
     sequence: UInt64,
     conflictedCopy: Bool = false,
+    presentedContentVersion: MegaHandle? = nil,
     in handle: OpaquePointer
   ) throws {
     let update = try ItemStoreDatabase.prepare(
@@ -396,7 +399,8 @@ extension ItemStoreWriter {
       UPDATE items SET
         handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
         creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?,
-        in_trash = ?, conflicted_copy = conflicted_copy OR ?
+        in_trash = ?, conflicted_copy = conflicted_copy OR ?,
+        presented_content_version = CASE WHEN handle = ? THEN COALESCE(?, presented_content_version) ELSE ? END
       WHERE identifier = ?
       """
     )
@@ -416,11 +420,14 @@ extension ItemStoreWriter {
     ItemStoreDatabase.bind(update, 9, Int64(sequence))
     ItemStoreDatabase.bind(update, 10, Int64(inTrash ? 1 : 0))
     ItemStoreDatabase.bind(update, 11, Int64(conflictedCopy ? 1 : 0))
-    ItemStoreDatabase.bind(update, 12, identifier.hex)
+    ItemStoreDatabase.bind(update, 12, node.handle.hex)
+    ItemStoreDatabase.bindOptional(update, 13, presentedContentVersion?.hex)
+    ItemStoreDatabase.bindOptional(update, 14, presentedContentVersion?.hex)
+    ItemStoreDatabase.bind(update, 15, identifier.hex)
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 
-  private func removeRow(
+  func removeRow(
     _ identifier: ItemIdentifier,
     sequence: UInt64,
     now: Date,

@@ -36,8 +36,9 @@ extension ItemStoreChangeApplication {
       """
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
-        creation_date, modification_date, fingerprint, sequence, in_trash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        creation_date, modification_date, fingerprint, sequence, in_trash,
+        presented_content_version
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
       """
     )
     defer { sqlite3_finalize(insert) }
@@ -60,7 +61,8 @@ extension ItemStoreChangeApplication {
       UPDATE items SET
         handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
         creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?,
-        in_trash = ?
+        in_trash = ?,
+        presented_content_version = CASE WHEN handle = ? THEN presented_content_version ELSE NULL END
       WHERE identifier = ?
       """
     )
@@ -76,7 +78,8 @@ extension ItemStoreChangeApplication {
     ItemStoreDatabase.bindOptional(update, 8, node.fingerprint)
     ItemStoreDatabase.bind(update, 9, Int64(sequence))
     ItemStoreDatabase.bind(update, 10, Int64(inTrash ? 1 : 0))
-    ItemStoreDatabase.bind(update, 11, identifier.hex)
+    ItemStoreDatabase.bind(update, 11, node.handle.hex)
+    ItemStoreDatabase.bind(update, 12, identifier.hex)
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 
@@ -91,7 +94,7 @@ extension ItemStoreChangeApplication {
       UPDATE items SET
         handle = ?, parent_identifier = ?, name = ?, kind = ?, size = ?,
         creation_date = ?, modification_date = ?, fingerprint = ?, sequence = ?,
-        in_trash = ?
+        in_trash = ?, presented_content_version = NULL
       WHERE identifier = ?
       """
     )

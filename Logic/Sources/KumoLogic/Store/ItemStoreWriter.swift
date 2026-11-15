@@ -10,7 +10,7 @@ public struct ItemStoreWriter: Sendable {
   /// stamped with it needs no migration, so opening a writer costs one pragma
   /// read instead of the whole schema and a probe per added column. Raise it
   /// with every change to `ItemStoreDatabase.schema` or to `migrate`.
-  public static let schemaVersion: Int32 = 4
+  public static let schemaVersion: Int32 = 6
 
   public let url: URL
 
@@ -55,6 +55,12 @@ public struct ItemStoreWriter: Sendable {
       table: "items",
       column: "in_trash",
       definition: "INTEGER NOT NULL DEFAULT 0"
+    )
+    try ItemStoreDatabase.addColumnIfNeeded(
+      handle,
+      table: "items",
+      column: "presented_content_version",
+      definition: "TEXT"
     )
     try ItemStoreDatabase.addColumnIfNeeded(
       handle,
@@ -167,7 +173,8 @@ public struct ItemStoreWriter: Sendable {
     trashRoot: MegaHandle? = nil,
     items: [MegaNode],
     staging: MegaHandle? = nil,
-    pendingCloud: PendingCloudHold = .none
+    pendingCloud: PendingCloudHold = .none,
+    building: Set<MegaHandle> = []
   ) throws {
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
@@ -178,7 +185,8 @@ public struct ItemStoreWriter: Sendable {
       let marked = try Self.conflictedHandles(handle)
       try replaceRows(
         handle, root: root, trashRoot: trashRoot,
-        items: Self.tree(items, excluding: staging, pendingCloud: pendingCloud))
+        items: Self.tree(
+          items, excluding: staging, pendingCloud: pendingCloud, building: building))
       try Self.restoreConflictedHandles(marked, handle)
     }
   }
@@ -245,8 +253,9 @@ public struct ItemStoreWriter: Sendable {
       """
       INSERT INTO items (
         identifier, handle, parent_identifier, name, kind, size,
-        creation_date, modification_date, fingerprint, sequence, in_trash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        creation_date, modification_date, fingerprint, sequence, in_trash,
+        presented_content_version
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
       """
     )
     defer { sqlite3_finalize(insert) }

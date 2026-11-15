@@ -66,7 +66,7 @@ extension FakeMegaServer {
     named name: String,
     token: String
   ) async throws -> MegaNode {
-    uploads.recordCopy()
+    uploads.recordCopy(source: handle)
     await uploads.waitIfCopyHeld()
     let prepared = try state.withLock { state -> PreparedUpload in
       guard let email = state.sessions[token], var account = state.accounts[email] else {

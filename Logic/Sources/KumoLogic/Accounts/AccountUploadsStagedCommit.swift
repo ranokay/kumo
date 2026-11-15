@@ -4,7 +4,9 @@ import Foundation
 /// copy resolves the file it replaces by name when it commits (ADR-0005,
 /// ADR-0012).
 extension AccountUploads {
-  /// The second check and the copy, for a staged node a call claimed.
+  /// The second check and the copy, for a staged node a call claimed. A save
+  /// that waited on a package build goes round again with fresh rows, so it
+  /// never resolves from a package row the build has since replaced.
   func commitStaged(
     _ call: Call,
     record: StagedEdit,
@@ -13,50 +15,81 @@ extension AccountUploads {
     #if KUMO_DEBUG
       await stopPoints?.reach(DebugStopPoints.uploadCommit)
     #endif
-    guard let stagedHandle = record.stagedHandle else { throw UploadFailure.itemMissing }
-    let reader = ItemStoreReader(url: storeURL)
-    guard let row = try reader.item(call.item) else {
-      // MEGA deleted the file while the transfer ran: the staged node goes and
-      // the system re-creates the local edit (ADR-0005, CONF-7).
-      try await dropStaged(record, mega: mega)
-      throw UploadFailure.noSuchItem
-    }
-    let check = try await checkConflict(
-      item: call.item,
-      base: call.baseHandle ?? row.handle,
-      stagedPath: call.stagedPath
-        ?? stagingURL.appendingPathComponent(call.item.hex),
-      mega: mega
-    )
-    switch check {
-    case .missing:
-      try await dropStaged(record, mega: mega)
-      throw UploadFailure.noSuchItem
-    case .sameContent(let cloud):
-      try await dropStaged(record, mega: mega)
-      return try await completeSameContent(
-        item: call.item, cloud: cloud, stagedPath: call.stagedPath, mega: mega)
-    case .none:
-      guard
-        let cloud = try await currentCloudNode(
-          for: row, folder: try currentFolder(for: row, reader: reader), mega: mega)
-      else {
-        throw UploadFailure.itemMissing
+    while true {
+      // A package resolution writes the row of every save it took over; its own
+      // commit answers that row.
+      await waitForPackageBuild(containing: call.item)
+      if let placed = placedPackageRow(for: call.item) {
+        return placed
       }
-      let target = try destination(of: cloud, reader: reader)
-      let folder = try Self.target(target, reader: reader, storeURL: storeURL).handle
-      try ItemStoreWriter(url: storeURL).setStagedCopy(
-        name: record.name, copyName: cloud.name, conflicted: false,
-        target: target, cloudHandle: nil)
-      return try await copyAndCommit(
-        CopyPlan(
-          record: record, stagedHandle: stagedHandle, cloud: cloud, folder: folder,
-          target: target, name: cloud.name, conflicted: false, row: row,
-          pendingCloud: nil, adopted: nil),
-        mega: mega)
-    case .conflict(let cloud):
-      return try await commitConflict(
-        call, record: record, stagedHandle: stagedHandle, row: row, cloud: cloud, mega: mega)
+      guard let stagedHandle = record.stagedHandle else { throw UploadFailure.itemMissing }
+      let reader = ItemStoreReader(url: storeURL)
+      guard let row = try reader.item(call.item) else {
+        // MEGA deleted the file while the transfer ran: the staged node goes and
+        // the system re-creates the local edit (ADR-0005, CONF-7).
+        try await dropStaged(record, mega: mega)
+        throw UploadFailure.noSuchItem
+      }
+      let check = try await checkConflict(
+        item: call.item,
+        base: call.baseHandle ?? row.handle,
+        stagedPath: call.stagedPath
+          ?? stagingURL.appendingPathComponent(call.item.hex),
+        mega: mega
+      )
+      switch check {
+      case .missing:
+        try await dropStaged(record, mega: mega)
+        throw UploadFailure.noSuchItem
+      case .sameContent(let cloud):
+        try await dropStaged(record, mega: mega)
+        return try await completeSameContent(
+          item: call.item, cloud: cloud, stagedPath: call.stagedPath, mega: mega)
+      case .none:
+        // A package build may have placed this row while the check ran, or
+        // started and be about to replace the tree this save would copy into.
+        if let placed = packageResolved.removeValue(forKey: call.item) {
+          return placed
+        }
+        if await waitForPackageBuildIfAny(containing: call.item) {
+          continue
+        }
+        guard
+          let cloud = try await currentCloudNode(
+            for: row, folder: try currentFolder(for: row, reader: reader), mega: mega)
+        else {
+          throw UploadFailure.itemMissing
+        }
+        let target = try destination(of: cloud, reader: reader)
+        let folder = try Self.target(target, reader: reader, storeURL: storeURL).handle
+        try ItemStoreWriter(url: storeURL).setStagedCopy(
+          name: record.name, copyName: cloud.name, conflicted: false,
+          target: target, cloudHandle: nil)
+        let copied = try await copyAndCommit(
+          CopyPlan(
+            record: record, stagedHandle: stagedHandle, cloud: cloud, folder: folder,
+            target: target, name: cloud.name, conflicted: false, row: row,
+            pendingCloud: nil, adopted: nil),
+          mega: mega)
+        // A build that started while the copy ran owns this row: answer the one
+        // it wrote. Past this point the ADR-0005 gap applies: a copy already
+        // sent when the build starts lands in the tree it replaces.
+        return packageResolved.removeValue(forKey: call.item) ?? copied
+      case .conflict(let cloud):
+        // A conflict inside a package resolves at the package (ADR-0005, CONF-9).
+        guard let package = try packageAncestor(of: call.item, reader: reader) else {
+          return try await commitConflict(
+            call, record: record, stagedHandle: stagedHandle, row: row, cloud: cloud,
+            mega: mega)
+        }
+        if let resolved = try await packageConflict(
+          call, record: record, package: package.identifier, mega: mega)
+        {
+          return resolved
+        }
+      // The build that ran placed nothing for this save: check again with the
+      // rows it wrote.
+      }
     }
   }
 
@@ -262,13 +295,19 @@ extension AccountUploads {
   }
 
   /// Drops the staged edit the store still holds for the item, deleting its
-  /// node for good. A save whose item MEGA deleted leaves no copy on MEGA
-  /// (ADR-0005, CONF-7).
+  /// node for good, and the nodes a package resolution recorded for the package
+  /// it was resolving. A save whose item MEGA deleted leaves no copy on MEGA
+  /// (ADR-0005, CONF-7), and a partial package copy behind it does not survive
+  /// either. The staged record's cloud handle names the package that attempt
+  /// was for, which is how the records are found once the item's row has gone.
   func discardStagedEdit(item: ItemIdentifier, mega: any MegaProtocol) async {
     let reader = ItemStoreReader(url: storeURL)
-    if let record = try? reader.stagedEdit(identifier: item) {
-      await supersede(record, mega: mega)
-    }
+    guard let record = try? reader.stagedEdit(identifier: item) else { return }
+    await supersede(record, mega: mega)
+    guard let cloud = record.cloudHandle, let package = try? reader.item(handle: cloud),
+      package.kind == .folder
+    else { return }
+    try? await removeRecordedCopy(package: package.identifier, mega: mega)
   }
 
   func stagedCall(

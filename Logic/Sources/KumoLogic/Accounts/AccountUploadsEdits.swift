@@ -210,6 +210,10 @@ extension AccountUploads {
     // A copy an older call is still committing must finish first: its row and
     // this save's row are the same item.
     await awaitCommit(request.item)
+    await waitForPackageBuild(containing: request.item)
+    // A row a build placed belongs to the save that build took over. A newer
+    // call reads the row itself instead of answering with it.
+    _ = placedPackageRow(for: request.item)
     committedConflict.remove(request.item)
     let reader = ItemStoreReader(url: storeURL)
     let row = try await savedRow(request.item, reader: reader, mega: mega)

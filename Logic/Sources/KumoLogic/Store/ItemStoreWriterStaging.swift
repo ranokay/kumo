@@ -10,9 +10,15 @@ extension ItemStoreWriter {
   public static func tree(
     _ items: [MegaNode],
     excluding staging: MegaHandle?,
-    pendingCloud: PendingCloudHold = .none
+    pendingCloud: PendingCloudHold = .none,
+    building: Set<MegaHandle> = []
   ) -> [MegaNode] {
-    let items = pendingCloud.isEmpty ? items : items.filter { !pendingCloud.holds($0) }
+    var items = pendingCloud.isEmpty ? items : items.filter { !pendingCloud.holds($0) }
+    if !building.isEmpty {
+      // A package resolution's nodes get their rows from the resolution, so no
+      // fetch or reload publishes one before them (ADR-0005, CONF-9).
+      items = items.filter { !building.contains($0.handle) }
+    }
     guard let staging else { return items }
     var hidden: Set<MegaHandle> = [staging]
     var changed = true
@@ -89,10 +95,12 @@ extension ItemStoreWriter {
     trashRoot: MegaHandle? = nil,
     staging: MegaHandle? = nil,
     pendingCloud: PendingCloudHold = .none,
+    building: Set<MegaHandle> = [],
     now: Date,
     hidden: HiddenUploads = .none
   ) throws -> UInt64? {
-    let items = Self.tree(items, excluding: staging, pendingCloud: pendingCloud)
+    let items = Self.tree(
+      items, excluding: staging, pendingCloud: pendingCloud, building: building)
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
     }

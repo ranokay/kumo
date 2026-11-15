@@ -51,9 +51,12 @@ final class ItemStoreChangeApplication {
       versions: pendingCloud.map {
         PendingCloudHold.PendingCloudName(parent: $0.cloudParent, name: $0.cloudName)
       })
+    let building = try ItemStorePackageCopies.handles(in: handle)
     let visible = changes.filter { change in
       // A cloud version waiting for its copy's rename never becomes a row yet.
       if cloudHold.holds(change.node) { return false }
+      // A package resolution writes its own rows for the nodes it builds.
+      if building.contains(change.node.handle) { return false }
       guard
         !hidden.finished.contains(change.node.handle),
         !hidden.old.contains(change.node.handle)

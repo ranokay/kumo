@@ -32,6 +32,80 @@ struct StoreBackedExtensionTests {
     #expect(version.metadataVersion == ItemPresentation.present(fixture.file).metadataVersion)
   }
 
+  /// CONF-9: a package's copy moves a row onto a node of its own while Finder
+  /// keeps the content version it holds. A fetch of that node must report the
+  /// presented version, or the system sees a remote change it never had and
+  /// fetches an unchanged file again.
+  @Test("fetchContents reports the content version enumeration reports")
+  func fetchContentsKeepsThePresentedContentVersion() async throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let copyNode = makeNode(
+      0xC300, parent: fixture.folderNode.handle, name: "budget.csv", kind: .file,
+      size: 76, modified: 1_792_118_555, fingerprint: fixture.fileNode.fingerprint)
+    try fixture.writer.commitPackage(
+      [
+        PackageCopyRow(
+          identifier: fixture.fileIdentifier, node: copyNode,
+          parent: fixture.file.parent, keepsContentVersion: true)
+      ],
+      package: fixture.folderIdentifier,
+      now: Date(timeIntervalSince1970: 1_800_000_000)
+    )
+    let row = try #require(try fixture.reader.item(fixture.fileIdentifier))
+    #expect(row.handle == copyNode.handle, "the row did not move onto the copy")
+    #expect(row.presentedContentVersion == fixture.file.handle)
+    // Enumeration and item(for:) report the presented version.
+    let lookedUp = try await fixture.lookup(
+      NSFileProviderItemIdentifier(fixture.fileIdentifier.hex))
+    #expect(
+      try #require(lookedUp.itemVersion).contentVersion
+        == Data(fixture.file.handle.hex.utf8))
+
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL, staged: staged, handle: row.handle,
+      holds: false)
+    defer { server.stop() }
+    let provider = fixture.extensionInstance()
+    let (_, expectation) = startFetch(provider, item: fixture.fileIdentifier.hex)
+    #expect(expectation.wait())
+    let item = try #require(expectation.item)
+    #expect(
+      try #require(item.itemVersion).contentVersion
+        == Data(fixture.file.handle.hex.utf8),
+      "the fetch reported the copy's node as a new content version")
+
+    // A row without a presented version reports the node the app downloaded.
+    server.stop()
+    let photo = try #require(try fixture.reader.item(fixture.photoIdentifier))
+    #expect(photo.presentedContentVersion == nil)
+    let secondStaged = try fixture.stagedFile()
+    let secondServer = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL, staged: secondStaged, handle: photo.handle,
+      holds: false)
+    defer { secondServer.stop() }
+    let (_, second) = startFetch(provider, item: fixture.photoIdentifier.hex)
+    #expect(second.wait())
+    let photoItem = try #require(second.item)
+    #expect(try #require(photoItem.itemVersion).contentVersion == Data(photo.handle.hex.utf8))
+  }
+
+  private func startFetch(
+    _ provider: KumoFileProviderExtension,
+    item: String
+  ) -> (Progress, FetchExpectation) {
+    let expectation = FetchExpectation()
+    let progress = provider.fetchContents(
+      for: NSFileProviderItemIdentifier(item),
+      version: nil,
+      request: NSFileProviderRequest()
+    ) { url, item, error in
+      expectation.finish(url: url, item: item, error: error)
+    }
+    return (progress, expectation)
+  }
+
   @Test func folderPagesStartAtEitherInitialPage() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
