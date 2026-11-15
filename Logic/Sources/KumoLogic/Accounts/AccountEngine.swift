@@ -262,9 +262,12 @@ public actor AccountEngine {
       let pendingCloud =
         (try? ItemStoreReader(url: storeURL(for: domainIdentifier)).pendingCloudHold())
         ?? PendingCloudHold.none
+      let building =
+        (try? ItemStoreReader(url: storeURL(for: domainIdentifier)).packageCopyHandles())
+        ?? []
       try writer.writeFullDrive(
         root: root.handle, trashRoot: rubbish.handle, items: nodes,
-        staging: stagingFolder, pendingCloud: pendingCloud)
+        staging: stagingFolder, pendingCloud: pendingCloud, building: building)
       try writer.setStagingHandle(stagingFolder)
       #if KUMO_DEBUG
         await uploads.setStopPoints(stopPoints)

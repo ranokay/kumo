@@ -288,6 +288,11 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   /// for the row instead of racing the older copy.
   var committing: Set<ItemIdentifier> = []
   var commitWaiters: [ItemIdentifier: [CheckedContinuation<Void, Never>]] = [:]
+  /// The package builds running now, so a save inside a package waits instead
+  /// of committing into the tree the build is replacing (ADR-0005, CONF-9).
+  var packageBuilds: [ItemIdentifier: Task<StoredItem, any Error>] = [:]
+  /// The rows the package builds placed, for the saves they took over.
+  var packageResolved: [ItemIdentifier: StoredItem] = [:]
   /// The items whose current upload made the Conflicted copy. The row's
   /// lifetime flag cannot stand in: a later save of the copy is an ordinary
   /// save whose rename still applies.

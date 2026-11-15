@@ -311,7 +311,7 @@ extension ItemStoreWriter {
     try ItemStoreStagedEdits.recordPending(pending, in: handle)
   }
 
-  private func selectRow(
+  func selectRow(
     _ handle: OpaquePointer,
     identifier: ItemIdentifier
   ) throws -> StoredItem? {
@@ -323,7 +323,7 @@ extension ItemStoreWriter {
     return try ItemStoreColumns.item(from: select)
   }
 
-  private func selectRow(
+  func selectRow(
     _ handle: OpaquePointer,
     handle nodeHandle: MegaHandle
   ) throws -> StoredItem? {
@@ -381,7 +381,7 @@ extension ItemStoreWriter {
     _ = try ItemStoreDatabase.step(insert, in: handle)
   }
 
-  private func writeRow(
+  func writeRow(
     _ node: MegaNode,
     parent: ItemIdentifier?,
     inTrash: Bool = false,
@@ -420,7 +420,7 @@ extension ItemStoreWriter {
     _ = try ItemStoreDatabase.step(update, in: handle)
   }
 
-  private func removeRow(
+  func removeRow(
     _ identifier: ItemIdentifier,
     sequence: UInt64,
     now: Date,

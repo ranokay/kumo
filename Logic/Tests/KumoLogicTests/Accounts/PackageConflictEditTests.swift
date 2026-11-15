@@ -1,0 +1,229 @@
+import Foundation
+import KumoMegaFake
+import Testing
+
+@testable import KumoLogic
+
+/// CONF-9's harder cases: several files edited at once, a file MEGA changed
+/// alone, and what happens after the package conflict (ADR-0005).
+@Suite("Package conflicts and later saves")
+struct PackageConflictEditTests {
+  @Test(
+    "CONF-9: two files edited on the Mac, one with its save in flight, both land in the copy"
+  )
+  func twoEditedFiles() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let seeded = try await seedPackage(context, client)
+    let uploads = harness.server.uploads.uploadNames.count
+    let copies = harness.server.uploads.copySourceHandles.count
+
+    // One save is in flight, parked after MEGA took its node and before its
+    // call finishes, so the resolution has to wait for its staged bytes.
+    harness.server.uploads.holdNextUpload()
+    let noteCall = Task {
+      try await save(
+        harness, item: seeded.noteRow, name: "note.txt",
+        contents: "the Mac's note", base: seeded.note.handle)
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeld())
+
+    let cloud = try await uploadVersion(
+      client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
+    try await waitForHandle(context.reader, seeded.textRow.identifier, cloud.handle)
+    let textCall = Task {
+      try await save(
+        harness, item: seeded.textRow, name: "TXT.rtf",
+        contents: "the Mac's text", base: seeded.text.handle)
+    }
+    // The resolution records the copy's name before it takes the saves over.
+    let copyName = try #require(
+      await waitForRecordedCopyName(context.reader, identifier: seeded.textRow.identifier))
+    #expect(copyName.contains(ConflictedCopyName.marker))
+    harness.server.uploads.releaseUploads()
+
+    let textRow = try await withAdvancingClock(harness.clock) { try await textCall.value }
+    let noteRow = try await noteCall.value
+    // Both files hold the Mac's bytes in the copy, and MEGA's content stays in
+    // the cloud tree. The unchanged attachment is copied from its row.
+    #expect(try await packageContents(textRow.handle, client) == "the Mac's text")
+    #expect(try await packageContents(noteRow.handle, client) == "the Mac's note")
+    #expect(try await packageContents(cloud.handle, client) == "MEGA's text")
+    let formRow = try #require(try context.reader.item(seeded.formRow.identifier))
+    #expect(try await packageContents(formRow.handle, client) == "the first form")
+
+    // One staged upload per edited file, and a copy per unchanged file plus the
+    // two staged bytes. No save committed into the cloud tree, and Kumo never
+    // uploaded a file under its own name.
+    let names = Array(harness.server.uploads.uploadNames.dropFirst(uploads))
+    #expect(names.filter { $0.hasSuffix(AccountStaging.stagedSuffix) }.count == 2)
+    #expect(names.filter { !$0.hasSuffix(AccountStaging.stagedSuffix) } == ["TXT.rtf"])
+    let sources = Array(harness.server.uploads.copySourceHandles.dropFirst(copies))
+    #expect(sources.count == 3, "the copy ran \(sources.count) copies")
+    #expect(sources.contains(seeded.form.handle))
+    #expect(!sources.contains(cloud.handle))
+
+    let packageRow = try #require(try context.reader.item(seeded.packageRow.identifier))
+    let published = try await publishCloudVersion(
+      harness, manager: harness.manager, item: packageRow, cloud: seeded.package,
+      name: copyName)
+    #expect(published.name == "Notes.rtfd")
+    let cloudNote = try #require(
+      await waitForItem(
+        context.reader, at: ["Documents", "Notes.rtfd", "Attachments", "note.txt"]))
+    #expect(try await packageContents(cloudNote.handle, client) == "the first note")
+  }
+
+  @Test("CONF-9: a failed package build's recorded nodes are deleted for good before the retry")
+  func aFailedBuildIsCleanedUp() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let seeded = try await seedPackage(context, client)
+    let cloud = try await uploadVersion(
+      client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
+    try await waitForHandle(context.reader, seeded.textRow.identifier, cloud.handle)
+    harness.server.failNextCopy()
+
+    var failed: (any Error)?
+    do {
+      _ = try await save(
+        harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
+        base: seeded.text.handle)
+    } catch {
+      failed = error
+    }
+    #expect(failed != nil, "the failed copy completed the call")
+
+    // The partial tree is recorded and nothing took its rows.
+    let recorded = try context.reader.packageCopyNodes(identifier: seeded.textRow.identifier)
+    let partial = try #require(recorded.first, "the failed build recorded no node")
+    _ = try await client.node(partial.handle)
+    #expect(try context.reader.item(seeded.packageRow.identifier)?.name == "Notes.rtfd")
+
+    // The retry deletes exactly that node, for good, then rebuilds.
+    let copy = try await save(
+      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
+      base: seeded.text.handle)
+    #expect(copy.handle != cloud.handle)
+    #expect(try context.reader.packageCopyNodes(identifier: seeded.textRow.identifier).isEmpty)
+    var gone = false
+    do {
+      _ = try await client.node(partial.handle)
+    } catch {
+      gone = true
+    }
+    #expect(gone, "the partial copy's node survived the retry")
+    let packageRow = try #require(try context.reader.item(seeded.packageRow.identifier))
+    #expect(packageRow.name.contains(ConflictedCopyName.marker))
+    #expect(try context.reader.item(handle: seeded.package.handle) == nil)
+  }
+
+  @Test(
+    "CONF-9: a file edited only on MEGA keeps the Mac's content version in the Mac's package"
+  )
+  func aFileEditedOnlyOnMega() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let seeded = try await seedPackage(context, client)
+
+    // The feed is paused, as a Mac whose store has not caught up yet: the row
+    // still holds the version the Mac's file has, while MEGA moved on.
+    harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
+    let megaForm = try await uploadVersion(
+      client, name: "form.txt", in: seeded.attachments.handle, contents: "MEGA's form")
+    #expect(
+      try context.reader.item(seeded.formRow.identifier)?.handle == seeded.form.handle,
+      "the paused feed still moved the row")
+
+    let cloud = try await uploadVersion(
+      client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
+    let copy = try await save(
+      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
+      base: seeded.text.handle)
+    #expect(copy.handle != cloud.handle)
+
+    // The Mac's package keeps the version its row holds; the cloud package has
+    // MEGA's newer one.
+    let copyForm = try #require(try context.reader.item(seeded.formRow.identifier))
+    #expect(copyForm.handle != megaForm.handle, "the copy took MEGA's newer version")
+    #expect(try await packageContents(copyForm.handle, client) == "the first form")
+    let packageRow = try #require(try context.reader.item(seeded.packageRow.identifier))
+    let copyName = try #require(try context.reader.item(seeded.packageRow.identifier)?.name)
+    let published = try await publishCloudVersion(
+      harness, manager: harness.manager, item: packageRow, cloud: seeded.package,
+      name: copyName)
+    #expect(published.name == "Notes.rtfd")
+    let cloudForm = try #require(
+      await waitForItem(
+        context.reader, at: ["Documents", "Notes.rtfd", "Attachments", "form.txt"]))
+    #expect(cloudForm.handle == megaForm.handle)
+    #expect(try await packageContents(cloudForm.handle, client) == "MEGA's form")
+  }
+
+  @Test("CONF-9: a save after the package conflict uploads into the Conflicted copy")
+  func aLaterSaveUploadsIntoTheCopy() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let seeded = try await seedPackage(context, client)
+    let cloud = try await uploadVersion(
+      client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
+    try await waitForHandle(context.reader, seeded.textRow.identifier, cloud.handle)
+    _ = try await save(
+      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
+      base: seeded.text.handle)
+    let packageRow = try #require(try context.reader.item(seeded.packageRow.identifier))
+    let copyName = packageRow.name
+    _ = try await publishCloudVersion(
+      harness, manager: harness.manager, item: packageRow, cloud: seeded.package,
+      name: copyName)
+    let cloudNote = try #require(
+      await waitForItem(
+        context.reader, at: ["Documents", "Notes.rtfd", "Attachments", "note.txt"]))
+
+    // The copy's rows are Kumo's own versions, so the Mac's next save is an
+    // ordinary Version inside the copy and the cloud package keeps its bytes.
+    let copyNote = try #require(try context.reader.item(seeded.noteRow.identifier))
+    let saved = try await save(
+      harness, item: copyNote, name: "note.txt", contents: "the Mac's note",
+      base: copyNote.handle)
+    #expect(saved.handle != copyNote.handle, "the save did not make a Version in the copy")
+    #expect(saved.parent == seeded.noteRow.parent, "the save left its folder")
+    #expect(try await packageContents(saved.handle, client) == "the Mac's note")
+    #expect(try await packageContents(cloudNote.handle, client) == "the first note")
+
+    // An edit made on MEGA to a file in the copy, then a Mac save of that file,
+    // still makes a Conflicted copy: the copy's own nodes are Kumo's versions,
+    // but another writer's Version is not.
+    let copyPackage = try #require(try context.reader.item(seeded.packageRow.identifier))
+    let copyText = try #require(try context.reader.item(seeded.textRow.identifier))
+    let megaEdit = try await uploadVersion(
+      client, name: "TXT.rtf", in: copyPackage.handle, contents: "MEGA's edit of the copy")
+    try await waitForHandle(context.reader, seeded.textRow.identifier, megaEdit.handle)
+    let second = try await save(
+      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's second text",
+      base: copyText.handle)
+    #expect(second.handle != megaEdit.handle, "the Mac's second save took MEGA's node")
+    let renamed = try #require(try context.reader.item(seeded.packageRow.identifier))
+    #expect(renamed.name != copyName, "the copy package kept its name")
+    #expect(renamed.conflictedCopy)
+    #expect(try await packageContents(second.handle, client) == "the Mac's second text")
+    // The cloud version of that conflict comes back beside it with MEGA's edit.
+    _ = try await publishCloudVersion(
+      harness, manager: harness.manager, item: renamed,
+      cloud: try await client.node(copyPackage.handle), name: renamed.name)
+    let cloudCopy = try #require(try context.reader.item(handle: copyPackage.handle))
+    #expect(cloudCopy.name == copyName)
+    let cloudCopyText = try #require(
+      await waitForItem(context.reader, at: ["Documents", copyName, "TXT.rtf"]))
+    #expect(cloudCopyText.handle == megaEdit.handle)
+    #expect(try await packageContents(cloudCopyText.handle, client) == "MEGA's edit of the copy")
+  }
+}

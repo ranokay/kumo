@@ -13,6 +13,12 @@ extension AccountUploads {
     #if KUMO_DEBUG
       await stopPoints?.reach(DebugStopPoints.uploadCommit)
     #endif
+    // A package resolution writes the row of every save it took over; its own
+    // commit answers that row.
+    await waitForPackageBuild(containing: call.item)
+    if let placed = placedPackageRow(for: call.item) {
+      return placed
+    }
     guard let stagedHandle = record.stagedHandle else { throw UploadFailure.itemMissing }
     let reader = ItemStoreReader(url: storeURL)
     guard let row = try reader.item(call.item) else {
@@ -37,6 +43,10 @@ extension AccountUploads {
       return try await completeSameContent(
         item: call.item, cloud: cloud, stagedPath: call.stagedPath, mega: mega)
     case .none:
+      // A package build may have placed this row while the check ran.
+      if let placed = packageResolved.removeValue(forKey: call.item) {
+        return placed
+      }
       guard
         let cloud = try await currentCloudNode(
           for: row, folder: try currentFolder(for: row, reader: reader), mega: mega)
@@ -55,6 +65,11 @@ extension AccountUploads {
           pendingCloud: nil, adopted: nil),
         mega: mega)
     case .conflict(let cloud):
+      // A conflict inside a package resolves at the package (ADR-0005, CONF-9).
+      if let package = try packageAncestor(of: call.item, reader: reader) {
+        return try await packageConflict(
+          call, record: record, package: package, mega: mega)
+      }
       return try await commitConflict(
         call, record: record, stagedHandle: stagedHandle, row: row, cloud: cloud, mega: mega)
     }
@@ -262,13 +277,15 @@ extension AccountUploads {
   }
 
   /// Drops the staged edit the store still holds for the item, deleting its
-  /// node for good. A save whose item MEGA deleted leaves no copy on MEGA
-  /// (ADR-0005, CONF-7).
+  /// node for good, and the nodes a package resolution recorded for it. A save
+  /// whose item MEGA deleted leaves no copy on MEGA (ADR-0005, CONF-7), and a
+  /// partial package copy behind it does not survive either.
   func discardStagedEdit(item: ItemIdentifier, mega: any MegaProtocol) async {
     let reader = ItemStoreReader(url: storeURL)
     if let record = try? reader.stagedEdit(identifier: item) {
       await supersede(record, mega: mega)
     }
+    await removeRecordedCopy(item: item, mega: mega)
   }
 
   func stagedCall(

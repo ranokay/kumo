@@ -14,11 +14,15 @@ public final class FakeUploadControl: Sendable {
     var cancelledUploads: Set<MegaUploadToken> = []
     var cancelCount = 0
     var uploadRequests: [String: Int] = [:]
+    /// Every upload the server ran, in order, so a test can count them.
+    var uploads: [String] = []
     /// The progress block of each running upload, by name, so a test can
     /// report a slow transfer without moving a file.
     var progress: [String: @Sendable (MegaTransferProgress) -> Void] = [:]
     /// How many server-side copies the server ran.
     var copyCount = 0
+    /// The source handle of every server-side copy, in order.
+    var copySources: [MegaHandle] = []
     /// Park the next server-side copy before it commits.
     var holdNextCopy = false
     var copiesHeld = 0
@@ -105,7 +109,15 @@ public final class FakeUploadControl: Sendable {
   }
 
   func recordUpload(named name: String) {
-    state.withLock { $0.uploadRequests[name, default: 0] += 1 }
+    state.withLock { state in
+      state.uploadRequests[name, default: 0] += 1
+      state.uploads.append(name)
+    }
+  }
+
+  /// Every upload the server ran, in order, so a test can count Kumo's own.
+  public var uploadNames: [String] {
+    state.withLock { $0.uploads }
   }
 
   func recordProgress(
@@ -131,8 +143,17 @@ public final class FakeUploadControl: Sendable {
     state.withLock { $0.copyCount }
   }
 
-  func recordCopy() {
-    state.withLock { $0.copyCount += 1 }
+  /// The source handle of every copy the server ran, so a test can assert what
+  /// each copy was made from.
+  public var copySourceHandles: [MegaHandle] {
+    state.withLock { $0.copySources }
+  }
+
+  func recordCopy(source: MegaHandle) {
+    state.withLock { state in
+      state.copyCount += 1
+      state.copySources.append(source)
+    }
   }
 
   /// Parks the next server-side copy before it commits, so a newer save

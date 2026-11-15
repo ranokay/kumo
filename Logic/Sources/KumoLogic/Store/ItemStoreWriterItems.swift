@@ -88,6 +88,62 @@ extension ItemStoreWriter {
     }
   }
 
+  /// Writes every row a package's Conflicted copy takes in one journal
+  /// transaction (ADR-0005, CONF-9). Each identifier keeps its place and takes
+  /// the node the resolution built for it, the package itself takes the copy's
+  /// name and mark, and every row's node is recorded as Kumo's own version, so a
+  /// save whose base predates the resolution is not a conflict. A row with no
+  /// source is tombstoned, the cloud version's row waits for the copy's rename,
+  /// and the nodes the build recorded are forgotten in the same transaction.
+  @discardableResult
+  public func commitPackage(
+    _ rows: [PackageCopyRow],
+    dropped: [ItemIdentifier] = [],
+    pendingCloud: PendingCloudVersion? = nil,
+    stagedEdit: ItemIdentifier,
+    now: Date
+  ) throws -> [ItemIdentifier: StoredItem] {
+    try inTransaction { handle in
+      var sequence = try sequence(handle)
+      for identifier in dropped where try selectRow(handle, identifier: identifier) != nil {
+        sequence += 1
+        try removeRow(identifier, sequence: sequence, now: now, in: handle)
+      }
+      for plan in rows {
+        // The feed is held off the build's nodes, but a reload that slipped
+        // through before the record owned them could have given one a row.
+        if let claimed = try selectRow(handle, handle: plan.node.handle),
+          claimed.identifier != plan.identifier
+        {
+          sequence += 1
+          try removeRow(claimed.identifier, sequence: sequence, now: now, in: handle)
+        }
+        guard let existing = try row(plan.identifier, in: handle) else { continue }
+        let matches = ItemStoreChangeApplication.matches(
+          plan.node, parent: plan.parent, inTrash: existing.inTrash, existing: existing)
+        if !matches || (plan.conflictedCopy && !existing.conflictedCopy) {
+          sequence += 1
+          try writeRow(
+            plan.node, parent: plan.parent, inTrash: existing.inTrash,
+            identifier: plan.identifier, sequence: sequence,
+            conflictedCopy: plan.conflictedCopy, in: handle)
+        }
+        try ItemStoreStagedEdits.recordOwnVersion(
+          identifier: plan.identifier, handle: plan.node.handle, in: handle)
+      }
+      if let pendingCloud {
+        try ItemStoreStagedEdits.recordPending(pendingCloud, in: handle)
+      }
+      try ItemStorePackageCopies.delete(identifier: stagedEdit, in: handle)
+      try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
+      var stored: [ItemIdentifier: StoredItem] = [:]
+      for plan in rows {
+        stored[plan.identifier] = try row(plan.identifier, in: handle)
+      }
+      return stored
+    }
+  }
+
   private func updateRow(
     _ node: MegaNode,
     parent: ItemIdentifier?,

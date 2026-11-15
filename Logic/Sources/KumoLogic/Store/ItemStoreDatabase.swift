@@ -292,6 +292,12 @@ enum ItemStoreDatabase {
       cloud_parent TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS package_copy_nodes (
+      identifier TEXT NOT NULL,
+      handle TEXT NOT NULL,
+      depth INTEGER NOT NULL,
+      PRIMARY KEY (identifier, handle)
+    );
     """
 
   /// Indexes that depend on the change-journal column, so they run after the

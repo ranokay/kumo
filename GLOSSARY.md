@@ -94,6 +94,10 @@ _Avoid_: revision
 A file Kumo creates when a file's content changed both on the Mac and on MEGA before syncing. It holds the Mac's edit, next to the cloud version, which keeps the original name.
 _Avoid_: duplicate, conflict file
 
+**Package**:
+A folder the Mac shows as one document, because its extension's type conforms to `com.apple.package` (`.rtfd`, `.pages`). Renaming or adding a file inside one breaks the document, so a conflict inside a package resolves at the outermost package: the Mac's package is renamed whole into the Conflicted copy and the cloud version comes back under the original name (ADR-0005, CONF-9).
+_Avoid_: bundle, document folder
+
 **Name collision**:
 Two items in one folder whose names the Mac treats as the same, ignoring case, Unicode normalization and the other foldings `docs/research/apfs-name-folding.md` measured. A file collision makes the system rename the Mac's file; two folders merge under the existing folder's identifier. Kumo never renames MEGA's items to resolve one: MEGA keeps both names, and the name the system gives one of them stays on the Mac. The one exception is a save whose name the SDK's upload lookup reaches on another file, which renames its own file first (ADR-0005, CONF-15).
 _Avoid_: duplicate name, conflict name

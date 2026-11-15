@@ -186,6 +186,24 @@ CONF-6 are Logic only. What the run settled:
 - A recursive `rm` of a folder holding a file the Mac never saw only moves the
   folder to the Rubbish Bin; the child keeps its row and its node (CONF-8).
 
+CONF-9 ran live on 2026-11-15. The test seeds a TextEdit `.rtfd` package on MEGA
+with a document file and an unchanged attachment, holds the Mac's save at
+`upload-commit`, lands MEGA's `TXT.rtf` while it is held, and then checks both
+packages. What it settled:
+
+- The conflict reaches Kumo as an edit of the file inside the package, and the
+  resolution runs at the package: the Mac's package row kept its identifier and
+  took the copy's name, every item below it kept its identifier, and the cloud
+  package came back under the original name with new identifiers after the
+  copy's rename. Both packages opened in TextEdit: the copy showed the Mac's
+  text and the cloud version MEGA's.
+- A `.rtfd` folder written by hand must hold a real RTF document in `TXT.rtf`
+  for TextEdit to open it; plain text there fails before Kumo is involved
+  (`docs/research/macos-packages.md`).
+- The system materializes a Placeholder's contents before a write to it, so a
+  live test reads the package's files first: a slow download must not look like
+  a failed save.
+
 ### SHARE: Shared folders and Access levels
 
 From [How do Shared with me access levels map to what Finder allows?](https://github.com/ranokay/kumo/issues/18) and ADR-0006.
