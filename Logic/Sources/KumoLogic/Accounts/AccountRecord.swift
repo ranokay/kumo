@@ -136,6 +136,10 @@ public protocol FileProviderManaging: Sendable {
   /// how a change written to the store reaches Finder (ADR-0004). Returns
   /// false when the signal was not delivered.
   func signalWorkingSet(driveIdentifier: String) async -> Bool
+  /// Asks the system to re-import every item on disk below the Drive root, after
+  /// the store was rebuilt with new identifiers (ADR-0003, CONF-12). Its answer
+  /// means the re-import began.
+  func reimportItems(driveIdentifier: String) async throws
 }
 
 /// The errors `signalErrorResolved` can clear, as the app names them on a

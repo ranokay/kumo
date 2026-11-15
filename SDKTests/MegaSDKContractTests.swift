@@ -118,6 +118,13 @@ struct MegaSDKContractTests {
   }
 
   @Test(arguments: TestAccount.all)
+  func versionsAreListedCurrentFirst(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.versionsAreListedCurrentFirst(context)
+  }
+
+  @Test(arguments: TestAccount.all)
   func uploadsANewFile(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)
     defer { directory.remove() }

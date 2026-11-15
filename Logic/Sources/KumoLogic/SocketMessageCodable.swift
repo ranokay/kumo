@@ -20,6 +20,7 @@ extension SocketRequest: Codable {
     case recursive
     case version
     case deletionConflicted
+    case inTrash
   }
 
   private enum Kind: String, Codable {
@@ -29,6 +30,7 @@ extension SocketRequest: Codable {
     case fetchThumbnails
     case cancelThumbnails
     case beginCreation
+    case reimport
     case upload
     case modify
     case delete
@@ -74,6 +76,8 @@ extension SocketRequest: Codable {
         deletionConflicted: try container.decodeIfPresent(
           Bool.self, forKey: .deletionConflicted) ?? false
       )
+    case .reimport:
+      self = try Self.reimport(from: container, id: id)
     case .upload:
       let parent = try container.decodeIfPresent(String.self, forKey: .parent)
       let name = try container.decode(String.self, forKey: .name)
@@ -114,6 +118,22 @@ extension SocketRequest: Codable {
     }
   }
 
+  /// The re-import's fields, kept out of the switch so its body stays readable.
+  private static func reimport(
+    from container: KeyedDecodingContainer<CodingKeys>,
+    id: UUID
+  ) throws -> SocketRequest {
+    SocketRequest.reimport(
+      id: id,
+      domain: try container.decode(String.self, forKey: .domain),
+      parent: try container.decodeIfPresent(String.self, forKey: .parent),
+      name: try container.decode(String.self, forKey: .name),
+      kind: try container.decode(String.self, forKey: .itemKind),
+      path: try container.decodeIfPresent(String.self, forKey: .path),
+      inTrash: try container.decodeIfPresent(Bool.self, forKey: .inTrash) ?? false
+    )
+  }
+
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
@@ -150,6 +170,15 @@ extension SocketRequest: Codable {
       try container.encode(name, forKey: .name)
       try container.encode(kind, forKey: .itemKind)
       try container.encode(deletionConflicted, forKey: .deletionConflicted)
+    case .reimport(let id, let domain, let parent, let name, let kind, let path, let inTrash):
+      try container.encode(Kind.reimport, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(domain, forKey: .domain)
+      try container.encodeIfPresent(parent, forKey: .parent)
+      try container.encode(name, forKey: .name)
+      try container.encode(kind, forKey: .itemKind)
+      try container.encodeIfPresent(path, forKey: .path)
+      try container.encode(inTrash, forKey: .inTrash)
     case .upload(
       let id, let domain, let item, let template, let parent, let name, let renames,
       let moves, let targetParent, let targetName, let kind, let path, let version):
@@ -252,6 +281,7 @@ extension SocketAnswer: Codable {
     case items
     case images
     case code
+    case fetchContent
   }
 
   private enum Kind: String, Codable {
@@ -261,6 +291,7 @@ extension SocketAnswer: Codable {
     case failure
     case thumbnails
     case creationBegun
+    case reimported
     case uploaded
     case modified
     case deleted
@@ -300,6 +331,12 @@ extension SocketAnswer: Codable {
       self = .creationBegun(
         id: id,
         item: try container.decode(String.self, forKey: .item)
+      )
+    case .reimported:
+      self = .reimported(
+        id: id,
+        item: try container.decodeIfPresent(SocketItem.self, forKey: .item),
+        fetchContent: try container.decodeIfPresent(Bool.self, forKey: .fetchContent) ?? false
       )
     case .uploaded:
       self = .uploaded(
@@ -359,6 +396,11 @@ extension SocketAnswer: Codable {
       try container.encode(Kind.creationBegun, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(item, forKey: .item)
+    case .reimported(let id, let item, let fetchContent):
+      try container.encode(Kind.reimported, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encodeIfPresent(item, forKey: .item)
+      try container.encode(fetchContent, forKey: .fetchContent)
     case .uploaded(let id, let item):
       try container.encode(Kind.uploaded, forKey: .kind)
       try container.encode(id, forKey: .id)

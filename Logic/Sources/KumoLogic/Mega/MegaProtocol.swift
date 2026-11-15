@@ -314,6 +314,10 @@ public protocol MegaProtocol: Sendable {
   /// MEGA's fingerprint for the local file, the value a node's `c` attribute
   /// holds: four CRC32s and the file's modification time (`FileFingerprint`).
   func fingerprint(of url: URL) async throws -> String
+  /// Every Version of a file, current first, as MEGA's `getVersions` reports
+  /// them. A file with no earlier Version answers its current node alone; Kumo
+  /// asks only for files (ADR-0003, CONF-12).
+  func versions(of handle: MegaHandle) async throws -> [MegaNode]
   /// Copies a node on the server into `parent` under `name`. The SDK resolves
   /// the file the copy replaces by that name when it commits
   /// (`src/megaapi_impl.cpp`, `getovnode`), so a copy under an existing file's

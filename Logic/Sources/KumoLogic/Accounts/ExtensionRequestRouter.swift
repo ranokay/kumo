@@ -17,6 +17,9 @@ public struct ExtensionRequestRouter: Sendable {
     send: @escaping @Sendable (SocketProgress) -> Void
   ) async -> SocketAnswer {
     await engine.retryPendingConnections()
+    if let refusal = await engine.refusal(for: request) {
+      return refusal
+    }
     switch request {
     case .appDescription(let id):
       return .appDescription(id: id, text: appDescription)
@@ -33,12 +36,42 @@ public struct ExtensionRequestRouter: Sendable {
       return await beginCreation(
         id: id, template: template, parent: parent, name: name, kind: kind,
         deletionConflicted: deletionConflicted, send: send)
+    case .reimport(let id, _, let parent, let name, let kind, let path, let inTrash):
+      return await reimport(
+        id: id, parent: parent, name: name, kind: kind, path: path, inTrash: inTrash)
     case .upload:
       return await upload(request, send: send)
     case .modify(let id, _, let item, let parent, let name):
       return await modify(id: id, item: item, parent: parent, name: name)
     case .delete(let id, _, let item, let recursive, let version):
       return await delete(id: id, item: item, recursive: recursive, version: version)
+    }
+  }
+
+  private func reimport(
+    id: UUID,
+    parent: String?,
+    name: String,
+    kind: String,
+    path: String?,
+    inTrash: Bool
+  ) async -> SocketAnswer {
+    do {
+      let outcome = try await engine.reimport(
+        parent: try Self.parent(from: parent),
+        name: name,
+        kind: try Self.kind(from: kind),
+        stagedPath: path.map { URL(fileURLWithPath: $0) },
+        inTrash: inTrash
+      )
+      switch outcome {
+      case .newItem:
+        return .reimported(id: id, item: nil, fetchContent: false)
+      case .matched(let row, let fetchContent):
+        return .reimported(id: id, item: SocketItem(row), fetchContent: fetchContent)
+      }
+    } catch {
+      return Self.uploadFailure(id: id, error: error)
     }
   }
 

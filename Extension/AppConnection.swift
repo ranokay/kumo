@@ -154,8 +154,8 @@ struct AppConnection: Sendable {
       return (URL(fileURLWithPath: path), handle)
     case .cancelled:
       throw Failure.cancelled
-    case .failure, .appDescription, .creationBegun, .thumbnails, .uploaded, .modified,
-      .deleted, .uploadFailure, .collision, .deletionRejected:
+    case .failure, .appDescription, .creationBegun, .reimported, .thumbnails, .uploaded,
+      .modified, .deleted, .uploadFailure, .collision, .deletionRejected:
       throw Failure.serverUnreachable
     }
   }
@@ -223,8 +223,8 @@ struct AppConnection: Sendable {
       throw Failure.collision(item)
     case .uploadFailure(_, _, let code):
       throw Failure.uploadFailed(code)
-    case .failure, .appDescription, .contents, .creationBegun, .thumbnails, .modified,
-      .deleted, .deletionRejected:
+    case .failure, .appDescription, .contents, .creationBegun, .reimported, .thumbnails,
+      .modified, .deleted, .deletionRejected:
       throw Failure.serverUnreachable
     }
   }
@@ -430,4 +430,46 @@ nonisolated private final class LaunchResult: @unchecked Sendable {
     stored = launched
     lock.unlock()
   }
+}
+
+extension AppConnection {
+  /// Asks the app whether an item the system is re-offering after a store
+  /// rebuild already has a row. A nil item means it has none, and the call
+  /// creates the item; `fetchContent` says the file on disk is stale and the
+  /// cloud version must be fetched (ADR-0003, CONF-12).
+  func reimport(
+    id: UUID,
+    domain: String,
+    parent: String?,
+    name: String,
+    kind: MegaNodeKind,
+    path: String?,
+    inTrash: Bool
+  ) throws -> (item: SocketItem?, fetchContent: Bool) {
+    let answer = try perform(
+      .reimport(
+        id: id,
+        domain: domain,
+        parent: parent,
+        name: name,
+        kind: kind == .folder ? "folder" : "file",
+        path: path,
+        inTrash: inTrash
+      ),
+      timeout: uploadTimeout,
+      progress: Self.noProgress
+    )
+    switch answer {
+    case .reimported(let answerID, let item, let fetchContent):
+      guard answerID == id else { throw Failure.malformedAnswer }
+      return (item, fetchContent)
+    case .uploadFailure(_, _, let code):
+      throw Failure.uploadFailed(code)
+    case .failure:
+      throw Failure.serverUnreachable
+    default:
+      throw Failure.malformedAnswer
+    }
+  }
+
 }

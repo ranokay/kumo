@@ -180,6 +180,7 @@ extension AccountUploads {
       mega: mega,
       stagedEdit: stagedEdit,
       baseHandle: oldHandle,
+      reimport: false,
       requestName: name,
       requestDestination: row.map(AccountEdits.currentDestination) ?? destination,
       renames: false,

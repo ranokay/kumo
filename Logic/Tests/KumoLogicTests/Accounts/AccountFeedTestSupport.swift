@@ -39,6 +39,10 @@ extension ForwardingMega {
     try await inner.fingerprint(of: url)
   }
 
+  func versions(of handle: MegaHandle) async throws -> [MegaNode] {
+    try await inner.versions(of: handle)
+  }
+
   func copy(_ handle: MegaHandle, to parent: MegaHandle, as name: String) async throws
     -> MegaNode
   {

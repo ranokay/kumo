@@ -352,3 +352,49 @@ struct StoreBackedExtensionTests {
     }
   }
 }
+
+extension StoreBackedExtensionTests {
+  /// CONF-12: while the Account's store is being rebuilt, the identifiers the
+  /// system holds are not the store's, so every read answers retryably instead
+  /// of `noSuchItem` or an empty page, which would drop what is on disk.
+  @Test func aRebuildingStoreAnswersRetryably() async throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let provider = fixture.extensionInstance()
+    let providerMarker = RebuildMarker(
+      storeURL: fixture.variant.storeURL(forDomain: fixture.domain.identifier.rawValue))
+    providerMarker.set()
+
+    do {
+      _ = try await fixture.lookup(NSFileProviderItemIdentifier(fixture.fileIdentifier.hex))
+      Issue.record("a rebuilding store answered a lookup")
+    } catch {
+      let providerError = try #require(error as? NSFileProviderError)
+      #expect(providerError.code == .serverUnreachable)
+    }
+    do {
+      _ = try provider.enumerator(
+        for: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+        request: NSFileProviderRequest())
+      Issue.record("a rebuilding store listed a folder")
+    } catch {
+      let providerError = try #require(error as? NSFileProviderError)
+      #expect(providerError.code == .serverUnreachable)
+    }
+    let deleteError = await withCheckedContinuation { continuation in
+      _ = provider.deleteItem(
+        identifier: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+        baseVersion: NSFileProviderItemVersion(
+          contentVersion: Data("000000000000c100".utf8), metadataVersion: Data("m".utf8)),
+        options: [],
+        request: NSFileProviderRequest()
+      ) { continuation.resume(returning: $0) }
+    }
+    #expect((deleteError as? NSFileProviderError)?.code == .serverUnreachable)
+
+    providerMarker.clear()
+    let item = try await fixture.lookup(NSFileProviderItemIdentifier(fixture.fileIdentifier.hex))
+    #expect(item.filename == "budget.csv")
+  }
+
+}

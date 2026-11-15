@@ -39,7 +39,7 @@ Tests enter Kumo at four seams. Each is an interface Kumo has anyway, so no test
 - Kumo Dev is the build under test. It has its own bundle ID, app group, socket, item stores, keychain service name and Drives, and signs in only to the two test accounts in the login keychain (`kumo-test-mega`, `kumo-test-mega-2`). A test build never replaces the user's Kumo or sees their Account (ADR-0007, ADR-0010).
 - The user turns Kumo Dev on once, with the Enable button in its first Drive's Finder window. From then on every Drive it adds arrives enabled, even after a reinstall, so live tests add and remove Kumo Dev Drives, and sign-in and Remove Account run live. A test deletes any folder a removal preserves in `~/Library/CloudStorage/` (ADR-0007, `docs/research/drive-labels.md`).
 - Debug builds answer test commands on a second socket in the app group: wait until the Drive is stable, read an item's row, go offline, force an SDK reload or a catch-up, stop at a named point such as just before an upload commits, sign an Account in again, and save a Diagnostics export with names included. Release builds leave them out. Waiting uses `waitForStabilization`, then Kumo's own queue (ADR-0007, ADR-0011). For signing in again, the unsandboxed test runner reads the password from the login keychain.
-- The socket is `<app group>/kd.sock`, beside `kumo.sock`, and its typed protocol lives in `KumoLogic`. Its commands are `signIn`, `driveStates`, `waitUntilStable`, `readRow`, `evictItem` and `evictIdentifier` (Finder's Remove Download for the download scenarios, by path or by item identifier), `forceCatchUp`, `forceReload`, the FEED named stop point's `holdWorkingSetSignal` and `releaseWorkingSetSignal`, which hold and release one Drive's working-set signal, `armStopPoint`, `waitForStopPoint` and `releaseStopPoint` for the named stop points (`upload-commit`: the staged transfer has finished and the server-side copy that commits the edit has not started, so CONF-2 can change MEGA between them), `readLocalName` (the name `getUserVisibleURL` reports for an item, which UPLOAD-7 compares with the file on disk), `placeItem` (a coordinated write into the Drive's Finder folder, which the sandboxed runner cannot make), `changeItem` (a rename or move through the same folder), `armEdit` (the next rename or move of an item answers another name or parent, for UPLOAD-1 and UPLOAD-2), `uploadStates`, `setUploadSpeed`, `setNotificationSwitches` (Settings › General's two notification switches), `deliveredNotifications` (the macOS notifications Kumo has delivered and the system's authorization status), `showQuitPrompt` and `quit`. `forceCatchUp` runs the same per-Account catch-up a wake or network change runs, timeout included; `forceReload` asks the SDK for the whole tree again and reconciles the store. `setUploadSpeed` caps the SDK's upload speed and, in debug builds only, also pauses and resumes uploads on a duty cycle when a native transfer ignores that cap; `showQuitPrompt` opens the Quit dialog for a live text check; `quit` calls the same `NSApplication.terminate` the dialog's Quit button does, and the app answers the termination only once every engine has committed its SDK transfer cache. Later tickets add the rest. A debug build reads `DebugSwitches.json` in the app group, and each macOS 27 branch keeps `if #available(macOS 27, *), !forceMacOS26` at the branch site so the compiler's availability refinement stays.
+- The socket is `<app group>/kd.sock`, beside `kumo.sock`, and its typed protocol lives in `KumoLogic`. Its commands are `signIn`, `driveStates`, `waitUntilStable`, `readRow`, `evictItem` and `evictIdentifier` (Finder's Remove Download for the download scenarios, by path or by item identifier), `forceCatchUp`, `forceReload`, the FEED named stop point's `holdWorkingSetSignal` and `releaseWorkingSetSignal`, which hold and release one Drive's working-set signal, `armStopPoint`, `waitForStopPoint` and `releaseStopPoint` for the named stop points (`upload-commit`: the staged transfer has finished and the server-side copy that commits the edit has not started, so CONF-2 can change MEGA between them), `readLocalName` (the name `getUserVisibleURL` reports for an item, which UPLOAD-7 compares with the file on disk), `placeItem` (a coordinated write into the Drive's Finder folder, which the sandboxed runner cannot make), `changeItem` (a rename or move through the same folder), `armEdit` (the next rename or move of an item answers another name or parent, for UPLOAD-1 and UPLOAD-2), `uploadStates`, `setUploadSpeed`, `setNotificationSwitches` (Settings › General's two notification switches), `deliveredNotifications` (the macOS notifications Kumo has delivered and the system's authorization status), `deleteItemStore` (deletes an Account's item store, rebuilds it from the SDK with new identifiers and a new epoch, and asks the system to re-import the items on disk, for CONF-12), `setOffline` (answers the Account's extension requests retryably while the app keeps its Session, so an edit stays on disk and never reaches MEGA, for CONF-12), `showQuitPrompt` and `quit`. `forceCatchUp` runs the same per-Account catch-up a wake or network change runs, timeout included; `forceReload` asks the SDK for the whole tree again and reconciles the store. `setUploadSpeed` caps the SDK's upload speed and, in debug builds only, also pauses and resumes uploads on a duty cycle when a native transfer ignores that cap; `showQuitPrompt` opens the Quit dialog for a live text check; `quit` calls the same `NSApplication.terminate` the dialog's Quit button does, and the app answers the termination only once every engine has committed its SDK transfer cache. Later tickets add the rest. A debug build reads `DebugSwitches.json` in the app group, and each macOS 27 branch keeps `if #available(macOS 27, *), !forceMacOS26` at the branch site so the compiler's availability refinement stays.
 - Two-writer scenarios use a test CLI built on Kumo's SDK adapter, signed in as its own session to either test account. MEGAcmd stays for seeding and inspecting by hand. The MEGA web app is for manual checks only.
 - Each `if #available(macOS 27, *)` branch gets a debug switch that forces the macOS 26 path, so tests cover both paths on this Mac, which runs macOS 27. System behaviour that differs on macOS 26 stays unobserved.
 
@@ -186,8 +186,7 @@ CONF-6 are Logic only. What the run settled:
 - A recursive `rm` of a folder holding a file the Mac never saw only moves the
   folder to the Rubbish Bin; the child keeps its row and its node (CONF-8).
 
-CONF-9 ran live on 2026-11-15. The test seeds a TextEdit `.rtfd` package on MEGA
-with a document file and an unchanged attachment, holds the Mac's save at
+CONF-9 ran live on 2026-11-15. The test seeds a TextEdit `.rtfd` package on MEGA with a document file and an unchanged attachment, holds the Mac's save at
 `upload-commit`, lands MEGA's `TXT.rtf` while it is held, and then checks both
 packages. What it settled:
 
@@ -208,6 +207,36 @@ packages. What it settled:
   change keeps the version Finder already holds in `items.presented_content_version`,
   so the system never downloads an unchanged attachment again; a later save or
   MEGA Version changes the handle and clears it.
+
+CONF-12 ran live on 2026-11-15. The test downloads three files, gives one a new
+Version on MEGA while the working-set signal is held, edits a second while the
+Account answers retryably (`setOffline`), then loses the store and comes back
+online. What it settled:
+
+- `reimportItems(below: .rootContainer)` drops fileproviderd's database and
+  re-imports what it has cached on disk: the Drive root and its children, and
+  the children of the folders it knew. The deeper items arrive only when the
+  system's background disk import runs, so a live test reads the run folder
+  through a coordinated read to force it (`NSFileProviderReplicatedExtension.h:895-916`).
+- The rebuilt rows' identifiers were adopted on disk: `fileproviderctl evaluate`
+  reported the new identifier for the unchanged file, which stayed downloaded
+  with the same content version, and the stale file's bytes and content version
+  became the new Version. `shouldFetchContent` alone replaced the stale file, so
+  the app requests no download of its own.
+- The call the system still held for an identifier from before the rebuild was
+  answered `serverUnreachable`, never `noSuchItem`: the app logged "app refused an
+  identifier from an earlier store", and the edited file's bytes survived into
+  the Conflicted copy.
+- An edit that the system still held was written while the Account answered
+  retryably; its `modifyItem` failed and the bytes stayed on disk. After the
+  rebuild and coming back online, the re-import compared the file's fingerprint
+  with the Version chain and made the Conflicted copy, and the cloud version
+  came back under the item's name as a Placeholder.
+- One dataless file in the Trash whose MEGA node had been deleted for good kept
+  fileproviderd's disk import pending (`fileproviderctl dump` showed
+  `create-item … error:'FP -1005'` retried with backoff), so `waitForStabilization`
+  did not answer after the run. `mise run live-reset` clears it; the finding is in
+  `docs/research/live-run-findings.md`.
 
 ### SHARE: Shared folders and Access levels
 
@@ -460,6 +489,7 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-19 | Two files in one folder whose names differ only in case, and a second pair that differ only in Unicode normalization, are both listed by `children` with their exact names | Logic, SDK |
 | MEGA-20 | A new Version uploaded under one member's name of a pair that clashes on the Mac replaces exactly one member: the named one for a case pair, and either one for a normalization or exact pair, which carry one name on MEGA | Logic, SDK |
 | MEGA-21 | A server-side copy resolves the file it replaces by name when it commits: under an existing file's name it becomes that file's new Version, and under a free name it is a new file with no Version chain. A local file's fingerprint is its node's. | Logic, SDK |
+| MEGA-22 | A file's Versions, current first: versioning on keeps the earlier node behind the current one, versioning off leaves a chain of one, and a file with one Version lists only itself. | Logic, SDK |
 
 ## Measured once
 

@@ -68,6 +68,18 @@ final class KumoFileProviderExtension:
     // The extension keeps no enumerator state to release.
   }
 
+  /// Whether the Account's item store is being rebuilt. Until the system begins
+  /// its re-import, the new store holds identifiers fileproviderd has not
+  /// adopted, so a read must wait instead of answering `noSuchItem` or an empty
+  /// page: either would make the system drop the files on disk, edits included
+  /// (ADR-0003, CONF-12).
+  var isStoreRebuildInProgress: Bool {
+    guard let variant, isAccountDomain else { return false }
+    return RebuildMarker(
+      storeURL: variant.storeURL(forDomain: domain.identifier.rawValue)
+    ).isSet
+  }
+
   #if KUMO_DEBUG
     /// The switch is read per call, so a running extension sees a runner's
     /// change without being relaunched. The branch keeps the compiler's
@@ -113,6 +125,10 @@ final class KumoFileProviderExtension:
     }
 
     if isAccountDomain {
+      guard !isStoreRebuildInProgress else {
+        completionHandler(nil, NSFileProviderError(.serverUnreachable))
+        return Progress()
+      }
       guard let account else {
         completionHandler(nil, NSFileProviderError(.serverUnreachable))
         return Progress()
@@ -162,6 +178,10 @@ final class KumoFileProviderExtension:
       completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
       return Progress()
     }
+    guard !isStoreRebuildInProgress else {
+      completionHandler(nil, nil, NSFileProviderError(.serverUnreachable))
+      return Progress()
+    }
     guard let item = ItemIdentifier(hex: itemIdentifier.rawValue) else {
       completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
       return Progress()
@@ -200,6 +220,7 @@ final class KumoFileProviderExtension:
       basedOn: itemTemplate,
       contents: url,
       deletionConflicted: options.contains(.deletionConflicted),
+      mayAlreadyExist: options.contains(.mayAlreadyExist),
       completionHandler: completionHandler
     )
   }
@@ -265,10 +286,18 @@ final class KumoFileProviderExtension:
           logger.error("extension has no Account store to enumerate")
           throw NSFileProviderError(.serverUnreachable)
         }
+        guard !isStoreRebuildInProgress else {
+          throw NSFileProviderError(.serverUnreachable)
+        }
         return try StoreEnumerator.makeTrash(account: account, logger: logger)
       }
       guard let account else {
         logger.error("extension has no Account store to enumerate")
+        throw NSFileProviderError(.serverUnreachable)
+      }
+      guard !isStoreRebuildInProgress else {
+        // An empty page here would make the system drop every item in the
+        // folder, so the rebuild answers retryably instead (CONF-12).
         throw NSFileProviderError(.serverUnreachable)
       }
       if containerItemIdentifier == .workingSet {

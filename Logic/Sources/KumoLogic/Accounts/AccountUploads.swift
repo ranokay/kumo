@@ -120,6 +120,9 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     let stagedEdit: StagedEdit?
     /// The conflict base Finder reported, for the second check.
     let baseHandle: MegaHandle?
+    /// True for the edit a re-import found on disk, which has no base version
+    /// (ADR-0005, CONF-12).
+    let reimport: Bool
     /// The name and folder the Mac asked the item to have after the save.
     let requestName: String
     let requestDestination: ItemDestination
@@ -145,6 +148,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
         mega: mega,
         stagedEdit: stagedEdit,
         baseHandle: baseHandle,
+        reimport: reimport,
         requestName: requestName,
         requestDestination: requestDestination,
         renames: renames,
@@ -172,6 +176,10 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     /// Finder's content version for a save, which the conflict checks compare
     /// against MEGA's current one.
     let baseHandle: MegaHandle?
+    /// True for the edit a re-import found on disk. It has no base version, so
+    /// the Mac's bytes are its own Version and the upload becomes a Conflicted
+    /// copy through the ordinary save path (ADR-0005, CONF-12).
+    let reimport: Bool
     let call: UUID
 
     init(  // NOSONAR: the request's fields travel together.
@@ -188,6 +196,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       kind: MegaNodeKind,
       stagedPath: URL?,
       baseHandle: MegaHandle? = nil,
+      reimport: Bool = false,
       call: UUID
     ) {
       self.item = item
@@ -201,6 +210,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       self.kind = kind
       self.stagedPath = stagedPath
       self.baseHandle = baseHandle
+      self.reimport = reimport
       self.call = call
     }
 
@@ -351,6 +361,15 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     accountEmail = email
   }
 
+  /// Forgets the rows this process answered from a store that is being rebuilt.
+  /// Their identifiers are gone, so answering one would hand the system an item
+  /// the new store does not hold (ADR-0003, CONF-12).
+  func forgetStore() {
+    completed.removeAll()
+    committedConflict.removeAll()
+    packageResolved.removeAll()
+  }
+
   func setMega(_ client: any MegaProtocol) {
     mega = client
   }
@@ -398,6 +417,10 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   /// row already recorded for this template identifier (ADR-0003). A finished
   /// creation no call claimed is answered by its marker's identifier without
   /// writing an item.
+  ///
+  /// The identifier joins the store's used set here, before anything MEGA
+  /// answers: it is minted for this store, so a rebuilt store must never read it
+  /// as an identifier of the one it replaced (CONF-12).
   ///
   /// A `.deletionConflicted` creation carries the deleted item's identifier in
   /// its template and may name a folder MEGA deleted too: the folder comes back
@@ -480,7 +503,6 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       now: clock.now
     )
   }
-
   /// Uploads one item and completes only once MEGA has the change and the row
   /// is written. A content edit stages its clone and commits by a server-side
   /// copy (ADR-0012); a creation and a folder take the direct path.
@@ -490,10 +512,11 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     progress: @escaping @Sendable (MegaTransferProgress) -> Void
   ) async throws -> UploadOutcome {
     // A save: Finder's base version is what the conflict checks compare with
-    // MEGA. An upload without one (a creation's replay, a re-import) keeps the
-    // direct path.
+    // MEGA. An upload without one (a creation's replay) keeps the direct path.
+    // A re-import's edit has no base either, and still stages like a save: its
+    // bytes become the Conflicted copy (ADR-0005, CONF-12).
     if request.template == nil, request.kind == .file, request.stagedPath != nil,
-      request.baseHandle != nil
+      request.baseHandle != nil || request.reimport
     {
       return try await uploadEdit(request, mega: mega, progress: progress)
     }
@@ -855,6 +878,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
       mega: mega,
       stagedEdit: nil,
       baseHandle: request.baseHandle,
+      reimport: request.reimport,
       requestName: request.name,
       requestDestination: request.destination,
       renames: request.renames,

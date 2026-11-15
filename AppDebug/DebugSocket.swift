@@ -148,13 +148,11 @@
         )
         return .notificationSwitchesSet(id: id)
       case .deliveredNotifications(let id):
-        guard let service else { return serviceFailure(id: id) }
-        let delivered = await service.deliveredNotifications()
-        return .deliveredNotifications(
-          id: id,
-          notifications: delivered.notifications,
-          authorization: delivered.authorization
-        )
+        return await handleDeliveredNotifications(id: id)
+      case .deleteItemStore(let id, let account):
+        return await handleDeleteItemStore(id: id, account: account)
+      case .setOffline(let id, let account, let offline):
+        return await handleSetOffline(id: id, account: account, offline: offline)
       case .showQuitPrompt(let id):
         DispatchQueue.main.async { [weak self] in
           self?.confirmQuit()
@@ -168,6 +166,47 @@
         }
         return .quitting(id: id)
       }
+    }
+
+    private func handleDeliveredNotifications(id: UUID) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      let delivered = await service.deliveredNotifications()
+      return .deliveredNotifications(
+        id: id,
+        notifications: delivered.notifications,
+        authorization: delivered.authorization
+      )
+    }
+
+    private func handleDeleteItemStore(id: UUID, account: String) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      do {
+        let report = try await service.deleteItemStore(email: account)
+        logger.info(
+          "debug rebuilt an Account's item store",
+          .count(report.itemCount),
+          .identifier(String(format: "%016llx", report.epoch))
+        )
+        return .itemStoreDeleted(
+          id: id,
+          itemCount: report.itemCount,
+          epoch: String(format: "%016llx", report.epoch)
+        )
+      } catch {
+        logger.error("debug rebuild of an item store failed", .error(error))
+        return .failure(id: id, reason: String(describing: error))
+      }
+    }
+
+    private func handleSetOffline(
+      id: UUID,
+      account: String,
+      offline: Bool
+    ) async -> DebugAnswer {
+      guard let service else { return serviceFailure(id: id) }
+      await service.setOffline(email: account, offline: offline)
+      logger.info("debug set an Account's offline state", .flag(offline))
+      return .offlineSet(id: id, offline: offline)
     }
 
     private func handleUploadStates(id: UUID, account: String) async -> DebugAnswer {

@@ -155,6 +155,29 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     }
   }
 
+  /// Asks fileproviderd to re-import every item on disk below the Drive root.
+  /// Its completion means the re-import began, not that it ended: the system then
+  /// calls `createItem` with `.mayAlreadyExist` for each item (ADR-0003,
+  /// CONF-12).
+  func reimportItems(driveIdentifier: String) async throws {
+    guard let manager = await manager(for: driveIdentifier) else {
+      throw KumoFileProviderManagerError.domainMissing(driveIdentifier)
+    }
+    let box = ManagerBox(manager)
+    let logger = self.logger
+    try await withCheckedThrowingContinuation {
+      (continuation: CheckedContinuation<Void, any Error>) in
+      box.manager.reimportItems(below: .rootContainer) { error in
+        if let error {
+          continuation.resume(throwing: error)
+        } else {
+          logger.info("asked the system to re-import the Drive", .identifier(driveIdentifier))
+          continuation.resume()
+        }
+      }
+    }
+  }
+
   /// Asks fileproviderd to enumerate the Drive's working set, which is how a
   /// store change reaches Finder (ADR-0004).
   func signalWorkingSet(driveIdentifier: String) async -> Bool {

@@ -43,6 +43,17 @@ extension KumoFileProviderExtension {
       completionHandler(nil)
       return progress
     }
+    // A rebuilt store cannot tell an image's item from one it never held, and a
+    // final "no image" would stick, so the call waits for the re-import
+    // (CONF-12).
+    guard !isStoreRebuildInProgress else {
+      for identifier in itemIdentifiers {
+        perThumbnailCompletionHandler(identifier, nil, NSFileProviderError(.serverUnreachable))
+      }
+      progress.completedUnitCount = progress.totalUnitCount
+      completionHandler(nil)
+      return progress
+    }
 
     let call = ThumbnailCall(
       identifiers: itemIdentifiers,

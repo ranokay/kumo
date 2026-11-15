@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Synchronization
 import Testing
 
@@ -104,11 +105,10 @@ struct ThumbnailWaitTests {
     let record = try await signInFirstAccount(harness)
     let video = try #require(
       try await harness.engine.readRow(at: "Videos/large-test-pattern.mp4"))
-    // Without its store, the resume's migration fails before the resume's own
+    // A store a newer build wrote fails the migration before the resume's own
     // failure path, so only the attempt's release can free the request.
-    try FileManager.default.removeItem(
-      at: harness.storeDirectory.appendingPathComponent(
-        "\(record.domainIdentifier).sqlite"))
+    markStoreAsNewerThanThisBuild(
+      harness.storeDirectory.appendingPathComponent("\(record.domainIdentifier).sqlite"))
 
     let waiting = makeUnreadyEngine(harness, domainIdentifier: record.domainIdentifier)
     let router = ExtensionRequestRouter(engine: waiting, appDescription: "Kumo")
@@ -223,5 +223,21 @@ struct ThumbnailWaitTests {
       try? await Task.sleep(for: .milliseconds(10))
     }
     return condition()
+  }
+}
+
+/// Stamps the store with a schema a newer build wrote, so this build's migration
+/// refuses it (ADR-0004).
+func markStoreAsNewerThanThisBuild(_ url: URL) {
+  var handle: OpaquePointer?
+  guard sqlite3_open(url.path, &handle) == SQLITE_OK, let handle else {
+    Issue.record("could not open \(url.path) to stamp its schema")
+    return
+  }
+  defer { sqlite3_close(handle) }
+  let newer = ItemStoreWriter.schemaVersion + 1
+  guard sqlite3_exec(handle, "PRAGMA user_version = \(newer)", nil, nil, nil) == SQLITE_OK else {
+    Issue.record("could not stamp the store's schema")
+    return
   }
 }

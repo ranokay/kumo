@@ -388,6 +388,37 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
+  /// Every Version of a file, current first. MEGA re-parents an older node under
+  /// the node that replaced it, so the chain is the current node followed by its
+  /// file children (`docs/research/mega-node-handles.md`).
+  func versions(of handle: MegaHandle, email: String) throws -> [MegaNode] {
+    try state.withLock { state in
+      guard let account = state.accounts[email] else {
+        throw MegaError.sessionExpired
+      }
+      guard let current = account.nodes[handle] else {
+        throw MegaError.nodeNotFound(handle)
+      }
+      guard current.kind == .file else { return [] }
+      var versions = [current]
+      var seen: Set<MegaHandle> = [handle]
+      var next: MegaHandle? = handle
+      while let parent = next {
+        next = nil
+        let candidates = account.nodes.values.filter {
+          $0.kind == .file && $0.parent == parent && !seen.contains($0.handle)
+        }
+        guard let older = candidates.max(by: { $0.handle < $1.handle }) else {
+          continue
+        }
+        versions.append(older)
+        seen.insert(older.handle)
+        next = older.handle
+      }
+      return versions
+    }
+  }
+
 }
 
 extension FakeMegaServer {

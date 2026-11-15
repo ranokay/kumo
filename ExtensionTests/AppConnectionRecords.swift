@@ -13,6 +13,11 @@ struct FakeExtensionOptions: Sendable {
   var answersDeletionRejectedItem: SocketItem?
   /// The item a create or modify call answers with as the existing name clash.
   var answersCollision: SocketItem?
+  /// The row a re-import answers with. nil means the store has no row for the
+  /// item, so the call creates it (ADR-0003, CONF-12).
+  var reimportItem: SocketItem?
+  /// Whether a re-import's row is stale, so the system fetches its contents.
+  var reimportFetchesContent = false
 }
 
 struct FakeThumbnailOptions: Sendable {
@@ -62,6 +67,17 @@ struct RecordedDelete: Sendable, Equatable {
   let domain: String
   let item: String
   let recursive: Bool
+}
+
+/// One re-import the extension forwarded, with the clone path it handed over
+/// (ADR-0003, CONF-12).
+struct RecordedReimport: Sendable, Equatable {
+  let id: UUID
+  let domain: String
+  let parent: String?
+  let name: String
+  let kind: String
+  let path: String?
 }
 
 final class ManualKumoClock: KumoClock, @unchecked Sendable {

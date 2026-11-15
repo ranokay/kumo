@@ -21,6 +21,7 @@
       case bytesPerSecond
       case conflictsAndErrors
       case finishedUploads
+      case offline
     }
 
     private enum Kind: String, Codable {
@@ -45,6 +46,8 @@
       case setUploadSpeed
       case setNotificationSwitches
       case deliveredNotifications
+      case deleteItemStore
+      case setOffline
       case quit
       case showQuitPrompt
     }
@@ -175,6 +178,15 @@
         )
       case .deliveredNotifications:
         self = .deliveredNotifications(id: id)
+      case .deleteItemStore:
+        self = .deleteItemStore(
+          id: id, account: try container.decode(String.self, forKey: .account))
+      case .setOffline:
+        self = .setOffline(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          offline: try container.decode(Bool.self, forKey: .offline)
+        )
       case .quit:
         self = .quit(id: id)
       case .showQuitPrompt:
@@ -290,6 +302,15 @@
       case .deliveredNotifications(let id):
         try container.encode(Kind.deliveredNotifications, forKey: .kind)
         try container.encode(id, forKey: .id)
+      case .deleteItemStore(let id, let account):
+        try container.encode(Kind.deleteItemStore, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .setOffline(let id, let account, let offline):
+        try container.encode(Kind.setOffline, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(offline, forKey: .offline)
       case .quit(let id):
         try container.encode(Kind.quit, forKey: .kind)
         try container.encode(id, forKey: .id)

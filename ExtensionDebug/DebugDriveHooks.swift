@@ -227,6 +227,10 @@ struct DebugDriveExchange {
         .identifier(item)
       )
       return .unreachable(reason: "the debug Drive does not upload")
+    case .reimported(let answerID, _, _):
+      logger.info(
+        "extension received a re-import answer", .identifier(answerID.uuidString))
+      return .unreachable(reason: "the debug Drive does not re-import")
     case .uploaded(let answerID, let item):
       logger.info(
         "extension received an uploaded item",

@@ -34,6 +34,9 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
     var signalsInFlight = 0
     var maxSignalsInFlight = 0
     var failSignals = false
+    var reimports: [Reimport] = []
+    /// How many `reimportItems` calls fail before one is accepted.
+    var reimportFailures = 0
     /// "signal" and "stabilize" in the order the engine reached them.
     var events: [String] = []
   }
@@ -66,6 +69,16 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
 
   var workingSetSignals: [String] {
     state.withLock { $0.workingSetSignals }
+  }
+
+  var reimports: [Reimport] {
+    state.withLock { $0.reimports }
+  }
+
+  /// Makes the next `count` re-import calls fail, so a test can see the marker
+  /// stay up and the retries run (CONF-12).
+  func failReimports(_ count: Int) {
+    state.withLock { $0.reimportFailures = count }
   }
 
   var maxSignalsInFlight: Int {
@@ -192,6 +205,34 @@ final class RecordingFileProviderManager: FileProviderManaging, @unchecked Senda
 
   func evictItem(driveIdentifier _: String, itemIdentifier: String) async throws {
     state.withLock { $0.evictions.append(itemIdentifier) }
+  }
+
+  func reimportItems(driveIdentifier: String) async throws {
+    let storeURL = storeDirectory.appendingPathComponent("\(driveIdentifier).sqlite")
+    let reader = ItemStoreReader(url: storeURL)
+    let marker = RebuildMarker(storeURL: storeURL)
+    let record = Reimport(
+      identifier: driveIdentifier,
+      markerWasSet: marker.isSet,
+      epoch: try? reader.anchor().epoch,
+      itemCount: try? reader.itemCount()
+    )
+    let failure = state.withLock { state -> (any Error)? in
+      state.reimports.append(record)
+      guard state.reimportFailures > 0 else { return nil }
+      state.reimportFailures -= 1
+      return ItemStoreError.storeMissing(storeURL.path)
+    }
+    if let failure { throw failure }
+  }
+
+  /// One `reimportItems` call, with the state of the store and the rebuild
+  /// marker at the moment it ran (CONF-12).
+  struct Reimport: Sendable, Equatable {
+    let identifier: String
+    let markerWasSet: Bool
+    let epoch: UInt64?
+    let itemCount: Int?
   }
 
   func removeDomain(identifier: String) {

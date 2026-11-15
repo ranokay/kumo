@@ -65,7 +65,13 @@ extension AccountUploads {
     guard let current = try await currentCloudNode(for: row, folder: folder, mega: mega) else {
       return .missing
     }
-    guard let base else { return .none }
+    guard let base else {
+      // A re-import has no base version (ADR-0005, CONF-12). The engine already
+      // put the file's fingerprint against the Version chain and sends only an
+      // edit here, so the Mac's bytes are its own Version: the existing conflict
+      // path keeps them as a Conflicted copy.
+      return .conflict(current)
+    }
     if current.handle == base { return .none }
     // The current version came from Kumo's own upload of this item, so a save
     // whose base is older is a newer save, not a conflict.
