@@ -92,11 +92,19 @@ struct EngineShutdownTests {
     #expect(reports.withLock { $0 } == 0, "a finished shutdown was reported as slow")
   }
 
+  /// The wall-clock budget for a task to reach its first suspension. It is not
+  /// what the test proves: the clock is manual, and only the scheduling of the
+  /// task that waits on it needs time. A full parallel suite on a small CI
+  /// runner has taken over 5 seconds to start `EngineShutdown`'s watchdog, so
+  /// the budget is generous on purpose (the Check run on 2026-11-15 failed both
+  /// waits at 5 seconds and passed them alone).
+  static let schedulingBudget: TimeInterval = 30
+
   private func waitUntil(
     _ failure: Comment,
     _ condition: @Sendable () async -> Bool
   ) async throws {
-    let deadline = Date().addingTimeInterval(5)
+    let deadline = Date().addingTimeInterval(Self.schedulingBudget)
     while Date() < deadline {
       if await condition() { return }
       try await Task.sleep(for: .milliseconds(5))
