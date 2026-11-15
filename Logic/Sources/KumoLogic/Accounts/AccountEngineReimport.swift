@@ -25,6 +25,17 @@ public enum ReimportOutcome: Sendable, Equatable {
 }
 
 extension AccountEngine {
+  /// How the Mac's bytes compare with the row's Version chain (ADR-0005,
+  /// CONF-12).
+  enum FingerprintMatch: Sendable, Equatable {
+    /// The bytes are the row's current Version.
+    case current
+    /// The bytes are one of the row's older Versions.
+    case older
+    /// The bytes are no Version of the row: the Mac's own edit.
+    case none
+  }
+
   /// Matches one item the system is re-offering to a row of the rebuilt store by
   /// parent and filename, and says what its call must answer (ADR-0003,
   /// CONF-12).
@@ -33,6 +44,8 @@ extension AccountEngine {
   /// equal to the current Version is in sync, equal to an older Version means
   /// the cloud version replaces it, and equal to none is the Mac's own edit,
   /// which the existing conflict path renames into a Conflicted copy (ADR-0005).
+  /// A read that fails makes no decision at all: the call fails retryably, so a
+  /// network error can never turn an in-sync file into a Conflicted copy.
   public func reimport(
     parent: ItemIdentifier?,
     name: String,
@@ -61,18 +74,23 @@ extension AccountEngine {
     let row: StoredItem
     if let parent, (try? reader.knows(parent)) == false {
       // The call names a parent this store never minted, so fileproviderd still
-      // holds a folder from the store it replaced. The item is matched by name
-      // and kind instead, and only when the store holds exactly one of them: a
-      // duplicate would be worse than a retry (ADR-0003, CONF-12).
+      // holds a folder from the store it replaced, and without the folder only
+      // the bytes can prove which row the item is. A folder, a dataless file, an
+      // ambiguous name and bytes no Version holds all retry, so the file is
+      // never adopted by a row in another folder (ADR-0003, CONF-12).
+      guard kind == .file, let stagedPath else { throw UploadFailure.serverUnreachable }
       let named = try reader.rows(named: name, kind: kind)
       guard let found = named.first, named.count == 1 else {
-        guard named.isEmpty else { throw UploadFailure.busy }
-        return .newItem
+        throw UploadFailure.serverUnreachable
+      }
+      guard try await fingerprintMatch(row: found, stagedPath: stagedPath, mega: mega) != .none
+      else {
+        throw UploadFailure.serverUnreachable
       }
       logger?.warning(
-        "app matched a re-import by name",
+        "app matched a re-import by its bytes",
         .name(name),
-        .identifier(parent.hex)
+        .identifier(found.identifier.hex)
       )
       row = found
     } else {
@@ -92,24 +110,52 @@ extension AccountEngine {
     guard kind == .file, let stagedPath else {
       return .matched(row: row, fetchContent: false)
     }
-    let local = try? await mega.fingerprint(of: stagedPath)
-    if let local, let current = row.fingerprint, current == local {
+    switch try await fingerprintMatch(row: row, stagedPath: stagedPath, mega: mega) {
+    case .current:
       logger?.info("app found a re-imported file in sync", .name(name))
       return .matched(row: row, fetchContent: false)
-    }
-    if let local, let versions = try? await mega.versions(of: row.handle),
-      versions.dropFirst().contains(where: { $0.fingerprint == local })
-    {
+    case .older:
       // The file on disk holds an older Version, so it is stale, not edited.
       logger?.info("app found a re-imported file stale", .name(name))
       return .matched(row: row, fetchContent: true)
+    case .none:
+      // The Mac's bytes match no Version, so they are its own edit. The copy
+      // keeps them under a Conflicted-copy name and the cloud version stays
+      // under the item's name (ADR-0005).
+      let committed = try await adoptReimportedEdit(
+        row: row, name: name, stagedPath: stagedPath, mega: mega)
+      return .matched(row: committed, fetchContent: false)
     }
-    // The Mac's bytes match no Version, so they are its own edit. The copy
-    // keeps them under a Conflicted-copy name and the cloud version stays under
-    // the item's name (ADR-0005).
-    let committed = try await adoptReimportedEdit(
-      row: row, name: name, stagedPath: stagedPath, mega: mega)
-    return .matched(row: committed, fetchContent: false)
+  }
+
+  /// Whether the Mac's bytes are the row's current Version, an older one, or
+  /// neither. A fingerprint or Version-chain read that fails throws retryably:
+  /// it must never decide that the file is an edit (CONF-12).
+  func fingerprintMatch(
+    row: StoredItem,
+    stagedPath: URL,
+    mega: any MegaProtocol
+  ) async throws -> FingerprintMatch {
+    let local: String
+    do {
+      local = try await mega.fingerprint(of: stagedPath)
+    } catch {
+      logger?.error(
+        "app could not fingerprint a re-imported file", .name(row.name), .error(error))
+      throw UploadFailure.serverUnreachable
+    }
+    if let current = row.fingerprint, current == local {
+      return .current
+    }
+    let versions: [MegaNode]
+    do {
+      versions = try await mega.versions(of: row.handle)
+    } catch {
+      logger?.error(
+        "app could not read a re-imported file's Versions", .name(row.name), .error(error))
+      throw UploadFailure.serverUnreachable
+    }
+    return versions.dropFirst().contains { $0.fingerprint == local } ? .older : .none
   }
 
   /// Uploads the Mac's edited bytes through the ordinary save path: the staging

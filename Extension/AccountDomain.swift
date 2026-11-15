@@ -19,3 +19,18 @@ struct AccountDomain {
     self.reader = reader
   }
 }
+
+extension AccountDomain {
+  /// Whether the identifier belongs to the store a rebuild replaced. A store
+  /// that was never rebuilt answers `noSuchItem` for an identifier it never
+  /// minted, as it always has; one that was rebuilt knows its identifiers were
+  /// replaced, and fileproviderd still holds the old ones while its disk import
+  /// runs (`NSFileProviderManager.h`: the re-import's completion comes when the
+  /// import is initiated, not when it ends). Every such call answers retryably,
+  /// because `noSuchItem` would make the system drop the file on disk, edits
+  /// included (ADR-0003, CONF-12).
+  func answersForAnotherStore(_ identifier: ItemIdentifier) -> Bool {
+    guard (try? reader.wasRebuilt()) == true else { return false }
+    return (try? reader.knows(identifier)) == false
+  }
+}

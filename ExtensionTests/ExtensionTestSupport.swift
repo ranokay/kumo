@@ -44,7 +44,7 @@ struct ExtensionFixture {
     let allNames: [String]
   }
 
-  init() throws {
+  init(rebuilt: Bool = false) throws {
     directory = try makeExtensionTemporaryDirectory()
     variant = Variant(
       appBundleID: "dev.ranokay.kumo.dev",
@@ -56,7 +56,8 @@ struct ExtensionFixture {
       variant: variant,
       domainIdentifier: domainIdentifier,
       root: root,
-      trashRoot: trashRoot
+      trashRoot: trashRoot,
+      rebuilt: rebuilt
     )
     writer = contents.writer
     reader = contents.reader
@@ -83,7 +84,8 @@ struct ExtensionFixture {
     variant: Variant,
     domainIdentifier: String,
     root: MegaHandle,
-    trashRoot: MegaHandle
+    trashRoot: MegaHandle,
+    rebuilt: Bool
   ) throws -> Contents {
     let folder = makeNode(0xB100, parent: root, name: "Documents", kind: .folder)
     let fileNode = makeNode(
@@ -114,7 +116,8 @@ struct ExtensionFixture {
     try writer.writeFullDrive(
       root: root,
       trashRoot: trashRoot,
-      items: [folder, fileNode, photoNode, nested] + extras + [trashed]
+      items: [folder, fileNode, photoNode, nested] + extras + [trashed],
+      rebuilt: rebuilt
     )
     let reader = ItemStoreReader(url: variant.storeURL(forDomain: domainIdentifier))
     let top = try reader.page(parent: nil, after: nil, limit: 100)

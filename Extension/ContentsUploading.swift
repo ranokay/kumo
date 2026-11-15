@@ -96,9 +96,16 @@ extension KumoFileProviderExtension {
       return forwardChange(item, completionHandler: completionHandler)
     }
     guard isAccountDomain, let account,
-      let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue),
-      let row = try? account.reader.item(identifier)
+      let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue)
     else {
+      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return Progress()
+    }
+    guard !account.answersForAnotherStore(identifier) else {
+      completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
+      return Progress()
+    }
+    guard let row = try? account.reader.item(identifier) else {
       completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
       return Progress()
     }
@@ -170,6 +177,10 @@ extension KumoFileProviderExtension {
     }
     guard let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue) else {
       completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    guard !account.answersForAnotherStore(identifier) else {
+      completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
       return progress
     }
     let row: StoredItem

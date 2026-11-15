@@ -137,6 +137,10 @@ final class KumoFileProviderExtension:
         completionHandler(nil, NSFileProviderError(.noSuchItem))
         return Progress()
       }
+      guard !account.answersForAnotherStore(itemIdentifier) else {
+        completionHandler(nil, NSFileProviderError(.serverUnreachable))
+        return Progress()
+      }
       do {
         guard let row = try account.reader.item(itemIdentifier) else {
           completionHandler(nil, NSFileProviderError(.noSuchItem))
@@ -184,6 +188,10 @@ final class KumoFileProviderExtension:
     }
     guard let item = ItemIdentifier(hex: itemIdentifier.rawValue) else {
       completionHandler(nil, nil, NSFileProviderError(.noSuchItem))
+      return Progress()
+    }
+    guard !account.answersForAnotherStore(item) else {
+      completionHandler(nil, nil, NSFileProviderError(.serverUnreachable))
       return Progress()
     }
     let row: StoredItem

@@ -77,7 +77,10 @@ extension AccountEngine {
     // A rebuild that never reached the re-import leaves its marker behind, and
     // that marker describes the store this rebuild is about to replace.
     let markerWasSet = marker.isSet
-    marker.set()
+    // A marker that cannot be written aborts here, with nothing deleted: without
+    // it the extension would answer `noSuchItem` for identifiers the old store
+    // issued (ADR-0003, CONF-12).
+    try marker.set()
     let root: MegaNode
     let rubbish: MegaNode
     let nodes: [MegaNode]
@@ -105,7 +108,8 @@ extension AccountEngine {
       root: root.handle,
       trashRoot: rubbish.handle,
       items: nodes,
-      staging: stagingFolder
+      staging: stagingFolder,
+      rebuilt: true
     )
     try writer.setStagingHandle(stagingFolder)
     let reader = ItemStoreReader(url: storeURL)

@@ -86,6 +86,9 @@ public final class FakeMegaServer: Sendable {
     var failNextCopy: MegaError?
     /// One node read a test makes fail, as a transient server error does.
     var failNextNode: MegaError?
+    /// Version-chain reads a test makes fail, by node, as a transient server
+    /// error does (CONF-12).
+    var versionFailures: [MegaHandle: MegaError] = [:]
   }
 
   let state: Mutex<State>
@@ -388,11 +391,24 @@ public final class FakeMegaServer: Sendable {
     }
   }
 
+  /// Makes every Version-chain read of the node fail, so a test can see what a
+  /// transient error leaves behind (CONF-12).
+  public func failVersions(of handle: MegaHandle, with error: MegaError) {
+    state.withLock { $0.versionFailures[handle] = error }
+  }
+
+  public func clearVersionFailure(of handle: MegaHandle) {
+    state.withLock { $0.versionFailures[handle] = nil }
+  }
+
   /// Every Version of a file, current first. MEGA re-parents an older node under
   /// the node that replaced it, so the chain is the current node followed by its
   /// file children (`docs/research/mega-node-handles.md`).
   func versions(of handle: MegaHandle, email: String) throws -> [MegaNode] {
     try state.withLock { state in
+      if let failure = state.versionFailures[handle] {
+        throw failure
+      }
       guard let account = state.accounts[email] else {
         throw MegaError.sessionExpired
       }

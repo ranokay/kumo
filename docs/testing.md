@@ -232,6 +232,22 @@ online. What it settled:
   rebuild and coming back online, the re-import compared the file's fingerprint
   with the Version chain and made the Conflicted copy, and the cloud version
   came back under the item's name as a Placeholder.
+- The rebuild marker covers the window between deleting the store and the system
+  accepting the re-import. That call's completion comes when the import is
+  *initiated*, not when it ends (`NSFileProviderManager.h`), so the window runs
+  on inside fileproviderd's disk import. Every store-backed answer therefore
+  checks the store itself: a store written over a lost one carries a `rebuilt`
+  mark, and an identifier it never minted answers `serverUnreachable` from
+  `item(for:)`, `fetchContents`, `fetchThumbnails`, `item(for:)` of a container,
+  `modifyItem`, `deleteItem` and the app's own request gate. A store that was
+  never rebuilt still answers `noSuchItem`, which CONF-7's retries depend on.
+- A `.mayAlreadyExist` create whose parent identifier the store never minted is
+  matched by its bytes alone: the name must be unique and the file's
+  fingerprint must be the row's current or an older Version. A folder, a
+  dataless file, an ambiguous name and bytes no Version holds all retry, so a
+  file from one folder can never adopt a row in another. A failed fingerprint or
+  Version-chain read makes no decision and no copy: it retries, so a network
+  error cannot turn an in-sync file into a Conflicted copy.
 - One dataless file in the Trash whose MEGA node had been deleted for good kept
   fileproviderd's disk import pending (`fileproviderctl dump` showed
   `create-item … error:'FP -1005'` retried with backoff), so `waitForStabilization`

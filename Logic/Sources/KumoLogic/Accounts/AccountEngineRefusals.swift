@@ -13,9 +13,12 @@ extension AccountEngine {
     #endif
     guard let identifier = Self.namedIdentifier(in: request) else { return nil }
     let reader = ItemStoreReader(url: storeURL(for: domainIdentifier))
-    // A store that cannot be read refuses nothing: the call then fails on its
-    // own way, and the system retries it.
-    guard (try? reader.knows(identifier)) == false else { return nil }
+    // Only a rebuilt store can hold identifiers its predecessor issued, and a
+    // store that cannot be read refuses nothing: the call then fails on its own
+    // way, and the system retries it.
+    guard (try? reader.wasRebuilt()) == true, (try? reader.knows(identifier)) == false else {
+      return nil
+    }
     // The identifier belongs to the store this one replaced, and fileproviderd
     // still holds it. `noSuchItem` would make the system drop the file on disk,
     // edits included, so the call waits for the re-import instead (CONF-12).

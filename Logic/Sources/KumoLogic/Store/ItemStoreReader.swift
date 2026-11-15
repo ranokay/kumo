@@ -83,6 +83,14 @@ public struct ItemStoreReader: Sendable {
     return try ItemStoreColumns.item(from: statement)
   }
 
+  /// Whether this store was written over one that was lost, so fileproviderd
+  /// holds identifiers it never minted (ADR-0003, CONF-12).
+  public func wasRebuilt() throws -> Bool {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStoreDatabase.metadata(handle, key: "rebuilt") == "1"
+  }
+
   /// Whether this store ever minted the identifier. One it did not mint belongs
   /// to a store the Account has since rebuilt, so the system still holds it and
   /// the store cannot answer for it (ADR-0003, CONF-12).

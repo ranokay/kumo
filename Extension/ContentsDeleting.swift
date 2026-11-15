@@ -93,6 +93,10 @@ extension KumoFileProviderExtension {
       completionHandler(NSFileProviderError(.noSuchItem))
       return progress
     }
+    guard !(account?.answersForAnotherStore(item) ?? false) else {
+      completionHandler(NSFileProviderError(.serverUnreachable))
+      return progress
+    }
     let delete = DeleteRequest(
       identifier: item,
       recursive: options.contains(.recursive),
