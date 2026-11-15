@@ -247,6 +247,11 @@ struct AccountEditTests {
       _ = try await harness.engine.changeItem(
         item: missing, name: "x.txt", destination: .parent(nil))
     }
+    // A missing item is the router's normal noSuchItem answer, not a failed
+    // upload: no Failed row and no "Couldn't upload" notification.
+    let reader = ItemStoreReader(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
+    #expect(try reader.failedCall(identifier: missing) == nil)
+    #expect(uploadFailureNotifications(harness).isEmpty)
     // A delete of an item the store no longer holds already holds.
     try await harness.engine.deleteItem(item: missing, recursive: false)
   }

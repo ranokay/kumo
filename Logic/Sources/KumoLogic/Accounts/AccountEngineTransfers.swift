@@ -31,15 +31,40 @@ extension AccountEngine {
   /// the call and its retries with `cannotSynchronize`, "Upload cancelled"
   /// (ADR-0013). No notification posts.
   public func cancelUpload(item: ItemIdentifier) async -> Bool {
-    guard let cancelled = await uploads.cancel(item: item) else { return false }
-    try? ItemStoreWriter(url: storeURL(for: domainIdentifier)).recordFailure(
+    let store = storeURL(for: domainIdentifier)
+    let writer = try? ItemStoreWriter(url: store)
+    if let cancelled = await uploads.cancel(item: item) {
+      try? writer?.recordFailure(
+        identifier: item,
+        name: cancelled.name,
+        reason: TransferFailure.uploadCancelledReason,
+        code: .cannotSynchronize,
+        consecutiveUnknown: 0,
+        cancelled: true,
+        stamp: cancelled.stamp,
+        now: clock.now
+      )
+      return true
+    }
+    // A Waiting row with no transfer still gets the cancel gate. Its retries
+    // fail with "Upload cancelled" until the file changes or the Drive retries.
+    let reader = ItemStoreReader(url: store)
+    guard let failure = try? reader.failedCall(identifier: item), !failure.cancelled else {
+      return false
+    }
+    let pending = try? reader.pendingUpload(identifier: item)
+    let row = try? reader.item(item)
+    let kind = pending?.kind ?? row?.kind ?? .file
+    let stamp: UploadStamp? =
+      kind == .file ? (pending?.stamp ?? failure.stamp ?? .unknown) : .folder
+    try? writer?.recordFailure(
       identifier: item,
-      name: cancelled.name,
+      name: failure.name,
       reason: TransferFailure.uploadCancelledReason,
       code: .cannotSynchronize,
       consecutiveUnknown: 0,
       cancelled: true,
-      stamp: cancelled.stamp,
+      stamp: stamp,
       now: clock.now
     )
     return true
@@ -79,6 +104,10 @@ extension AccountEngine {
     kind: MegaNodeKind,
     error: any Error
   ) async {
+    // A collision, a rejected deletion and a missing item are the answers
+    // ADR-0005 gives; they are not failed uploads the user retries, so they
+    // leave no Failed row and post no notification.
+    if Self.isNormalAnswer(error) { return }
     let store = storeURL(for: domainIdentifier)
     let reader = ItemStoreReader(url: store)
     let existing = try? reader.failedCall(identifier: item)
@@ -108,6 +137,21 @@ extension AccountEngine {
           account: record?.email, name: name, reason: mapping.reason, date: clock.now))
     }
   }
+
+  static func isNormalAnswer(_ error: any Error) -> Bool {
+    switch error {
+    case UploadFailure.collision, UploadFailure.deletionRejected, UploadFailure.noSuchItem:
+      return true
+    case MegaError.nodeNotFound:
+      return true
+    default:
+      return false
+    }
+  }
+
+  /// The engine's clock, so a caller can tell a record this call wrote from one
+  /// an earlier call left behind.
+  nonisolated var now: Date { clock.now }
 
   /// A cancelled upload fails its retries until the file changes, the Drive is
   /// retried or the item is deleted. A retry with different content clears the

@@ -335,11 +335,12 @@ UPLOAD-1 to UPLOAD-5, UPLOAD-17 and UPLOAD-18 ran live between 2026-11-01 and 20
 - UPLOAD-17: `pmset -g assertions` listed Kumo's `PreventUserIdleSystemSleep` assertion while an upload ran, and it was gone once the upload finished.
 - UPLOAD-18: after a quit, the extension starts Kumo again and the SDK resumes the upload at the bytes it already sent.
 
-UPLOAD-6 ran on 2026-11-15 (`build/live/2026-11-15T20-34-43Z-live/ui/upload6-finder.txt`) by making Kumo Dev answer each write with one code and reading Finder's accessibility tree in the Drive folder:
+UPLOAD-6 ran on 2026-11-15 and again on 2026-11-16 (`build/live/2026-11-15T20-34-43Z-live/ui/upload6-finder.txt` and `upload6-finder-with-reason.txt`) by making Kumo Dev answer each write with one code and reading Finder's accessibility tree in the Drive folder:
 
-- `cannotSynchronize` showed Finder's own text: "The operation couldn't be completed. (NSFileProviderErrorDomain error -2005.)" Finder did not show Kumo's reason.
+- The first run's extension sent a bare `NSFileProviderError`: `cannotSynchronize` showed Finder's own "The operation couldn't be completed. (NSFileProviderErrorDomain error -2005.)".
+- The extension now carries Kumo's reason in every upload, modify and delete error's `userInfo`. On the rerun, `cannotSynchronize` showed Kumo's own text: "Kumo Dev refused the write for UPLOAD-6".
 - `serverUnreachable`, `notAuthenticated` and `insufficientQuota` showed no error text while the system retried, and each file stayed on disk with `isUploaded = 0`.
-- No code showed Kumo's own text, so UPLOAD-6 answers that Finder's text comes from the code, not from the provider. The paused-upload row is left to #86.
+- UPLOAD-6 answers that Finder shows the provider's reason for `cannotSynchronize` when the error carries one, and no text for the codes the system retries. The paused-upload row is left to #86.
 
 #25's question, whether a failure reason in an error's `userInfo` reaches the opening app's alert, was answered in the same run (`build/live/2026-11-15T20-34-43Z-live/ui/userinfo-answer.txt`): a failed `fetchContents` carrying "the Account is offline" in `NSLocalizedDescriptionKey` and `NSLocalizedFailureReasonErrorKey` reached TextEdit's alert as "The document "q3.rtf" could not be opened. the Account is offline", followed by TextEdit's own network sentence. A reason in `userInfo` reaches the app, unlike Finder's upload text.
 

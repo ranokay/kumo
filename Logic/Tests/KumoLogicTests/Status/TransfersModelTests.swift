@@ -23,6 +23,21 @@ struct TransfersModelTests {
     #expect(snapshot.failed.isEmpty)
   }
 
+  @Test("TRANSFER-2: a Waiting record with no live transfer still shows a row")
+  func aWaitingRecordWithoutATransferShowsARow() {
+    let failure = FailedTransferInput(
+      account: "one@example.com", item: "0000000000000001", name: "budget.csv",
+      reason: "Storage full", code: .insufficientQuota, date: now)
+    let snapshot = TransfersModel.snapshot(
+      TransfersInput(live: [], failed: [failure], history: [], now: now))
+    let row = try? #require(snapshot.live.first)
+    #expect(snapshot.live.count == 1)
+    #expect(row?.state == .waiting(reason: "Storage full"))
+    #expect(row?.showsCancel == true)
+    #expect(snapshot.failed.isEmpty, "a Waiting row became a Failed group")
+    #expect(row?.reason == "Storage full")
+  }
+
   @Test("TRANSFER-2: a known failure is Waiting with its reason and no Retry")
   func aKnownFailureIsWaitingWithItsReason() {
     let live = upload(name: "budget.csv")

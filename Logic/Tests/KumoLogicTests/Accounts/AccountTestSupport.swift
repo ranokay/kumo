@@ -378,6 +378,17 @@ final class RecordingMegaFactory: MegaFactory, @unchecked Sendable {
   }
 }
 
+/// The failed-upload notifications the engine posted, so a test can show that
+/// a normal answer (a collision, a rejected deletion, a missing item) posted
+/// none.
+func uploadFailureNotifications(_ harness: Harness) -> [NotificationEvent] {
+  guard let notifier = harness.notifier as? RecordingNotifier else { return [] }
+  return notifier.events.filter { event in
+    if case .uploadFailed = event { return true }
+    return false
+  }
+}
+
 func makeTemporaryDirectory(_ name: String) throws -> URL {
   let url = FileManager.default.temporaryDirectory
     .appendingPathComponent("kumo-\(name)-\(UUID().uuidString)", isDirectory: true)

@@ -122,6 +122,9 @@ extension AccountUploads {
       callbacks.releaseHeld(held)
       return .failure(UploadFailure.superseded)
     }
+    // The run's transfer has ended, so its resumed byte evidence must not leave
+    // a phantom Transfers row behind.
+    resumedInfo[call.item] = nil
     if call.stagedEdit != nil {
       return await finishStaged(
         run: id, claim: claim, call: call, node: node, error: error, current: current)
@@ -251,6 +254,7 @@ extension AccountUploads {
   ) async -> Result<StoredItem?, any Error> {
     let waiters = current.waiters
     running[call.item] = nil
+    resumedInfo[call.item] = nil
     let held = claims.end(call.item, generation: claim)
     if let error {
       await pending.end()

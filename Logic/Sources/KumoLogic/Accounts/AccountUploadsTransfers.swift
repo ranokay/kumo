@@ -42,7 +42,9 @@ extension AccountUploads {
   /// Retry. Returns the run's name and content stamp, or nil when nothing was
   /// running.
   func cancel(item: ItemIdentifier) async -> (name: String, stamp: UploadStamp?)? {
-    guard let run = running[item] else { return nil }
+    guard let run = running[item] else {
+      return await cancelUnclaimed(item)
+    }
     // Fail the calls before the transfer stops, so a finish never answers them.
     if var current = running[item] {
       let waiters = current.waiters
@@ -77,5 +79,27 @@ extension AccountUploads {
     resumedInfo[item] = nil
     logger?.info("app cancelled an upload", .identifier(item.hex))
     return (run.name, run.stamp)
+  }
+
+  /// Cancels an SDK-resumed transfer no call has claimed. Its start registered
+  /// only `resumedInfo`, so there is no run to end; the SDK transfer is stopped
+  /// and its row becomes Failed through the engine's cancel record.
+  private func cancelUnclaimed(
+    _ item: ItemIdentifier
+  ) async -> (name: String, stamp: UploadStamp?)? {
+    guard let info = resumedInfo[item], info.running else { return nil }
+    let path = stagingURL.appendingPathComponent(item.hex)
+    if let mega {
+      await mega.cancelActiveUpload(at: path)
+    }
+    resumedInfo[item] = nil
+    let reader = ItemStoreReader(url: storeURL)
+    let pending = try? reader.pendingUpload(identifier: item)
+    let row = try? reader.item(item)
+    let kind = pending?.kind ?? row?.kind ?? .file
+    let stamp: UploadStamp? =
+      kind == .file ? (try? sourceStamp(path)) ?? pending?.stamp ?? .unknown : .folder
+    logger?.info("app cancelled an unclaimed resumed upload", .identifier(item.hex))
+    return (pending?.name ?? row?.name ?? info.name, stamp)
   }
 }

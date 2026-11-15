@@ -354,6 +354,11 @@ struct AccountUploadTests {
       #expect(existing.handle == old.handle)
     }
 
+    // A collision is ADR-0005's normal answer, not a failed upload: no Failed
+    // row and no "Couldn't upload" notification.
+    #expect(try reader.failedCall(identifier: pending.identifier) == nil)
+    #expect(uploadFailureNotifications(harness).isEmpty)
+
     #expect(
       harness.server.uploads.uploadRequests(named: name) == uploadsBefore,
       "the refused creation started an upload")

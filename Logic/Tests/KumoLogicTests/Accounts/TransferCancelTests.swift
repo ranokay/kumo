@@ -137,7 +137,8 @@ struct TransferCancelTests {
     #expect(try harness.engine.failureRecord(pending.identifier) == nil)
   }
 
-  @Test("TRANSFER-2: the Drive's Retry clears and signals only that Drive")
+  @Test(
+    "TRANSFER-2: the Drive's Retry clears and signals only that Drive")
   func retryClearsOnlyItsOwnDrive() async throws {
     let first = try makeHarness()
     let second = try makeHarness()

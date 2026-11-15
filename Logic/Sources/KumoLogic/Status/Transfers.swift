@@ -292,6 +292,30 @@ public enum TransfersModel {
       }
       .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
 
+    // A Waiting row does not need a live SDK transfer: an upload refused
+    // before one starts (offline, signed out, full storage) is still a row
+    // ADR-0012 shows, with its reason and Cancel.
+    let liveKeys = Set(live.map { "\($0.account ?? "")|\($0.item)" })
+    let waitingOnly = waiting.values
+      .filter { !liveKeys.contains("\($0.account ?? "")|\($0.item)") }
+      .map { failure in
+        TransferRow(
+          account: failure.account,
+          item: failure.item,
+          name: failure.name,
+          direction: .upload,
+          state: .waiting(reason: failure.reason),
+          transferred: 0,
+          total: 0,
+          showsCancel: true
+        )
+      }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    let rows = (live + waitingOnly).sorted { lhs, rhs in
+      if lhs.direction != rhs.direction { return rank(lhs.direction) < rank(rhs.direction) }
+      return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+    }
+
     let cutoff = input.now.addingTimeInterval(-historyLifetime)
     let history = input.history
       .filter { row in
@@ -305,7 +329,7 @@ public enum TransfersModel {
         return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
       }
 
-    return TransfersSnapshot(live: live, failed: groups, history: history)
+    return TransfersSnapshot(live: rows, failed: groups, history: history)
   }
 
   /// The live rows after the final failures took their own group. Every other

@@ -1,6 +1,7 @@
 import Foundation
-import KumoLogic
 import Testing
+
+@testable import KumoLogic
 
 /// ADR-0012's one error per failure, including the unknown-error limit.
 @Suite("Transfer failure mapping")
@@ -106,6 +107,58 @@ struct TransferFailureTests {
       #expect(result.consecutiveUnknown == 0)
       count = result.consecutiveUnknown
     }
+  }
+
+  @Test("TRANSFER-2: an older final record does not answer a fresh transient failure")
+  func anOlderFinalRecordDoesNotAnswerAFreshFailure() {
+    let id = UUID()
+    let item = ItemIdentifier(rawValue: 0x1234)
+    let old = FailedCall(
+      identifier: item,
+      name: "budget.csv",
+      reason: "the previous call's reason",
+      code: .cannotSynchronize,
+      failedAt: Date(timeIntervalSince1970: 1_700_000_000),
+      consecutiveUnknown: 5,
+      cancelled: false,
+      stamp: nil
+    )
+    let freshTransient = ExtensionRequestRouter.uploadFailure(
+      id: id,
+      error: UploadFailure.serverUnreachable,
+      record: old,
+      recordIsFresh: false
+    )
+    #expect(
+      freshTransient
+        == .uploadFailure(
+          id: id,
+          reason: String(describing: UploadFailure.serverUnreachable),
+          code: .serverUnreachable
+        )
+    )
+
+    // A record this call wrote (the fifth unknown failure) does answer it.
+    let freshFinal = FailedCall(
+      identifier: item,
+      name: "budget.csv",
+      reason: "rate limited",
+      code: .cannotSynchronize,
+      failedAt: Date(timeIntervalSince1970: 1_800_000_000),
+      consecutiveUnknown: 5,
+      cancelled: false,
+      stamp: nil
+    )
+    let freshAnswer = ExtensionRequestRouter.uploadFailure(
+      id: id,
+      error: MegaError.mega(code: -5, message: "rate limited"),
+      record: freshFinal,
+      recordIsFresh: true
+    )
+    #expect(
+      freshAnswer
+        == .uploadFailure(id: id, reason: "rate limited", code: .cannotSynchronize)
+    )
   }
 
   @Test("TRANSFER-4: a cancelled upload is final with its own reason")

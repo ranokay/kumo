@@ -434,6 +434,32 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     #expect(completion.wait())
     let error = try #require(completion.error as? NSFileProviderError)
     #expect(error.code == .notAuthenticated)
+    // ADR-0012: the app's reason travels in the error's userInfo, which Finder
+    // can show for the failed item.
+    #expect(error.userInfo[NSLocalizedDescriptionKey] as? String == "fake app")
+    #expect(error.userInfo[NSLocalizedFailureReasonErrorKey] as? String == "fake app")
+  }
+
+  @Test("TRANSFER-2: cannotSynchronize carries Kumo's reason")
+  func cannotSynchronizeCarriesKumosReason() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: .init(answersUploadFailure: .cannotSynchronize)
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "notes.txt")
+    let completion = createNewFile(fixture, named: "notes.txt", source: source)
+
+    #expect(completion.wait())
+    let error = try #require(completion.error as? NSError)
+    #expect(error.domain == NSFileProviderErrorDomain)
+    #expect(error.code == NSFileProviderError.cannotSynchronize.rawValue)
+    #expect(error.userInfo[NSLocalizedDescriptionKey] as? String == "fake app")
+    #expect(error.userInfo[NSLocalizedFailureReasonErrorKey] as? String == "fake app")
   }
 
   @Test("UPLOAD-13: the call's progress follows the app's byte counts")
