@@ -29,7 +29,13 @@ extension KumoFileProviderExtension {
           progressBox.progress.completedUnitCount = transferred
         }
         let handle = MegaHandle(hex: contents.handle)
-        let presented = ItemPresentation.present(row, contentVersion: handle)
+        // When the app fetched the row's own node, the system already holds the
+        // version the row presents. Reporting that node as a new content version
+        // would look like a remote change and fetch the file again, which is
+        // what a package's copy would do for every unchanged attachment
+        // (ADR-0005, CONF-9). Only a download of another node advances it.
+        let presented = ItemPresentation.present(
+          row, contentVersion: handle == row.handle ? nil : handle)
         completion.call(contents.path, FileProviderItem(presented), nil)
       } catch AppConnection.Failure.cancelled {
         let cancelled = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
