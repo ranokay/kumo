@@ -43,13 +43,20 @@ extension MegaContract {
         #expect(history.first?.handle == second.handle, "the chain does not start at the file")
         #expect(history.contains { $0.handle == first.handle }, "the earlier Version is missing")
 
+        // Versioning off replaces the current node, and MEGA moves the Versions
+        // that node already held under the replacement: the replaced node goes
+        // and the rest of the chain stays. Measured on both test accounts,
+        // 2026-11-15 (`docs/research/mega-node-handles.md`).
         try await writing.setFileVersioning(false)
         try Data("a replacement".utf8).write(to: local)
         let replacement = try await writing.uploadFile(at: local, named: name, in: run.handle)
         let off = try await writing.versions(of: replacement.handle)
         #expect(
-          off.count == 1 && off.first?.handle == replacement.handle,
-          "versioning off listed \(off.count) Versions")
+          off.map(\.handle) == [replacement.handle, first.handle],
+          "versioning off over a chain listed \(off.map(\.handle.hex))")
+        await expectError(.nodeNotFound(second.handle)) {
+          _ = try await writing.node(second.handle)
+        }
       }
     } catch {
       Issue.record("the Versions scenario failed: \(error)")

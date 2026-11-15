@@ -58,7 +58,7 @@ File versioning is an account-wide setting. `setFileVersionsOption` changes it (
 Every `MegaApi::startUpload` passes `UseLocalVersioningFlag` (`src/megaapi_impl.cpp:21009`). `CommandPutNodes` turns that into `vb:1` (versioning on) or `vb:0` (off) from the account flag (`src/commands.cpp:1153-1185`). It also sends `ov`, the handle of the file with the same name in the target folder (`src/commands.cpp:1233-1237`, `src/file.cpp:494-506`, `src/megaclient.cpp:20404-20411`). The SDK documents the server's behaviour in two places (`include/mega/types.h:1187-1197`, `src/file.cpp:500-501`):
 
 - With versioning on (`ClaimOldVersion`), the node named by `ov` "will become the first version of the node put".
-- With versioning off (`ReplaceOldVersion`), the node named by `ov` "will be deleted, and this new node takes its place, retaining any version chain".
+- With versioning off (`ReplaceOldVersion`), the node named by `ov` "will be deleted, and this new node takes its place, retaining any version chain". Measured on both test accounts on 2026-11-15 (MEGA-22, `mise run sdk-tests`): a file whose chain was `[v2, v1]` and was replaced while versioning was off listed `[v3, v1]`. `node(v2)` answered `ENOENT` and `v1` was re-parented under `v3`, which is the retained chain the SDK's own comment describes. So a file that had Versions before the setting changed still shows them, and Kumo's re-import treats any fingerprint other than the current Version as an edit when versioning is off (ADR-0005, CONF-12).
 
 In both cases the uploaded file is a new node with a handle the server assigns.
 

@@ -241,6 +241,11 @@ online. What it settled:
   `item(for:)`, `fetchContents`, `fetchThumbnails`, `item(for:)` of a container,
   `modifyItem`, `deleteItem` and the app's own request gate. A store that was
   never rebuilt still answers `noSuchItem`, which CONF-7's retries depend on.
+- With versioning off there is no chain a re-import may trust: MEGA keeps the
+  Versions a replaced node already held, so a fingerprint that matches one of
+  them is still the Mac's own edit. `fingerprintMatch` reads
+  `fileVersioning()` and answers a Conflicted copy for every fingerprint that is
+  not the current Version; a failed read retries.
 - A `.mayAlreadyExist` create whose parent identifier the store never minted is
   matched by its bytes alone: the name must be unique and the file's
   fingerprint must be the row's current or an older Version. A folder, a
@@ -505,7 +510,7 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-19 | Two files in one folder whose names differ only in case, and a second pair that differ only in Unicode normalization, are both listed by `children` with their exact names | Logic, SDK |
 | MEGA-20 | A new Version uploaded under one member's name of a pair that clashes on the Mac replaces exactly one member: the named one for a case pair, and either one for a normalization or exact pair, which carry one name on MEGA | Logic, SDK |
 | MEGA-21 | A server-side copy resolves the file it replaces by name when it commits: under an existing file's name it becomes that file's new Version, and under a free name it is a new file with no Version chain. A local file's fingerprint is its node's. | Logic, SDK |
-| MEGA-22 | A file's Versions, current first: versioning on keeps the earlier node behind the current one, versioning off leaves a chain of one, and a file with one Version lists only itself. | Logic, SDK |
+| MEGA-22 | A file's Versions, current first: versioning on keeps the earlier node behind the current one; versioning off replaces the current node and moves the Versions it already held under the replacement, so a file that had a chain still lists them; and a file with one Version lists only itself. | Logic, SDK |
 
 ## Measured once
 

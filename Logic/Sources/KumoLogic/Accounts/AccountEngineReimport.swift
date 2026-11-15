@@ -147,6 +147,22 @@ extension AccountEngine {
     if let current = row.fingerprint, current == local {
       return .current
     }
+    // With versioning off there is no chain to trust: a Version MEGA kept from
+    // before the setting changed is still listed, and those bytes are the Mac's
+    // own edit now, so any fingerprint other than the current one is a conflict
+    // (ADR-0005, CONF-12).
+    let versioning: Bool
+    do {
+      versioning = try await mega.fileVersioning()
+    } catch {
+      logger?.error(
+        "app could not read the Account's versioning setting",
+        .name(row.name),
+        .error(error)
+      )
+      throw UploadFailure.serverUnreachable
+    }
+    guard versioning else { return .none }
     let versions: [MegaNode]
     do {
       versions = try await mega.versions(of: row.handle)

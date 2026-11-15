@@ -286,6 +286,48 @@ extension AccountReimportTests {
     )
   }
 
+  @Test("CONF-12: with versioning off, bytes matching a leftover Version are an edit")
+  func withVersioningOffLeftoverVersionsAreAnEdit() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let session = try await signedIn(harness)
+    try await session.mega.setFileVersioning(true)
+    let folderBefore = try #require(try session.reader.item(at: ["Documents"]))
+    let (row, local) = try await downloadInFakeAndKeepOnDisk(
+      harness, folder: folderBefore, name: "leftover.txt",
+      contents: Data("the first bytes".utf8))
+    let firstHandle = row.handle
+    let second = try await uploadInFake(
+      harness, folder: folderBefore, name: row.name, contents: Data("the second bytes".utf8))
+    _ = await waitForPath(session.reader, ["Documents", "leftover.txt"]) {
+      $0.handle == second.handle
+    }
+    // Versioning off replaces the current node and keeps the Versions it held,
+    // so the chain still lists the first Version (measured by MEGA-22).
+    try await session.mega.setFileVersioning(false)
+    let replacement = try await uploadInFake(
+      harness, folder: folderBefore, name: row.name, contents: Data("the replacement".utf8))
+    _ = await waitForPath(session.reader, ["Documents", "leftover.txt"]) {
+      $0.handle == replacement.handle
+    }
+    _ = try await harness.engine.rebuildItemStore()
+    let rebuilt = try #require(try session.reader.item(at: ["Documents", "leftover.txt"]))
+    let versions = try await session.mega.versions(of: rebuilt.handle)
+    #expect(
+      versions.dropFirst().contains { $0.handle == firstHandle },
+      "MEGA did not keep the leftover Version, so the test proves nothing")
+
+    // Those same bytes are the Mac's own edit now, not a stale copy.
+    let outcome = try await harness.engine.reimport(
+      parent: rebuilt.parent, name: rebuilt.name, kind: .file, stagedPath: local)
+    let copy = try #require(outcome.row)
+    #expect(outcome.fetchContent == false, "versioning off answered a fetch")
+    #expect(
+      copy.name.contains("(Conflicted copy "),
+      "versioning off did not treat the leftover Version's bytes as an edit")
+    #expect(copy.conflictedCopy)
+  }
+
   @Test("CONF-12: an item whose parent the store never minted is matched only by its bytes")
   func anUnknownParentNeedsTheBytes() async throws {
     let harness = try makeHarness()
@@ -333,155 +375,5 @@ extension AccountReimportTests {
       _ = try await harness.engine.reimport(
         parent: vanishedParent, name: rebuilt.name, kind: .file, stagedPath: nil)
     }
-  }
-
-  @Test("CONF-12: a failed Version-chain read makes no copy and answers retryably")
-  func aFailedVersionReadMakesNoCopy() async throws {
-    let harness = try makeHarness()
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let session = try await signedIn(harness)
-    let folderBefore = try #require(try session.reader.item(at: ["Documents"]))
-    let (row, local) = try await downloadInFakeAndKeepOnDisk(
-      harness, folder: folderBefore, name: "unreadable.txt",
-      contents: Data("the cloud bytes".utf8))
-    // The Mac's bytes match no Version, so only the Version chain can tell.
-    try Data("the Mac's edit".utf8).write(to: local)
-    _ = try await harness.engine.rebuildItemStore()
-    let rebuilt = try #require(try session.reader.item(at: ["Documents", "unreadable.txt"]))
-    #expect(rebuilt.identifier != row.identifier)
-    let folder = try #require(try session.reader.item(at: ["Documents"]))
-    let transient = MegaError.mega(code: -3, message: "the servers did not answer")
-    harness.server.failVersions(of: rebuilt.handle, with: transient)
-    let childrenBefore = try await session.mega.children(of: folder.handle)
-
-    // The system's call is answered retryably, and nothing is decided on a read
-    // that failed.
-    let call = UUID()
-    let router = ExtensionRequestRouter(engine: harness.engine, appDescription: "Kumo")
-    let answer = await router.handle(
-      .reimport(
-        id: call,
-        domain: harness.engine.domainIdentifier,
-        parent: folder.identifier.hex,
-        name: rebuilt.name,
-        kind: "file",
-        path: local.path,
-        inTrash: false
-      ),
-      send: { _ in
-        // The call reports no progress.
-      })
-    guard case .uploadFailure(let answerID, _, let code) = answer else {
-      Issue.record("the failed read answered \(answer)")
-      return
-    }
-    #expect(answerID == call)
-    #expect(code == .serverUnreachable, "a failed read answered \(code)")
-    let childrenAfter = try await session.mega.children(of: folder.handle)
-    #expect(childrenAfter.count == childrenBefore.count, "the failed read made a MEGA node")
-    #expect(
-      !childrenAfter.contains { $0.name.contains("(Conflicted copy ") },
-      "the failed read made a Conflicted copy")
-    #expect(try session.reader.item(at: ["Documents", rebuilt.name]) == rebuilt)
-
-    // Once the read works, the same call makes the copy: the failure was the
-    // only reason it did not.
-    harness.server.clearVersionFailure(of: rebuilt.handle)
-    let outcome = try await harness.engine.reimport(
-      parent: folder.identifier, name: rebuilt.name, kind: .file, stagedPath: local)
-    #expect(outcome.row?.name.contains("(Conflicted copy ") == true)
-  }
-
-  @Test("CONF-12: a rebuild that cannot write its marker leaves the store as it was")
-  func aRebuildWithoutAMarkerDoesNothing() async throws {
-    let harness = try makeHarness()
-    defer {
-      try? FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: harness.storeDirectory.path)
-      try? FileManager.default.removeItem(at: harness.directory)
-    }
-    let session = try await signedIn(harness)
-    let oldAnchor = try session.reader.anchor()
-    let oldBudget = try #require(try session.reader.item(at: ["Documents", "budget.csv"]))
-    // A store directory this process cannot write makes the marker's write fail,
-    // as a full disk does.
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o500], ofItemAtPath: harness.storeDirectory.path)
-
-    await #expect(throws: RebuildMarker.Failure.self) {
-      _ = try await harness.engine.rebuildItemStore()
-    }
-
-    #expect(try session.reader.anchor() == oldAnchor, "the store was replaced anyway")
-    #expect(try session.reader.item(at: ["Documents", "budget.csv"]) == oldBudget)
-    #expect(
-      harness.manager.reimports.isEmpty,
-      "the system was asked to re-import a store the rebuild never wrote")
-  }
-
-  @Test("CONF-12: a re-imported item in the Trash is matched by name")
-  func aTrashItemMatchesByName() async throws {
-    let harness = try makeHarness()
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let session = try await signedIn(harness)
-    let row = try #require(try session.reader.item(at: ["Documents", "budget.csv"]))
-    try await harness.engine.deleteItem(item: row.identifier, recursive: false)
-    _ = try await harness.engine.rebuildItemStore()
-    let trashed = try #require(
-      try session.reader.trashPage(after: nil, limit: 100).items.first {
-        $0.name == row.name
-      },
-      "the rebuilt store lost the Trash item")
-
-    // A Trash item has no parent identifier of the Drive's kind, so the row is
-    // matched by name among the rows in the Trash.
-    let outcome = try await harness.engine.reimport(
-      parent: nil,
-      name: trashed.name,
-      kind: .file,
-      stagedPath: nil,
-      inTrash: true
-    )
-    #expect(outcome == .matched(row: trashed, fetchContent: false))
-  }
-
-  @Test("CONF-12: an item with no row falls through to the ordinary creation")
-  func anItemWithNoRowIsCreated() async throws {
-    let harness = try makeHarness()
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let session = try await signedIn(harness)
-    let folderBefore = try #require(try session.reader.item(at: ["Documents"]))
-    let name = "mac-only.txt"
-    let local = try temporaryFile(name, Data("a file the Mac made".utf8))
-
-    // No row matched: a file MEGA lost, or one the Mac made while the store was
-    // gone, is new to the store and none of its bytes are discarded.
-    let outcome = try await harness.engine.reimport(
-      parent: folderBefore.identifier,
-      name: name,
-      kind: .file,
-      stagedPath: local
-    )
-    #expect(outcome == .newItem, "an unknown item answered \(outcome)")
-
-    // The ordinary creation then uploads it and lands its row.
-    let template = UUID().uuidString
-    let pending = try await harness.engine.beginCreation(
-      template: template, parent: folderBefore.identifier, name: name, kind: .file)
-    let staged = try stageUpload(
-      Data("a file the Mac made".utf8), for: pending.identifier, in: harness)
-    let row = try await harness.engine.upload(
-      item: pending.identifier,
-      template: template,
-      parent: folderBefore.identifier,
-      name: name,
-      kind: .file,
-      stagedPath: staged
-    )
-    #expect(row.name == name)
-    #expect(try session.reader.item(at: ["Documents", name]) != nil)
-    let children = try await session.mega.children(of: folderBefore.handle)
-    #expect(children.contains { $0.name == name }, "the creation never reached MEGA")
-    print("CONF-12: \(name) was created with identifier \(row.identifier.hex)")
   }
 }

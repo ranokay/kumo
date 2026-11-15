@@ -1,5 +1,3 @@
-import Foundation
-
 /// The answers a request gets before the engine's own work runs: the Account is
 /// offline for a live test, or the call names an identifier from the store a
 /// rebuild replaced (ADR-0003, CONF-12).
