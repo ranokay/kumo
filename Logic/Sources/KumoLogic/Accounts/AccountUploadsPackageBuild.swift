@@ -1,5 +1,3 @@
-import Foundation
-
 /// Building a package's Conflicted copy on MEGA, and pairing the tree it made
 /// back to the package's rows (ADR-0005, CONF-9). The resolution in
 /// `AccountUploadsPackage.swift` decides, claims and writes; this stage only
