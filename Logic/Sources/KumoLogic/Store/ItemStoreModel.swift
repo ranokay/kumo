@@ -26,6 +26,12 @@ public struct StoredItem: Sendable, Equatable {
   /// True on the item that kept the Mac's edit in a conflict: the Conflicted
   /// copy (ADR-0005). It stays with the row for the item's life.
   public let conflictedCopy: Bool
+  /// The content version Finder still sees when the row's node changed without
+  /// its bytes. A package's Conflicted copy moves every row onto a node of the
+  /// copy, and a file whose bytes did not change must keep the version the
+  /// system already holds, or it is downloaded again (ADR-0005, CONF-9). nil
+  /// means the row's handle.
+  public let presentedContentVersion: MegaHandle?
 
   public init(
     identifier: ItemIdentifier,
@@ -39,7 +45,8 @@ public struct StoredItem: Sendable, Equatable {
     fingerprint: String?,
     inTrash: Bool = false,
     sequence: UInt64,
-    conflictedCopy: Bool = false
+    conflictedCopy: Bool = false,
+    presentedContentVersion: MegaHandle? = nil
   ) {
     self.identifier = identifier
     self.handle = handle
@@ -53,6 +60,7 @@ public struct StoredItem: Sendable, Equatable {
     self.inTrash = inTrash
     self.sequence = sequence
     self.conflictedCopy = conflictedCopy
+    self.presentedContentVersion = presentedContentVersion
   }
 }
 

@@ -189,7 +189,8 @@ enum ItemStoreDatabase {
       fingerprint TEXT,
       sequence INTEGER NOT NULL DEFAULT 1,
       in_trash INTEGER NOT NULL DEFAULT 0,
-      conflicted_copy INTEGER NOT NULL DEFAULT 0
+      conflicted_copy INTEGER NOT NULL DEFAULT 0,
+      presented_content_version TEXT
     );
     CREATE INDEX IF NOT EXISTS items_parent_name
       ON items (parent_identifier, name, identifier);
@@ -313,7 +314,7 @@ enum ItemStoreColumns {
   static let names = """
     identifier, handle, parent_identifier, name, kind, size,
     creation_date, modification_date, fingerprint, sequence, in_trash,
-    conflicted_copy
+    conflicted_copy, presented_content_version
     """
 
   static func item(from statement: OpaquePointer) throws -> StoredItem {
@@ -340,7 +341,9 @@ enum ItemStoreColumns {
       fingerprint: ItemStoreDatabase.text(statement, 8),
       inTrash: ItemStoreDatabase.int64(statement, 10) == 1,
       sequence: UInt64(ItemStoreDatabase.int64(statement, 9)),
-      conflictedCopy: ItemStoreDatabase.int64(statement, 11) == 1
+      conflictedCopy: ItemStoreDatabase.int64(statement, 11) == 1,
+      presentedContentVersion: ItemStoreDatabase.text(statement, 12)
+        .flatMap(MegaHandle.init(hex:))
     )
   }
 }

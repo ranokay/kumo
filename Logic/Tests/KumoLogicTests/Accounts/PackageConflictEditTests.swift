@@ -76,7 +76,9 @@ struct PackageConflictEditTests {
     #expect(try await packageContents(cloudNote.handle, client) == "the first note")
   }
 
-  @Test("CONF-9: a failed package build's recorded nodes are deleted for good before the retry")
+  @Test(
+    "CONF-9: a failed build's partial copy is removed when another file's conflict resolves"
+  )
   func aFailedBuildIsCleanedUp() async throws {
     let harness = try makeHarness()
     defer { try? FileManager.default.removeItem(at: harness.directory) }
@@ -86,8 +88,10 @@ struct PackageConflictEditTests {
     let cloud = try await uploadVersion(
       client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
     try await waitForHandle(context.reader, seeded.textRow.identifier, cloud.handle)
-    harness.server.failNextCopy()
 
+    // A's resolution fails partway: its copy's root is on MEGA, recorded under
+    // the package, and no row took it.
+    harness.server.failNextCopy()
     var failed: (any Error)?
     do {
       _ = try await save(
@@ -97,29 +101,37 @@ struct PackageConflictEditTests {
       failed = error
     }
     #expect(failed != nil, "the failed copy completed the call")
-
-    // The partial tree is recorded and nothing took its rows.
-    let recorded = try context.reader.packageCopyNodes(identifier: seeded.textRow.identifier)
+    let recorded = try context.reader.packageCopyNodes(identifier: seeded.packageRow.identifier)
     let partial = try #require(recorded.first, "the failed build recorded no node")
     _ = try await client.node(partial.handle)
     #expect(try context.reader.item(seeded.packageRow.identifier)?.name == "Notes.rtfd")
 
-    // The retry deletes exactly that node, for good, then rebuilds.
-    let copy = try await save(
-      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
-      base: seeded.text.handle)
-    #expect(copy.handle != cloud.handle)
-    #expect(try context.reader.packageCopyNodes(identifier: seeded.textRow.identifier).isEmpty)
+    // Another file's conflict resolves the same package. It deletes A's partial
+    // tree first, so MEGA ends with exactly one Conflicted copy.
+    let cloudNote = try await uploadVersion(
+      client, name: "note.txt", in: seeded.attachments.handle, contents: "MEGA's note")
+    try await waitForHandle(context.reader, seeded.noteRow.identifier, cloudNote.handle)
+    let saved = try await save(
+      harness, item: seeded.noteRow, name: "note.txt", contents: "the Mac's note",
+      base: seeded.note.handle)
+    #expect(saved.handle != cloudNote.handle)
+
+    #expect(try context.reader.packageCopyNodes(identifier: seeded.packageRow.identifier).isEmpty)
     var gone = false
     do {
       _ = try await client.node(partial.handle)
     } catch {
       gone = true
     }
-    #expect(gone, "the partial copy's node survived the retry")
-    let packageRow = try #require(try context.reader.item(seeded.packageRow.identifier))
-    #expect(packageRow.name.contains(ConflictedCopyName.marker))
-    #expect(try context.reader.item(handle: seeded.package.handle) == nil)
+    #expect(gone, "the failed build's node survived another resolution")
+    let children = try await client.children(of: context.documents.handle)
+    #expect(
+      children.count {
+        $0.kind == .folder && $0.name.contains(ConflictedCopyName.marker)
+      } == 1, "MEGA holds more than one Conflicted copy")
+    #expect(
+      children.contains { $0.name == "Notes.rtfd" && $0.handle == seeded.package.handle },
+      "the cloud package is not beside the copy")
   }
 
   @Test(
@@ -199,6 +211,49 @@ struct PackageConflictEditTests {
     #expect(try await packageContents(copyForm.handle, client) == "MEGA's replacement")
     let packageRow = try #require(try context.reader.item(seeded.packageRow.identifier))
     #expect(packageRow.name.contains(ConflictedCopyName.marker))
+  }
+
+  @Test("CONF-9: a lingering committed record does not override the row's content version")
+  func aCommittedRecordIsSkipped() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let seeded = try await seedPackage(context, client)
+
+    // A committed record whose node delete failed stays in the store, naming a
+    // node of its own rather than the attachment's.
+    let staleNode = try await uploadVersion(
+      client, name: "stale-\(UUID().uuidString.prefix(8)).txt",
+      in: context.documents.handle, contents: "stale bytes")
+    let writer = try ItemStoreWriter(
+      url: harness.engine.storeURL(for: context.record.domainIdentifier))
+    let stale = StagedEdit(
+      identifier: seeded.noteRow.identifier,
+      name: "\(UUID().uuidString.lowercased()).kumo-staging",
+      stamp: UploadStamp(size: 13, modified: nil),
+      createdAt: harness.clock.now.addingTimeInterval(-60))
+    try writer.beginStagedEdit(stale)
+    try writer.setStagedHandle(name: stale.name, handle: staleNode.handle)
+    try writer.markStagedCommitted(name: stale.name)
+
+    // MEGA versions the attachment, so the row holds a node the record does not.
+    let cloudNote = try await uploadVersion(
+      client, name: "note.txt", in: seeded.attachments.handle, contents: "MEGA's note")
+    try await waitForHandle(context.reader, seeded.noteRow.identifier, cloudNote.handle)
+
+    let cloud = try await uploadVersion(
+      client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
+    try await waitForHandle(context.reader, seeded.textRow.identifier, cloud.handle)
+    _ = try await save(
+      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
+      base: seeded.text.handle)
+
+    // The copy holds the row's content version, not the committed record's node.
+    let copyNote = try #require(try context.reader.item(seeded.noteRow.identifier))
+    #expect(copyNote.handle != staleNode.handle)
+    #expect(try await packageContents(copyNote.handle, client) == "MEGA's note")
+    #expect(try context.reader.stagedEdit(name: stale.name)?.committed == true)
   }
 
   @Test("CONF-9: a save after the package conflict uploads into the Conflicted copy")

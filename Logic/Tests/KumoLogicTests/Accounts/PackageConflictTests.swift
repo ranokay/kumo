@@ -127,6 +127,49 @@ struct PackageConflictTests {
     #expect(cloudText.handle == cloud.handle)
   }
 
+  @Test("CONF-9: an unchanged attachment keeps its presented content version across the resolution")
+  func theContentVersionSurvives() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let seeded = try await seedPackage(context, client)
+    let before = try #require(try context.reader.item(seeded.noteRow.identifier))
+    let textBefore = try #require(try context.reader.item(seeded.textRow.identifier))
+    let cloud = try await uploadVersion(
+      client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
+    try await waitForHandle(context.reader, seeded.textRow.identifier, cloud.handle)
+
+    _ = try await save(
+      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
+      base: seeded.text.handle)
+
+    // The attachment moved onto a node of the copy, but its bytes did not
+    // change, so Finder keeps the version it holds and never downloads it again.
+    let after = try #require(try context.reader.item(seeded.noteRow.identifier))
+    #expect(after.handle != before.handle, "the attachment did not move onto the copy")
+    #expect(after.presentedContentVersion == before.handle)
+    #expect(
+      ItemPresentation.present(after).contentVersion
+        == ItemPresentation.present(before).contentVersion,
+      "the attachment's content version changed under the open document")
+    // The edited file's bytes did change, so its version changed with them.
+    let textAfter = try #require(try context.reader.item(seeded.textRow.identifier))
+    #expect(
+      ItemPresentation.present(textAfter).contentVersion
+        != ItemPresentation.present(textBefore).contentVersion)
+
+    // A later real edit of the attachment advances the version it presents.
+    let saved = try await save(
+      harness, item: after, name: "note.txt", contents: "the Mac's note",
+      base: after.handle)
+    #expect(saved.handle != after.handle)
+    #expect(saved.presentedContentVersion == nil)
+    #expect(
+      ItemPresentation.present(saved).contentVersion
+        == Data(saved.handle.hex.utf8))
+  }
+
   @Test(
     "CONF-9: only the edited file uploads and every unchanged file copies from the Mac's content version"
   )

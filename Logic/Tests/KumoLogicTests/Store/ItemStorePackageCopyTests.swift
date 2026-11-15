@@ -81,7 +81,10 @@ struct ItemStorePackageCopyTests {
     #expect(after == before, "the migration changed a row")
     #expect(after.identifier == before.identifier)
     #expect(try reader.item(at: ["Notes.rtfd", "TXT.rtf"]) == before)
-    #expect(try userVersion(url) == 5, "the store was not stamped with the new schema")
+    #expect(
+      try userVersion(url) == ItemStoreWriter.schemaVersion,
+      "the store was not stamped with the new schema")
+    #expect(after.presentedContentVersion == nil, "the new column did not default")
     #expect(try reader.packageCopyHandles().isEmpty, "the new table did not appear empty")
   }
 
@@ -104,7 +107,7 @@ struct ItemStorePackageCopyTests {
     let writer = try ItemStoreWriter(url: url)
 
     try writer.recordPackageCopy(
-      identifier: fileRow.identifier,
+      identifier: packageRow.identifier,
       node: PackageCopyNode(handle: MegaHandle(0xA200), depth: 0))
 
     let rebuiltPackage = node(
@@ -123,11 +126,12 @@ struct ItemStorePackageCopyTests {
           identifier: packageRow.identifier, node: rebuiltPackage,
           parent: nil, conflictedCopy: true),
         PackageCopyRow(
-          identifier: fileRow.identifier, node: rebuiltFile, parent: packageRow.identifier),
+          identifier: fileRow.identifier, node: rebuiltFile, parent: packageRow.identifier,
+          keepsContentVersion: true),
       ],
       dropped: [extraRow.identifier],
       pendingCloud: pending,
-      stagedEdit: fileRow.identifier,
+      package: packageRow.identifier,
       now: Date(timeIntervalSince1970: 1_800_000_000)
     )
 
@@ -137,6 +141,9 @@ struct ItemStorePackageCopyTests {
     #expect(committed[packageRow.identifier]?.conflictedCopy == true)
     #expect(committed[fileRow.identifier]?.identifier == fileRow.identifier)
     #expect(committed[fileRow.identifier]?.handle == MegaHandle(0xA200))
+    // Finder keeps the content version it had for the file whose bytes did not
+    // change, so the system does not download it again (ADR-0005, CONF-9).
+    #expect(committed[fileRow.identifier]?.presentedContentVersion == fileRow.handle)
     #expect(committed[fileRow.identifier]?.parent == packageRow.identifier)
     #expect(
       try reader.item(at: ["Notes (Conflicted copy).rtfd", "TXT.rtf"])?.handle

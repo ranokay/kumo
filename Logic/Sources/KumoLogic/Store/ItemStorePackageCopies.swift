@@ -22,17 +22,22 @@ public struct PackageCopyRow: Sendable, Equatable {
   public let parent: ItemIdentifier?
   /// Set on the package itself, the item that kept the Mac's edit.
   public let conflictedCopy: Bool
+  /// Set when the node holds the file's bytes unchanged, so Finder keeps the
+  /// content version it already has instead of downloading the file again.
+  public let keepsContentVersion: Bool
 
   public init(
     identifier: ItemIdentifier,
     node: MegaNode,
     parent: ItemIdentifier?,
-    conflictedCopy: Bool = false
+    conflictedCopy: Bool = false,
+    keepsContentVersion: Bool = false
   ) {
     self.identifier = identifier
     self.node = node
     self.parent = parent
     self.conflictedCopy = conflictedCopy
+    self.keepsContentVersion = keepsContentVersion
   }
 }
 

@@ -107,30 +107,30 @@ extension AccountUploads {
 
   // MARK: The resolution
 
-  /// Resolves a conflict at the package that holds the item. The sibling saves
-  /// inside the package wait for the build and answer the rows it writes, so no
-  /// save commits into the tree the build is replacing (ADR-0005, ADR-0012).
+  /// Resolves a conflict at the package that holds the item, or nil when a
+  /// build another save started placed nothing for this save: the caller checks
+  /// again with the rows that build wrote. The sibling saves inside the package
+  /// wait for the build and answer the rows it writes, so no save commits into
+  /// the tree the build is replacing (ADR-0005, ADR-0012).
   func packageConflict(
     _ call: Call,
     record: StagedEdit,
-    package: StoredItem,
+    package: ItemIdentifier,
     mega: any MegaProtocol
-  ) async throws -> StoredItem {
+  ) async throws -> StoredItem? {
     // A build another save started owns every save it took over. A build that
-    // failed leaves none, and the item's own attempt resolves the package then.
-    if let running = packageBuilds[package.identifier] {
+    // failed leaves none, and this save checks again then.
+    if let running = packageBuilds[package] {
       _ = try? await running.value
-      if let placed = packageResolved.removeValue(forKey: call.item) {
-        return placed
-      }
+      return packageResolved.removeValue(forKey: call.item)
     }
     let task = Task { [weak self] () throws -> StoredItem in
       guard let self else { throw UploadFailure.superseded }
       return try await self.resolvePackageConflict(
         call, record: record, package: package, mega: mega)
     }
-    packageBuilds[package.identifier] = task
-    defer { packageBuilds[package.identifier] = nil }
+    packageBuilds[package] = task
+    defer { packageBuilds[package] = nil }
     return try await task.value
   }
 
@@ -157,12 +157,17 @@ extension AccountUploads {
   private func resolvePackageConflict(
     _ call: Call,
     record: StagedEdit,
-    package: StoredItem,
+    package identifier: ItemIdentifier,
     mega: any MegaProtocol
   ) async throws -> StoredItem {
     let reader = ItemStoreReader(url: storeURL)
+    // The row the caller saw may be older than a build that just ran, so the
+    // build reads the package again before it decides anything (ADR-0005).
+    guard let package = try reader.item(identifier) else {
+      throw UploadFailure.noSuchItem
+    }
     let entries = try packageEntries(below: package, reader: reader)
-    await removeRecordedCopy(item: call.item, mega: mega)
+    await removeRecordedCopy(package: package.identifier, mega: mega)
     let copyName = try await copyName(
       for: package, record: record, reader: reader, mega: mega)
     try? ItemStoreWriter(url: storeURL).setStagedCopy(
@@ -179,11 +184,10 @@ extension AccountUploads {
     }
     let root = try await mega.createFolder(named: copyName, in: parentHandle)
     try? ItemStoreWriter(url: storeURL).recordPackageCopy(
-      identifier: call.item,
+      identifier: package.identifier,
       node: PackageCopyNode(handle: root.handle, depth: 0))
     let built = try await buildCopy(
-      item: call.item, entries: entries, package: package, root: root,
-      edited: edited.nodes, mega: mega)
+      entries: entries, package: package, root: root, edited: edited.nodes, mega: mega)
     let write = try await packageRows(
       entries: entries, package: package, root: root, mega: mega)
     let pending = PendingCloudVersion(
@@ -191,7 +195,7 @@ extension AccountUploads {
       cloudName: package.name, cloudParent: parentHandle, createdAt: clock.now)
     let committed = try ItemStoreWriter(url: storeURL).commitPackage(
       write.rows, dropped: write.dropped, pendingCloud: pending,
-      stagedEdit: call.item, now: clock.now)
+      package: package.identifier, now: clock.now)
     await finish(record, committed: committed, edited: edited, mega: mega)
     guard let result = committed[call.item] else { throw UploadFailure.itemMissing }
     announce(copyName, package: package)
@@ -200,12 +204,13 @@ extension AccountUploads {
     return result
   }
 
-  /// Deletes the nodes a failed attempt recorded, deepest first, and nothing
-  /// else. They were all made by this resolution under the copy's name; the
+  /// Deletes the nodes an earlier attempt at this package recorded, deepest
+  /// first, and nothing else. They are keyed by the package, so whichever file
+  /// in it resolves next clears a failed attempt's tree before it builds; the
   /// cloud tree is never recorded, so it is never touched (ADR-0005).
-  func removeRecordedCopy(item: ItemIdentifier, mega: any MegaProtocol) async {
+  func removeRecordedCopy(package: ItemIdentifier, mega: any MegaProtocol) async {
     let reader = ItemStoreReader(url: storeURL)
-    guard let recorded = try? reader.packageCopyNodes(identifier: item), !recorded.isEmpty
+    guard let recorded = try? reader.packageCopyNodes(identifier: package), !recorded.isEmpty
     else { return }
     for node in recorded {
       do {
@@ -217,9 +222,9 @@ extension AccountUploads {
         return
       }
     }
-    try? ItemStoreWriter(url: storeURL).clearPackageCopy(identifier: item)
+    try? ItemStoreWriter(url: storeURL).clearPackageCopy(identifier: package)
     logger?.info(
-      "app deleted a partial package copy", .identifier(item.hex),
+      "app deleted a partial package copy", .identifier(package.hex),
       .count(recorded.count))
   }
 
@@ -260,7 +265,7 @@ extension AccountUploads {
       newest[edit.identifier] = edit
     }
     var edited = EditedFiles()
-    for (identifier, edit) in newest {
+    for (identifier, edit) in newest where !edit.committed {
       // Only a file whose staged bytes Kumo holds takes the Mac's content. One
       // whose node and clone are both gone keeps its content version in the
       // copy and its own save uploads over it, so no bytes are lost (ADR-0005).
@@ -339,7 +344,6 @@ extension AccountUploads {
   /// staged node, and every other file copies the node its own row holds. Each
   /// node is recorded as MEGA answers, so a retry deletes exactly these.
   func buildCopy(
-    item: ItemIdentifier,
     entries: [PackageEntry],
     package: StoredItem,
     root: MegaNode,
@@ -372,7 +376,7 @@ extension AccountUploads {
       }
       built[entry.row.identifier] = node
       try? ItemStoreWriter(url: storeURL).recordPackageCopy(
-        identifier: item,
+        identifier: package.identifier,
         node: PackageCopyNode(handle: node.handle, depth: entry.depth))
     }
     return built
@@ -432,7 +436,12 @@ extension AccountUploads {
       let entry = entries[match]
       rows.append(
         PackageCopyRow(
-          identifier: entry.row.identifier, node: built[index].node, parent: entry.row.parent))
+          identifier: entry.row.identifier, node: built[index].node,
+          parent: entry.row.parent,
+          // A file whose copy holds the bytes its row already had keeps the
+          // content version Finder has, so the system never fetches it again.
+          keepsContentVersion: entry.row.kind == .file
+            && built[index].node.fingerprint == entry.row.fingerprint))
       paired.insert(entry.row.identifier)
     }
     let dropped = entries.filter {

@@ -71,7 +71,8 @@ public enum ItemPresentation {
       documentSize: item.kind == .file ? item.size : nil,
       creationDate: item.creationDate,
       contentModificationDate: modified,
-      contentVersion: Data((contentVersion ?? item.handle).hex.utf8),
+      contentVersion: Data(
+        (contentVersion ?? item.presentedContentVersion ?? item.handle).hex.utf8),
       metadataVersion: metadataVersion(
         name: item.name,
         parent: parent,

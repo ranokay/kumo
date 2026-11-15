@@ -203,6 +203,11 @@ packages. What it settled:
 - The system materializes a Placeholder's contents before a write to it, so a
   live test reads the package's files first: a slow download must not look like
   a failed save.
+- An item's content version is its MEGA handle (`ItemPresentation.present`), and
+  the copy puts every row on a node of its own. A file whose bytes did not
+  change keeps the version Finder already holds in `items.presented_content_version`,
+  so the system never downloads an unchanged attachment again; a later save or
+  MEGA Version changes the handle and clears it.
 
 ### SHARE: Shared folders and Access levels
 

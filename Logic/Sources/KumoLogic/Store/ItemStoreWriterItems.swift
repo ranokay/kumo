@@ -100,7 +100,7 @@ extension ItemStoreWriter {
     _ rows: [PackageCopyRow],
     dropped: [ItemIdentifier] = [],
     pendingCloud: PendingCloudVersion? = nil,
-    stagedEdit: ItemIdentifier,
+    package: ItemIdentifier,
     now: Date
   ) throws -> [ItemIdentifier: StoredItem] {
     try inTransaction { handle in
@@ -126,7 +126,10 @@ extension ItemStoreWriter {
           try writeRow(
             plan.node, parent: plan.parent, inTrash: existing.inTrash,
             identifier: plan.identifier, sequence: sequence,
-            conflictedCopy: plan.conflictedCopy, in: handle)
+            conflictedCopy: plan.conflictedCopy,
+            presentedContentVersion: plan.keepsContentVersion
+              ? (existing.presentedContentVersion ?? existing.handle) : nil,
+            in: handle)
         }
         try ItemStoreStagedEdits.recordOwnVersion(
           identifier: plan.identifier, handle: plan.node.handle, in: handle)
@@ -134,7 +137,7 @@ extension ItemStoreWriter {
       if let pendingCloud {
         try ItemStoreStagedEdits.recordPending(pendingCloud, in: handle)
       }
-      try ItemStorePackageCopies.delete(identifier: stagedEdit, in: handle)
+      try ItemStorePackageCopies.delete(identifier: package, in: handle)
       try ItemStoreDatabase.setMetadata(handle, key: "sequence", value: String(sequence))
       var stored: [ItemIdentifier: StoredItem] = [:]
       for plan in rows {
