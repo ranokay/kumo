@@ -92,6 +92,78 @@ extension AccountReimportTests {
       "the system was asked to re-import a store the rebuild never wrote")
   }
 
+  @Test("CONF-12: a resume finishes a rebuild an earlier run left half done")
+  func aResumeFinishesAPendingRebuild() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let record = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    let storeURL = harness.engine.storeURL(for: record.domainIdentifier)
+    // The store is the rebuilt one and the marker is up, as a crash between the
+    // write and the system's re-import leaves them.
+    try RebuildMarker(storeURL: storeURL).set()
+    let resumed = try makeHarness(
+      directory: harness.directory,
+      domainIdentifier: record.domainIdentifier,
+      clock: harness.clock,
+      options: HarnessOptions(
+        server: harness.server,
+        sessions: harness.sessions,
+        manager: harness.manager
+      )
+    )
+
+    try await resumed.engine.resume(record)
+
+    let reimport = try #require(
+      harness.manager.reimports.first,
+      "the resume did not finish the pending re-import")
+    #expect(reimport.markerWasSet, "the re-import ran without the marker")
+    #expect(!RebuildMarker(storeURL: storeURL).isSet, "the marker outlived the re-import")
+  }
+
+  @Test("CONF-12: an edited Trash item becomes a Conflicted copy")
+  func anEditedTrashItemBecomesAConflictedCopy() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let session = try await signedIn(harness)
+    let folder = try #require(try session.reader.item(at: ["Documents"]))
+    let (row, local) = try await downloadInFakeAndKeepOnDisk(
+      harness, folder: folder, name: "trashed.txt", contents: Data("the cloud bytes".utf8))
+    try await harness.engine.deleteItem(item: row.identifier, recursive: false)
+    let trashed = try #require(
+      await waitForRow(session.reader, row.identifier, where: { $0.inTrash }),
+      "the file never reached the Trash")
+    // The Mac's edit reached the Trash item's file but not MEGA.
+    try Data("the Mac's edit".utf8).write(to: local)
+    _ = try await harness.engine.rebuildItemStore()
+    let rebuilt = try #require(
+      try session.reader.trashPage(after: nil, limit: 100).items.first {
+        $0.name == row.name
+      },
+      "the rebuilt store lost the Trash item")
+    #expect(rebuilt.identifier != trashed.identifier, "the rebuild kept the identifier")
+
+    let outcome = try await harness.engine.reimport(
+      parent: nil,
+      name: rebuilt.name,
+      kind: .file,
+      stagedPath: local,
+      inTrash: true
+    )
+
+    let copy = try #require(outcome.row)
+    #expect(outcome.fetchContent == false, "the edited Trash item answered a fetch")
+    #expect(
+      copy.name.contains("(Conflicted copy "),
+      "the edited Trash item did not become a copy: \(copy.name)")
+    #expect(copy.inTrash, "the copy left the Trash")
+    #expect(copy.identifier == rebuilt.identifier)
+    #expect(try Data(contentsOf: local) == Data("the Mac's edit".utf8))
+  }
+
   @Test("CONF-12: a re-imported item in the Trash is matched by name")
   func aTrashItemMatchesByName() async throws {
     let harness = try makeHarness()

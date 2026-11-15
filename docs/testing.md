@@ -233,14 +233,24 @@ online. What it settled:
   with the Version chain and made the Conflicted copy, and the cloud version
   came back under the item's name as a Placeholder.
 - The rebuild marker covers the window between deleting the store and the system
-  accepting the re-import. That call's completion comes when the import is
-  *initiated*, not when it ends (`NSFileProviderManager.h`), so the window runs
-  on inside fileproviderd's disk import. Every store-backed answer therefore
-  checks the store itself: a store written over a lost one carries a `rebuilt`
-  mark, and an identifier it never minted answers `serverUnreachable` from
-  `item(for:)`, `fetchContents`, `fetchThumbnails`, `item(for:)` of a container,
-  `modifyItem`, `deleteItem` and the app's own request gate. A store that was
-  never rebuilt still answers `noSuchItem`, which CONF-7's retries depend on.
+  accepting the re-import. While it is up every store-backed entry point answers
+  `serverUnreachable`, writes included, and a read that fails is retryable rather
+  than `noSuchItem`. That call's completion comes when the import is *initiated*,
+  not when it ends (`NSFileProviderManager.h`), so the window runs on inside
+  fileproviderd's disk import. Every answer therefore checks the store itself: a
+  store written over a lost one carries a `rebuilt` mark, and an identifier it
+  never minted answers `serverUnreachable` from `item(for:)`, `fetchContents`,
+  `fetchThumbnails`, `item(for:)` of a container, `modifyItem`, `deleteItem` and
+  the app's own request gate. A store that was never rebuilt still answers
+  `noSuchItem`, which CONF-7's retries depend on.
+- A rebuild holds the change feed before it reads the tree, so a batch that
+  arrives during the snapshot cannot be lost with the store it applied to. A run
+  that died between writing the store and the system taking the re-import leaves
+  its marker, and resume finishes that re-import rather than leaving the Drive
+  answering retryably for good.
+- A Trash item gets the same fingerprint decision as any other: a materialized
+  file edited in the Trash becomes a Conflicted copy there, and a stale one is
+  replaced by the cloud version.
 - With versioning off there is no chain a re-import may trust: MEGA keeps the
   Versions a replaced node already held, so a fingerprint that matches one of
   them is still the Mac's own edit. `fingerprintMatch` reads

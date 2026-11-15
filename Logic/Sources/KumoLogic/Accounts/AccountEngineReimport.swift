@@ -55,10 +55,13 @@ extension AccountEngine {
   ) async throws -> ReimportOutcome {
     guard let mega, record != nil else { throw MegaError.notSignedIn }
     let reader = ItemStoreReader(url: storeURL(for: domainIdentifier))
+    let row: StoredItem
     if inTrash {
       // A Trash item is a direct child of the Rubbish Bin, so the call has no
       // parent identifier of the Drive's kind. Its row is matched by name among
-      // the rows in the Trash, and only when the store holds exactly one.
+      // the rows in the Trash, and only when the store holds exactly one. The
+      // bytes then decide like any other item's: a Trash file can be
+      // materialized, and an edit to it must not be lost (CONF-12).
       let named = try reader.rows(named: name, kind: kind, inTrash: true)
       guard let found = named.first, named.count == 1 else {
         guard named.isEmpty else { throw UploadFailure.busy }
@@ -69,10 +72,8 @@ extension AccountEngine {
         .name(name),
         .identifier(found.identifier.hex)
       )
-      return .matched(row: found, fetchContent: false)
-    }
-    let row: StoredItem
-    if let parent, (try? reader.knows(parent)) == false {
+      row = found
+    } else if let parent, (try? reader.knows(parent)) == false {
       // The call names a parent this store never minted, so fileproviderd still
       // holds a folder from the store it replaced, and without the folder only
       // the bytes can prove which row the item is. A folder, a dataless file, an

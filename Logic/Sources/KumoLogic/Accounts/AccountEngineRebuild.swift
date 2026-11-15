@@ -52,6 +52,24 @@ extension AccountEngine {
     }
   }
 
+  /// Finishes a rebuild an earlier run left half done: it wrote the store but
+  /// stopped before the system took the re-import, so the marker is still up and
+  /// the Drive answers retryably. Resume calls the same re-import here, and a
+  /// refusal arms the retries (ADR-0003, CONF-12).
+  func finishPendingRebuild() async {
+    let marker = RebuildMarker(storeURL: storeURL(for: domainIdentifier))
+    guard marker.isSet else { return }
+    do {
+      try await beginReimport(marker: marker)
+      logger?.info("app finished a pending re-import on resume")
+    } catch {
+      logger?.error(
+        "app could not finish a pending re-import on resume",
+        .error(error)
+      )
+    }
+  }
+
   /// The rebuild a resume runs when the store file is gone. A failed re-import
   /// does not fail the resume: the store is written, the marker keeps the Drive
   /// answering retryably, and the retry that is already armed finishes the job.
@@ -81,6 +99,10 @@ extension AccountEngine {
     // it the extension would answer `noSuchItem` for identifiers the old store
     // issued (ADR-0003, CONF-12).
     try marker.set()
+    // The feed is held before the tree is read: a batch that arrives while the
+    // snapshot is taken must not be applied to the store this rebuild replaces,
+    // or it would be in neither the snapshot nor the new store (ADR-0004).
+    changeApplier?.hold()
     let root: MegaNode
     let rubbish: MegaNode
     let nodes: [MegaNode]
@@ -91,15 +113,15 @@ extension AccountEngine {
       nodes = try await accountNodes(mega, root: root.handle, rubbish: rubbish.handle)
       stagingFolder = try await staging.findOrCreate(mega: mega, root: root.handle)
     } catch {
-      // Nothing was deleted, so the old store still answers, and the marker
-      // never belonged to it.
+      // Nothing was deleted, so the old store still answers: the marker never
+      // belonged to it, and the batches held during the read apply to it.
       if !markerWasSet {
         marker.clear()
       }
+      changeApplier?.goLive()
       throw error
     }
 
-    changeApplier?.hold()
     await uploads.forgetStore()
     discardStore(for: domainIdentifier)
     let storeURL = storeURL(for: domainIdentifier)

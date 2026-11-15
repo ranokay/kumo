@@ -118,6 +118,10 @@ extension AccountEngine {
         guard storedRoot == root.handle else {
           throw Failure.rootMismatch(expected: storedRoot, found: root.handle)
         }
+        // A run that wrote the rebuilt store and died before the system took the
+        // re-import leaves its marker: finish it here, or the Drive would answer
+        // retryably for good (ADR-0003, CONF-12).
+        await finishPendingRebuild()
       }
 
       try await ensureDomain(record)
