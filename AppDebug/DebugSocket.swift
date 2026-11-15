@@ -71,19 +71,10 @@
   }
 
   extension AppRuntime {
-    /// Debug builds read the switch from the app group; release builds pass
-    /// `false` and follow the SDK's availability. The branch keeps `#available`
-    /// in its condition so macOS 27 APIs stay guarded.
-    func debugLogPlatformPath(variant: Variant) {
-      let forceMacOS26 = DebugSwitches.read(from: variant.debugSwitchesURL).forceMacOS26
-      if #available(macOS 27, *), !forceMacOS26 {
-        logger.info("app uses the macOS 27 path", .flag(forceMacOS26))
-      } else {
-        logger.info("app uses the macOS 26 path", .flag(forceMacOS26))
-      }
-    }
-
+    // The wire dispatch is one case per command, as the protocol enumerates
+    // them; the handlers themselves stay in the debug extension files.
     @MainActor
+    // swiftlint:disable:next function_body_length
     func handleDebug(
       _ request: DebugRequest
     ) async -> DebugAnswer {
@@ -138,6 +129,9 @@
       case .setUploadSpeed(let id, let account, let bytesPerSecond):
         return await handleSetUploadSpeed(
           id: id, account: account, bytesPerSecond: bytesPerSecond)
+      case .setDownloadSpeed(let id, let account, let bytesPerSecond):
+        return await handleSetDownloadSpeed(
+          id: id, account: account, bytesPerSecond: bytesPerSecond)
       case .setNotificationSwitches(let id, let conflictsAndErrors, let finishedUploads):
         notifyConflictsAndErrors = conflictsAndErrors
         notifyFinishedUploads = finishedUploads
@@ -153,6 +147,20 @@
         return await handleDeleteItemStore(id: id, account: account)
       case .setOffline(let id, let account, let offline):
         return await handleSetOffline(id: id, account: account, offline: offline)
+      case .transfers(let id, let account):
+        return await handleTransfers(id: id, account: account)
+      case .cancelTransfer(let id, let account, let item, let kind):
+        return await handleCancelTransfer(
+          id: id, account: account, item: item, kind: kind)
+      case .retryFailedUploads(let id, let account):
+        return await handleRetryFailedUploads(id: id, account: account)
+      case .refuseUploads(let id, let account, let code):
+        return await handleRefuseUploads(id: id, account: account, code: code)
+      case .showTransfersWindow(let id):
+        DispatchQueue.main.async { [weak self] in
+          self?.showTransfersWindow()
+        }
+        return .transfersWindowShown(id: id)
       case .showQuitPrompt(let id):
         DispatchQueue.main.async { [weak self] in
           self?.confirmQuit()

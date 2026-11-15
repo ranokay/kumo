@@ -13,6 +13,8 @@ public actor AccountEngine {
   let uploadStagingDirectory: URL
   /// The Account's one staging folder for content edits (ADR-0012).
   let staging: AccountStaging
+  /// Finished and cancelled transfers, for the window's last 24 hours.
+  let history = TransferHistory()
   private let registry: AccountRegistry
   let sessions: any SessionStore
   let fileProvider: any FileProviderManaging
@@ -61,6 +63,9 @@ public actor AccountEngine {
     /// unreachable, so a live test can leave an edit on disk that MEGA has
     /// never seen (CONF-12).
     var offline = false
+    /// Answers every write with this code, so UPLOAD-6 can observe what Finder
+    /// shows for each File Provider error.
+    var refusedUploadCode: SocketUploadFailureCode?
   #endif
   /// Reloads reconciled so far, so a wait that reaches its deadline can tell a
   /// reload that just ended from one another waiter gave up on.
@@ -170,7 +175,8 @@ public actor AccountEngine {
 
       fileProvider: fileProvider,
       clock: clock,
-      pending: pending
+      pending: pending,
+      history: history
     )
     self.uploads = AccountUploads(
       storeURL: storeURL,
@@ -186,7 +192,8 @@ public actor AccountEngine {
       sleepPrevention: sleepPrevention,
       notifier: notifier,
       fileProvider: fileProvider,
-      staging: staging
+      staging: staging,
+      history: history
     )
     self.edits = AccountEdits(
       storeURL: storeURL,
@@ -260,6 +267,7 @@ public actor AccountEngine {
       let account = try await mega.account()
       let panelAccount = await loadPanelAccount(mega, email: account.email)
       await uploads.setAccountEmail(account.email)
+      await downloads.setAccountEmail(account.email)
       await uploads.setMega(mega)
       await uploads.observeResumedUploads(mega)
       let root = try await mega.rootNode()

@@ -97,9 +97,21 @@
       return await engine(for: record).uploadStates()
     }
 
+    /// Makes one Account answer writes with a File Provider code, for UPLOAD-6.
+    func setRefusedUploads(email: String, code: SocketUploadFailureCode?) async -> Bool {
+      guard let record = account(email: email) else { return false }
+      await engine(for: record).setRefusedUploads(code)
+      return true
+    }
+
     func setUploadSpeedLimit(email: String, bytesPerSecond: Int64) async -> Bool? {
       guard let record = account(email: email) else { return nil }
       return await engine(for: record).setUploadSpeedLimit(bytesPerSecond)
+    }
+
+    func setDownloadSpeedLimit(email: String, bytesPerSecond: Int64) async -> Bool? {
+      guard let record = account(email: email) else { return nil }
+      return await engine(for: record).setDownloadSpeedLimit(bytesPerSecond)
     }
 
     func isSignedIn(email: String) async -> Bool {

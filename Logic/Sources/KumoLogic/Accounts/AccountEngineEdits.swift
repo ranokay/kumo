@@ -7,8 +7,16 @@ extension AccountEngine {
     destination: ItemDestination
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    return try await edits.change(
-      item: item, name: name, destination: destination, mega: mega)
+    do {
+      let row = try await edits.change(
+        item: item, name: name, destination: destination, mega: mega)
+      try? ItemStoreWriter(url: storeURL(for: domainIdentifier))
+        .clearFailure(identifier: item)
+      return row
+    } catch {
+      await noteFailure(item: item, name: name, stagedPath: nil, kind: .folder, error: error)
+      throw error
+    }
   }
 
   /// Deletes the item: a move to the Rubbish Bin outside it, a permanent
@@ -19,8 +27,18 @@ extension AccountEngine {
     version: SocketItemVersion? = nil
   ) async throws {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
-    try await edits.delete(
-      item: item, recursive: recursive, version: version, mega: mega)
+    let name =
+      (try? ItemStoreReader(url: storeURL(for: domainIdentifier)).item(item))?.name
+      ?? item.hex
+    do {
+      try await edits.delete(
+        item: item, recursive: recursive, version: version, mega: mega)
+      try? ItemStoreWriter(url: storeURL(for: domainIdentifier))
+        .clearFailure(identifier: item)
+    } catch {
+      await noteFailure(item: item, name: name, stagedPath: nil, kind: .folder, error: error)
+      throw error
+    }
   }
 
   #if KUMO_DEBUG

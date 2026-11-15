@@ -33,7 +33,9 @@ extension AccountUploads {
     }
     return Run(
       id: id,
-      name: call.targetName,
+      // The row shows the user's file, not the staging clone a saved edit
+      // uploads.
+      name: call.baseName,
       stamp: call.stamp,
       isResumed: false,
       task: task,
@@ -194,6 +196,16 @@ extension AccountUploads {
       // A notification is best effort: the call must not wait on the system's
       // notification service after MEGA has the upload.
       if call.kind == .file, let finishedName {
+        history.record(
+          TransferHistoryRow(
+            account: accountEmail,
+            item: call.item.hex,
+            name: finishedName,
+            direction: .upload,
+            outcome: .finished,
+            date: clock.now
+          )
+        )
         let notifier = notifier
         let account = accountEmail
         let date = clock.now

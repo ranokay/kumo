@@ -90,7 +90,34 @@ extension StatusModel {
           )
           : nil
       )
+
+    case .uploadFailed(let account, let name, let reason, let date):
+      return uploadFailedDecision(
+        account: account, name: name, reason: reason, date: date, settings: settings)
     }
+  }
+
+  /// One failed upload's history line and post. Several inside a minute are
+  /// collapsed by `NotificationCentre`, which keeps this content unchanged.
+  private static func uploadFailedDecision(
+    account: String?,
+    name: String,
+    reason: String,
+    date: Date,
+    settings: NotificationSettings
+  ) -> NotificationDecision {
+    let text = "Couldn't upload \(name): \(reason)"
+    return NotificationDecision(
+      entry: KumoNotification(
+        kind: .uploadFailed,
+        account: account,
+        text: text,
+        date: date
+      ),
+      post: settings.conflictsAndErrors
+        ? PostedNotification(title: account ?? "Kumo", body: text)
+        : nil
+    )
   }
 
   /// "MEGA reachable again after 2 h.", "Storage freed up after 2 h. 4 uploads

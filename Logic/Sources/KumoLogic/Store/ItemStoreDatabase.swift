@@ -299,6 +299,19 @@ enum ItemStoreDatabase {
       depth INTEGER NOT NULL,
       PRIMARY KEY (identifier, handle)
     );
+    CREATE TABLE IF NOT EXISTS failed_calls (
+      identifier TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      code TEXT NOT NULL,
+      failed_at INTEGER NOT NULL,
+      consecutive_unknown INTEGER NOT NULL DEFAULT 0,
+      cancelled INTEGER NOT NULL DEFAULT 0,
+      stamp_size INTEGER,
+      stamp_modified INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS failed_calls_code
+      ON failed_calls (code, identifier);
     """
 
   /// Indexes that depend on the change-journal column, so they run after the

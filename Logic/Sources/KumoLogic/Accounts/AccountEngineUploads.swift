@@ -62,7 +62,50 @@ extension AccountEngine {
     baseVersion: SocketItemVersion? = nil,
     options: UploadOptions = UploadOptions()
   ) async throws -> StoredItem {
+    do {
+      let row = try await performUpload(
+        item: item,
+        template: template,
+        parent: parent,
+        name: name,
+        destination: destination,
+        targetParent: targetParent,
+        targetDestination: targetDestination,
+        targetName: targetName,
+        kind: kind,
+        stagedPath: stagedPath,
+        baseVersion: baseVersion,
+        options: options
+      )
+      try? ItemStoreWriter(url: storeURL(for: domainIdentifier))
+        .clearFailure(identifier: item)
+      return row
+    } catch {
+      await noteFailure(
+        item: item, name: name, stagedPath: stagedPath, kind: kind, error: error)
+      throw error
+    }
+  }
+
+  // The upload's conflict checks, exposure rename and staging order stay in one
+  // place so a failure leaves the same markers ADR-0012 describes.
+  // swiftlint:disable:next function_body_length
+  private func performUpload(  // NOSONAR: the upload fields travel together.
+    item: ItemIdentifier,
+    template: String?,
+    parent: ItemIdentifier?,
+    name: String,
+    destination: ItemDestination? = nil,
+    targetParent: ItemIdentifier? = nil,
+    targetDestination: ItemDestination? = nil,
+    targetName: String? = nil,
+    kind: MegaNodeKind,
+    stagedPath: URL?,
+    baseVersion: SocketItemVersion? = nil,
+    options: UploadOptions = UploadOptions()
+  ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
+    try clearCancelGate(item: item, stagedPath: stagedPath, kind: kind)
     let requestedDestination = destination ?? .parent(parent)
     let baseHandle = baseVersion.flatMap { AccountUploads.contentHandle($0) }
     var firstCheckConflict = false
@@ -179,6 +222,14 @@ extension AccountEngine {
   public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
     mega?.setUploadSpeedLimit(bytesPerSecond) ?? false
   }
+
+  #if KUMO_DEBUG
+    /// Caps the SDK's download speed, so TRANSFER-5 can cancel a download that
+    /// is still running.
+    public func setDownloadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+      mega?.setDownloadSpeedLimit(bytesPerSecond) ?? false
+    }
+  #endif
 
   #if KUMO_DEBUG
     /// Arms a named stop point, waits until the work reaches it, and releases

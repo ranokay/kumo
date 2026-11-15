@@ -82,6 +82,7 @@ extension AccountEngine {
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
     await uploads.setAccountEmail(record.email)
+    await downloads.setAccountEmail(record.email)
     await uploads.setMega(mega)
     // Hold every pending upload's node change before the feed starts, and
     // follow the SDK's resumed transfers before `fetchNodes` reports them.

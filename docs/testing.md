@@ -335,6 +335,14 @@ UPLOAD-1 to UPLOAD-5, UPLOAD-17 and UPLOAD-18 ran live between 2026-11-01 and 20
 - UPLOAD-17: `pmset -g assertions` listed Kumo's `PreventUserIdleSystemSleep` assertion while an upload ran, and it was gone once the upload finished.
 - UPLOAD-18: after a quit, the extension starts Kumo again and the SDK resumes the upload at the bytes it already sent.
 
+UPLOAD-6 ran on 2026-11-15 (`build/live/2026-11-15T13-29-56Z-live/ui/upload6-finder.txt`) by making Kumo Dev answer each write with one code and reading Finder's accessibility tree in the Drive folder:
+
+- `cannotSynchronize` showed Finder's own text: "The operation couldn't be completed. (NSFileProviderErrorDomain error -2005.)" Finder did not show Kumo's reason.
+- `serverUnreachable`, `notAuthenticated` and `insufficientQuota` showed no error text while the system retried, and each file stayed on disk with `isUploaded = 0`.
+- No code showed Kumo's own text, so UPLOAD-6 answers that Finder's text comes from the code, not from the provider. The paused-upload row is left to #86.
+
+#25's question, whether a failure reason in an error's `userInfo` reaches the opening app's alert, was answered in the same run (`build/live/2026-11-15T13-29-56Z-live/ui/userinfo-answer.txt`): a failed `fetchContents` carrying "the Account is offline" in `NSLocalizedDescriptionKey` and `NSLocalizedFailureReasonErrorKey` reached TextEdit's alert as "The document "q3.rtf" could not be opened. the Account is offline", followed by TextEdit's own network sentence. A reason in `userInfo` reaches the app, unlike Finder's upload text.
+
 After an upload the system propagates the local modification date as a `modifyItem` with no content. Kumo acknowledges it with its own row and no second upload, and a rename or move without content applies on MEGA (UPLOAD-8, MOVE-1).
 
 ### MOVE: renames, moves and the Trash
@@ -357,6 +365,17 @@ From ADR-0013.
 | ID | Scenario | Layers |
 |---|---|---|
 | TRANSFER-1 | Ending a system-requested fetch with `NSUserCancelledError` leaves no error badge on the item | Live |
+| TRANSFER-2 | Rows are Uploading, Waiting with a reason and no Retry, Failed grouped by Drive with one Retry each, and Streaming; a cancelled download and a finished transfer are in the 24-hour history. Unresolved Failed rows outlive the history, and one Drive's Retry clears only its own rows | Logic, Live |
+| TRANSFER-3 | The Transfers tab lists live transfers with Cancel; the window lists in-progress transfers, failed uploads with Retry and the last 24 hours, filtered by Account; every upload row except a Failed one has Cancel | Logic |
+| TRANSFER-4 | Cancel on an upload cancels its SDK transfer and loses its progress; the call and its retries fail with `cannotSynchronize`, "Upload cancelled", the file stays on the Mac unsynced, MEGA keeps its previous Version, no notification posts, and the Drive's Retry restarts it | Logic, Live |
+| TRANSFER-5 | Cancel on a download the user opened cancels the SDK download, throws its bytes away, ends the call with `NSUserCancelledError`, leaves a Placeholder and adds a Cancelled row to the history; a kept download has no Cancel | Logic, Live |
+
+TRANSFER-2, TRANSFER-4 and TRANSFER-5 ran live on 2026-11-15 (`build/live/2026-11-15T13-29-56Z-live`). What they settled:
+
+- Cancel on an upload failed its call with `cannotSynchronize`, "Upload cancelled"; the file stayed on the Mac unsynced, `fileproviderctl evaluate` reported `isUploaded = 0`, MEGA's Version chain still had the earlier node first, and no notification was delivered. The Drive's Retry then uploaded the new Version, which MEGA kept after the earlier one.
+- Two cancelled uploads on one Drive formed one Failed group, and one Retry restarted both.
+- The real Transfers window was driven for the same flow: its Cancel produced the Drive's Failed group, "Upload cancelled", and its Retry restarted the upload; the accessibility-tree reads and screenshots are in `build/live/2026-11-15T13-29-56Z-live/ui/transfers-gui-check.txt`. The row shows the user's file name, not the staging clone a saved edit uploads.
+- A reader still closing after a cancelled download can ask for the file again; each Cancel ends its own call with `NSUserCancelledError`, and once the reader is gone the file stays a Placeholder with a Cancelled row in the history. The test cancels those extra calls rather than letting the reader rematerialize the file.
 
 ### OPEN: opening and downloading a file
 
@@ -400,6 +419,7 @@ From [The Notifications tab and macOS notifications](https://github.com/ranokay/
 | NOTIF-4 | The Notifications tab lists synced items, Conflicted copies, strays and cleared problems, newest first, and the Account chips filter it | Logic |
 | NOTIF-5 | With notification authorization granted, a finished upload posts a macOS notification only with its finished-uploads switch on, read back through `deliveredNotifications`. The switch-off half watches for a bounded interval before saying no post arrived, and the check fails at once, naming the authorization status, when the app cannot deliver one | Live |
 | NOTIF-6 | Settings › General's two switches default to on and off and keep a saved value | Logic |
+| NOTIF-7 | Several failed uploads within a minute post one macOS notification, a failure a minute later posts again, and the conflicts-and-errors switch gates it | Logic |
 
 ### ACCOUNT: signing in and out
 

@@ -45,6 +45,25 @@ extension KumoFileProviderExtension {
           .error(cancelled)
         )
         completion.call(nil, nil, cancelled)
+      } catch AppConnection.Failure.fetchFailed(let reason) {
+        // The reading app shows an error's localized description and failure
+        // reason. Kumo's own text travels in both, so the alert can name why
+        // the file did not download (UPLOAD-6, #25).
+        let text = reason ?? "Kumo could not download the file."
+        let failure = NSError(
+          domain: NSFileProviderErrorDomain,
+          code: NSFileProviderError.serverUnreachable.rawValue,
+          userInfo: [
+            NSLocalizedDescriptionKey: text,
+            NSLocalizedFailureReasonErrorKey: text,
+          ]
+        )
+        logger.error(
+          "fetchContents failed",
+          .identifier(item.hex),
+          .error(failure)
+        )
+        completion.call(nil, nil, failure)
       } catch {
         logger.error(
           "fetchContents failed",

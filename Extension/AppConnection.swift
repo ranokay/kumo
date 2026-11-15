@@ -45,6 +45,9 @@ struct AppConnection: Sendable {
     case serverUnreachable
     case cancelled
     case malformedAnswer
+    /// The app answered a fetch with Kumo's reason. The extension carries it in
+    /// the error's `userInfo`, so a reading app can show it.
+    case fetchFailed(reason: String?)
     /// The app answered with the File Provider error this failure maps to.
     case uploadFailed(SocketUploadFailureCode)
     /// The name is taken by an item MEGA already has. The extension turns this
@@ -154,7 +157,9 @@ struct AppConnection: Sendable {
       return (URL(fileURLWithPath: path), handle)
     case .cancelled:
       throw Failure.cancelled
-    case .failure, .appDescription, .creationBegun, .reimported, .thumbnails, .uploaded,
+    case .failure(_, let reason):
+      throw Failure.fetchFailed(reason: reason)
+    case .appDescription, .creationBegun, .reimported, .thumbnails, .uploaded,
       .modified, .deleted, .uploadFailure, .collision, .deletionRejected:
       throw Failure.serverUnreachable
     }

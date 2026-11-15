@@ -181,6 +181,35 @@ struct NotificationTests {
     #expect(NotificationSettings(defaults: defaults) == saved)
   }
 
+  @Test("NOTIF-7: several failed uploads within a minute post one notification")
+  func failedUploadsInAMinutePostOnce() async {
+    let context = makeCentre()
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    for offset in [0.0, 30, 59] {
+      await context.centre.notify(
+        .uploadFailed(
+          account: "one@example.com", name: "file-\(Int(offset)).txt",
+          reason: "Upload cancelled", date: start.addingTimeInterval(offset))
+      )
+    }
+    #expect(context.poster.posts.count == 1, "each failed upload posted")
+    #expect(context.centre.recorded.count == 3, "the history dropped a failed upload")
+
+    await context.centre.notify(
+      .uploadFailed(
+        account: "one@example.com", name: "later.txt", reason: "Upload cancelled",
+        date: start.addingTimeInterval(120)))
+    #expect(context.poster.posts.count == 2, "a failure a minute later did not post")
+
+    let quiet = makeCentre(
+      settings: NotificationSettings(conflictsAndErrors: false, finishedUploads: false))
+    await quiet.centre.notify(
+      .uploadFailed(
+        account: "one@example.com", name: "quiet.txt", reason: "Upload cancelled", date: start))
+    #expect(quiet.poster.posts.isEmpty, "the conflicts switch did not gate a failed upload")
+    #expect(quiet.centre.recorded.count == 1)
+  }
+
   private func makeCentre(
     settings: NotificationSettings = NotificationSettings()
   ) -> TestNotifier {

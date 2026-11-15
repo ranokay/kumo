@@ -57,6 +57,9 @@ struct PanelView: View {
         }
       }
       Menu {
+        Button("Transfers…") {
+          runtime.showTransfersWindow()
+        }
         Button("Settings…") {
           runtime.showSettingsWindow()
         }
@@ -129,8 +132,7 @@ struct PanelView: View {
       .padding(.vertical, 8)
       switch runtime.panelTab {
       case .transfers:
-        Color.clear
-          .frame(height: 120)
+        TransfersTabView(runtime: runtime, selected: runtime.selectedChip)
       case .notifications:
         notifications(snapshot.notifications)
       }

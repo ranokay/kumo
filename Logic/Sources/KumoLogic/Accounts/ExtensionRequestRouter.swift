@@ -206,7 +206,9 @@ public struct ExtensionRequestRouter: Sendable {
       )
       return .uploaded(id: id, item: SocketItem(row))
     } catch {
-      return Self.uploadFailure(id: id, error: error)
+      return Self.uploadFailure(
+        id: id, error: error,
+        record: ItemIdentifier(hex: item).flatMap { engine.failureRecord($0) })
     }
   }
 
@@ -259,7 +261,8 @@ public struct ExtensionRequestRouter: Sendable {
       )
       return .modified(id: id, item: SocketItem(row))
     } catch {
-      return Self.uploadFailure(id: id, error: error)
+      return Self.uploadFailure(
+        id: id, error: error, record: engine.failureRecord(identifier))
     }
   }
 
@@ -278,11 +281,16 @@ public struct ExtensionRequestRouter: Sendable {
         item: identifier, recursive: recursive, version: version)
       return .deleted(id: id)
     } catch {
-      return Self.uploadFailure(id: id, error: error)
+      return Self.uploadFailure(
+        id: id, error: error, record: engine.failureRecord(identifier))
     }
   }
 
-  private static func uploadFailure(id: UUID, error: any Error) -> SocketAnswer {
+  private static func uploadFailure(
+    id: UUID,
+    error: any Error,
+    record: FailedCall? = nil
+  ) -> SocketAnswer {
     switch error {
     case UploadFailure.collision(let existing):
       return .collision(id: id, item: SocketItem(existing))
@@ -290,17 +298,14 @@ public struct ExtensionRequestRouter: Sendable {
       return .uploadFailure(id: id, reason: String(describing: error), code: .noSuchItem)
     case UploadFailure.deletionRejected(let item):
       return .deletionRejected(id: id, item: SocketItem(item))
-    case UploadFailure.serverUnreachable, UploadFailure.busy:
-      return .uploadFailure(id: id, reason: String(describing: error), code: .serverUnreachable)
-    case UploadFailure.notSignedIn, MegaError.notSignedIn, MegaError.sessionExpired:
-      return .uploadFailure(id: id, reason: String(describing: error), code: .notAuthenticated)
-    case MegaError.mega(let code, _) where code == -17:
-      return .uploadFailure(id: id, reason: String(describing: error), code: .insufficientQuota)
-    case UploadFailure.directoryNotEmpty:
-      return .uploadFailure(id: id, reason: String(describing: error), code: .directoryNotEmpty)
     default:
-      return .uploadFailure(
-        id: id, reason: String(describing: error), code: .cannotSynchronize)
+      // The engine recorded this failure before the call reached here, so its
+      // code is the one answer the call gets (ADR-0012).
+      if let record {
+        return .uploadFailure(id: id, reason: record.reason, code: record.code)
+      }
+      let mapping = TransferFailure.mapping(for: error)
+      return .uploadFailure(id: id, reason: mapping.reason, code: mapping.code)
     }
   }
 }

@@ -61,6 +61,8 @@
     case uploadStates(id: UUID, account: String)
     /// Caps the SDK's upload speed for UPLOAD-4 and UPLOAD-18.
     case setUploadSpeed(id: UUID, account: String, bytesPerSecond: Int64)
+    /// Caps the SDK's download speed, so TRANSFER-5 can cancel a running one.
+    case setDownloadSpeed(id: UUID, account: String, bytesPerSecond: Int64)
     /// Sets the two Notifications switches the way Settings › General does.
     /// NOTIF-5 uses it to compare a finished upload with each switch value.
     case setNotificationSwitches(
@@ -75,6 +77,20 @@
     /// unreachable, so a live test can leave an edit on disk MEGA has never seen
     /// (CONF-12).
     case setOffline(id: UUID, account: String, offline: Bool)
+    /// The Transfers tab and window's rows for one Account: live transfers,
+    /// unresolved failed calls and the last 24 hours (TRANSFER-2, TRANSFER-4).
+    case transfers(id: UUID, account: String)
+    /// Cancel from the Transfers UI, by item identifier. `kind` is "upload" or
+    /// "download" (TRANSFER-4, TRANSFER-5).
+    case cancelTransfer(id: UUID, account: String, item: String, kind: String)
+    /// The Drive's Retry, which clears only this Account's final failed calls.
+    case retryFailedUploads(id: UUID, account: String)
+    /// Makes this Account answer uploads with `code` until cleared, so UPLOAD-6
+    /// can observe what Finder shows for each error. A nil code clears it.
+    case refuseUploads(id: UUID, account: String, code: String?)
+    /// Opens the Transfers window the gear menu opens, so a GUI check can drive
+    /// its real Cancel and Retry buttons.
+    case showTransfersWindow(id: UUID)
     /// Asks the app to quit through the same `NSApplication.terminate` path the
     /// panel's Quit item uses. UPLOAD-18 restarts it from the extension.
     case quit(id: UUID)
@@ -106,10 +122,16 @@
       case .readLocalName: return "readLocalName"
       case .uploadStates: return "uploadStates"
       case .setUploadSpeed: return "setUploadSpeed"
+      case .setDownloadSpeed: return "setDownloadSpeed"
       case .setNotificationSwitches: return "setNotificationSwitches"
       case .deliveredNotifications: return "deliveredNotifications"
       case .deleteItemStore: return "deleteItemStore"
       case .setOffline: return "setOffline"
+      case .transfers: return "transfers"
+      case .cancelTransfer: return "cancelTransfer"
+      case .retryFailedUploads: return "retryFailedUploads"
+      case .refuseUploads: return "refuseUploads"
+      case .showTransfersWindow: return "showTransfersWindow"
       case .quit: return "quit"
       case .showQuitPrompt: return "showQuitPrompt"
       }
@@ -136,10 +158,16 @@
         .readLocalName(let id, _, _),
         .uploadStates(let id, _),
         .setUploadSpeed(let id, _, _),
+        .setDownloadSpeed(let id, _, _),
         .setNotificationSwitches(let id, _, _),
         .deliveredNotifications(let id),
         .deleteItemStore(let id, _),
         .setOffline(let id, _, _),
+        .transfers(let id, _),
+        .cancelTransfer(let id, _, _, _),
+        .retryFailedUploads(let id, _),
+        .refuseUploads(let id, _, _),
+        .showTransfersWindow(let id),
         .quit(let id),
         .showQuitPrompt(let id):
         return id
@@ -195,6 +223,9 @@
       case .setUploadSpeed(let id, let account, let bytesPerSecond):
         return
           "setUploadSpeed(id: \(id.uuidString), account: \(account), bytesPerSecond: \(bytesPerSecond))"
+      case .setDownloadSpeed(let id, let account, let bytesPerSecond):
+        return
+          "setDownloadSpeed(id: \(id.uuidString), account: \(account), bytesPerSecond: \(bytesPerSecond))"
       case .setNotificationSwitches(let id, let conflictsAndErrors, let finishedUploads):
         return
           "setNotificationSwitches(id: \(id.uuidString), conflictsAndErrors: \(conflictsAndErrors), finishedUploads: \(finishedUploads))"
@@ -204,6 +235,17 @@
         return "deleteItemStore(id: \(id.uuidString), account: \(account))"
       case .setOffline(let id, let account, let offline):
         return "setOffline(id: \(id.uuidString), account: \(account), offline: \(offline))"
+      case .transfers(let id, let account):
+        return "transfers(id: \(id.uuidString), account: \(account))"
+      case .cancelTransfer(let id, let account, let item, let kind):
+        return
+          "cancelTransfer(id: \(id.uuidString), account: \(account), item: \(item), kind: \(kind))"
+      case .retryFailedUploads(let id, let account):
+        return "retryFailedUploads(id: \(id.uuidString), account: \(account))"
+      case .refuseUploads(let id, let account, let code):
+        return "refuseUploads(id: \(id.uuidString), account: \(account), code: \(code ?? "-"))"
+      case .showTransfersWindow(let id):
+        return "showTransfersWindow(id: \(id.uuidString))"
       case .quit(let id):
         return "quit(id: \(id.uuidString))"
       case .showQuitPrompt(let id):
@@ -241,15 +283,108 @@
     case localName(id: UUID, name: String?)
     case uploads(id: UUID, uploads: [DebugUpload])
     case uploadSpeedSet(id: UUID, applied: Bool)
+    case downloadSpeedSet(id: UUID, applied: Bool)
     case notificationSwitchesSet(id: UUID)
     case deliveredNotifications(
       id: UUID, notifications: [DebugDeliveredNotification], authorization: String)
     /// The rebuilt store's size and its new epoch, which CONF-12 proves changed.
     case itemStoreDeleted(id: UUID, itemCount: Int, epoch: String)
     case offlineSet(id: UUID, offline: Bool)
+    case transfers(id: UUID, transfers: DebugTransfers)
+    case transferCancelled(id: UUID)
+    case uploadsRetried(id: UUID, count: Int)
+    case uploadRefusalSet(id: UUID, code: String?)
+    case transfersWindowShown(id: UUID)
     case quitting(id: UUID)
     case quitPromptShown(id: UUID)
     case failure(id: UUID, reason: String)
+  }
+
+  /// One Account's Transfers rows, as the debug socket reports them. The live
+  /// test builds the same `TransfersInput` the app does, so the model's rules
+  /// are what it checks.
+  public struct DebugTransfers: Codable, Sendable, Equatable {
+    public struct Live: Codable, Sendable, Equatable {
+      public let account: String?
+      public let item: String
+      public let name: String
+      public let direction: String
+      public let transferred: Int64
+      public let total: Int64
+      public let state: String
+      public let reason: String?
+      public let keepsDownloaded: Bool
+
+      public init(
+        account: String?, item: String, name: String, direction: String,
+        transferred: Int64, total: Int64, state: String, reason: String?,
+        keepsDownloaded: Bool
+      ) {
+        self.account = account
+        self.item = item
+        self.name = name
+        self.direction = direction
+        self.transferred = transferred
+        self.total = total
+        self.state = state
+        self.reason = reason
+        self.keepsDownloaded = keepsDownloaded
+      }
+    }
+
+    public struct Failed: Codable, Sendable, Equatable {
+      public let account: String?
+      public let item: String
+      public let name: String
+      public let reason: String
+      public let code: String
+      public let date: Double
+
+      public init(
+        account: String?, item: String, name: String, reason: String, code: String,
+        date: Double
+      ) {
+        self.account = account
+        self.item = item
+        self.name = name
+        self.reason = reason
+        self.code = code
+        self.date = date
+      }
+    }
+
+    public struct History: Codable, Sendable, Equatable {
+      public let account: String?
+      public let item: String
+      public let name: String
+      public let direction: String
+      public let outcome: String
+      public let date: Double
+
+      public init(
+        account: String?, item: String, name: String, direction: String,
+        outcome: String, date: Double
+      ) {
+        self.account = account
+        self.item = item
+        self.name = name
+        self.direction = direction
+        self.outcome = outcome
+        self.date = date
+      }
+    }
+
+    public let account: String?
+    public let live: [Live]
+    public let failed: [Failed]
+    public let history: [History]
+
+    public init(account: String?, live: [Live], failed: [Failed], history: [History]) {
+      self.account = account
+      self.live = live
+      self.failed = failed
+      self.history = history
+    }
   }
 
   /// One upload as the debug socket reports it.

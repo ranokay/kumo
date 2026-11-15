@@ -225,6 +225,29 @@ struct ItemStoreMigrationTests {
     #expect(path.kind == .file)
   }
 
+  @Test("a store written before failed calls gains the table")
+  func anOldStoreGainsTheFailedCallsTable() throws {
+    let directory = try makeTemporaryDirectory("store-failed-calls-migration")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("store.sqlite")
+    let identifier = ItemIdentifier(rawValue: 0x4321)
+    try writeOldStore(url: url, root: MegaHandle(0xA100), identifier: identifier)
+
+    let writer = try ItemStoreWriter(url: url)
+    let reader = ItemStoreReader(url: url)
+    try writer.recordFailure(
+      identifier: identifier,
+      name: "old.txt",
+      reason: "MEGA refused the request",
+      code: .cannotSynchronize,
+      consecutiveUnknown: 0,
+      cancelled: false,
+      stamp: nil,
+      now: Date(timeIntervalSince1970: 1_800_000_000)
+    )
+    #expect(try reader.failedCall(identifier: identifier)?.reason == "MEGA refused the request")
+  }
+
   private func writeOldStore(
     url: URL,
     root: MegaHandle,
