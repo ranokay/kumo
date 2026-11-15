@@ -33,9 +33,8 @@ extension AccountUploads {
     }
     return Run(
       id: id,
-      // The row shows the user's file, not the staging clone a saved edit
-      // uploads.
-      name: call.baseName,
+      name: call.targetName,
+      displayName: call.baseName,
       stamp: call.stamp,
       isResumed: false,
       task: task,

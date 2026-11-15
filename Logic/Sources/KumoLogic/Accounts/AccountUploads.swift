@@ -238,7 +238,12 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
 
   struct Run {
     let id: UUID
+    /// The name this transfer uploads under: the staging clone's for a saved
+    /// edit, the item's for a creation.
     let name: String
+    /// The user's file name, which the Transfers rows show instead of a staging
+    /// clone's name.
+    let displayName: String
     let stamp: UploadStamp
     /// This run is an SDK-resumed transfer. Its task ends from the SDK's
     /// `.finished` event, never from cancellation.

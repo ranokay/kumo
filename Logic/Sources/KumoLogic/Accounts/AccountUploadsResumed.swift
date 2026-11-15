@@ -210,6 +210,7 @@ extension AccountUploads {
     running[item] = Run(
       id: id,
       name: name,
+      displayName: name,
       stamp: stamp,
       isResumed: true,
       task: task,

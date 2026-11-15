@@ -11,7 +11,7 @@ extension AccountUploads {
         LiveTransfer(
           account: accountEmail,
           item: item.hex,
-          name: run.name,
+          name: run.displayName,
           direction: .upload,
           transferred: run.lastTransferred,
           total: run.total,
@@ -78,7 +78,7 @@ extension AccountUploads {
     }
     resumedInfo[item] = nil
     logger?.info("app cancelled an upload", .identifier(item.hex))
-    return (run.name, run.stamp)
+    return (run.displayName, run.stamp)
   }
 
   /// Cancels an SDK-resumed transfer no call has claimed. Its start registered
