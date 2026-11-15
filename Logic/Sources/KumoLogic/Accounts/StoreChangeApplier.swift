@@ -217,6 +217,13 @@ final class StoreChangeApplier: @unchecked Sendable {
     }
   }
 
+  /// Holds every batch while the store is rebuilt, then `goLive` applies them
+  /// against the new store. A batch arriving in the window cannot be written
+  /// against a store that is being replaced (ADR-0003, CONF-12).
+  func hold() {
+    state.withLock { $0.holding = true }
+  }
+
   /// Applies the queue in order. A failed batch stays at the head and blocks
   /// newer batches, so a transient write failure can neither drop a change nor
   /// reorder the journal; the next batch retries the head first.

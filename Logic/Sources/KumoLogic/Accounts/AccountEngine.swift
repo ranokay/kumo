@@ -53,6 +53,15 @@ public actor AccountEngine {
   var catchUpTask: Task<CatchUpOutcome, Never>?
   var reloadInProgress = false
   var reloadWaiters: [CheckedContinuation<Void, any Error>] = []
+  /// The retry of a re-import the system refused after a rebuild. It runs with
+  /// the rebuild marker up until one attempt succeeds (CONF-12).
+  var reimportRetryTask: Task<Void, Never>?
+  #if KUMO_DEBUG
+    /// The Account answers its extension requests retryably, as if MEGA were
+    /// unreachable, so a live test can leave an edit on disk that MEGA has
+    /// never seen (CONF-12).
+    var offline = false
+  #endif
   /// Reloads reconciled so far, so a wait that reaches its deadline can tell a
   /// reload that just ended from one another waiter gave up on.
   var reconciledReloads = 0

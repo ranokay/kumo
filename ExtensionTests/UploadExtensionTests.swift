@@ -104,6 +104,141 @@ struct UploadExtensionTests {  // swiftlint:disable:this type_body_length
     #expect(app.uploadRequests.first?.path == staged.path)
   }
 
+  @Test("CONF-12: a mayAlreadyExist create adopts the row the app answers")
+  func mayAlreadyExistAdoptsTheRow() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: FakeExtensionOptions(
+        reimportItem: SocketItem(fixture.file),
+        reimportFetchesContent: true
+      )
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "budget.csv")
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "budget.csv",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    let provider = fixture.extensionInstance()
+
+    _ = provider.createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [.mayAlreadyExist],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(completion.wait())
+    #expect(completion.error == nil)
+
+    let item = try #require(completion.item)
+    #expect(item.itemIdentifier.rawValue == fixture.fileIdentifier.hex)
+    #expect(item.filename == "budget.csv")
+    #expect(
+      completion.shouldFetchContent,
+      "the app's answer that the file is stale was dropped")
+    let request = try #require(app.reimportRequests.first)
+    #expect(request.parent == fixture.folderIdentifier.hex)
+    #expect(request.name == "budget.csv")
+    #expect(request.kind == "file")
+    let clone = try #require(request.path.map(URL.init(fileURLWithPath:)))
+    #expect(clone.lastPathComponent.hasSuffix(".reimport"))
+    #expect(
+      !FileManager.default.fileExists(atPath: clone.path),
+      "the re-import's clone outlived its answer")
+    #expect(app.creationRequests.isEmpty, "a matched item was created again")
+    #expect(app.uploadRequests.isEmpty, "a matched item was uploaded again")
+  }
+
+  @Test("CONF-12: a mayAlreadyExist create with no row is created and uploaded")
+  func mayAlreadyExistCreatesWhenNoRowMatches() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: MegaHandle(0xFFFF_0000_0000_0003),
+      options: FakeExtensionOptions()
+    )
+    defer { app.stop() }
+    let source = try sourceFile(fixture, name: "notes.txt")
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier(UUID().uuidString),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "notes.txt",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    let provider = fixture.extensionInstance()
+
+    _ = provider.createItem(
+      basedOn: template,
+      fields: [],
+      contents: source,
+      options: [.mayAlreadyExist],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(completion.wait())
+    #expect(completion.error == nil)
+    #expect(app.reimportRequests.count == 1)
+    #expect(app.creationRequests.count == 1, "the item was not created")
+    #expect(app.uploadRequests.count == 1, "the item was not uploaded")
+    #expect(completion.item?.itemIdentifier.rawValue == app.creationIdentifier.hex)
+    #expect(completion.shouldFetchContent == false)
+  }
+
+  @Test("CONF-12: a mayAlreadyExist create for a dataless file with no row is dropped")
+  func mayAlreadyExistDropsADatalessOrphan() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let app = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: try fixture.stagedFile(),
+      handle: fixture.file.handle,
+      options: FakeExtensionOptions()
+    )
+    defer { app.stop() }
+    let template = TemplateItem(
+      identifier: NSFileProviderItemIdentifier("__fp/fs/docID(198362)"),
+      parent: NSFileProviderItemIdentifier(fixture.folderIdentifier.hex),
+      filename: "gone.txt",
+      contentType: .plainText
+    )
+    let completion = CreateCompletion()
+    let provider = fixture.extensionInstance()
+
+    _ = provider.createItem(
+      basedOn: template,
+      fields: [],
+      contents: nil,
+      options: [.mayAlreadyExist],
+      request: NSFileProviderRequest()
+    ) { item, fields, shouldFetchContent, error in
+      completion.finish(
+        item: item, fields: fields, shouldFetchContent: shouldFetchContent, error: error)
+    }
+    #expect(completion.wait())
+    let error = try #require(completion.error as? NSFileProviderError)
+    // A dataless file with no cloud item has no bytes to keep, and answering
+    // retryably would leave the system's disk import waiting forever.
+    #expect(error.code == .noSuchItem)
+    #expect(app.creationRequests.isEmpty)
+    #expect(app.uploadRequests.isEmpty)
+  }
+
   @Test("UPLOAD-11: modifyItem uploads the row's name and parent with no template")
   func modifyItemForwardsTheRow() throws {
     let fixture = try ExtensionFixture()

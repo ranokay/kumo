@@ -14,12 +14,19 @@ extension KumoFileProviderExtension {
     basedOn itemTemplate: NSFileProviderItem,
     contents url: URL?,
     deletionConflicted: Bool,
+    mayAlreadyExist: Bool,
     completionHandler:
       @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
     let progress = Progress(totalUnitCount: -1)
     guard isAccountDomain, let connection, let variant else {
       completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    guard !isStoreRebuildInProgress else {
+      // The store is being written from the SDK, so a creation waits rather than
+      // writing a row the rebuild replaces (ADR-0003, CONF-12).
+      completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
       return progress
     }
     let template = itemTemplate.itemIdentifier.rawValue
@@ -30,7 +37,8 @@ extension KumoFileProviderExtension {
       return progress
     }
     let parent: ItemIdentifier?
-    if itemTemplate.parentItemIdentifier == .rootContainer {
+    let inTrash = itemTemplate.parentItemIdentifier == .trashContainer
+    if itemTemplate.parentItemIdentifier == .rootContainer || inTrash {
       parent = nil
     } else if let parsed = ItemIdentifier(hex: itemTemplate.parentItemIdentifier.rawValue) {
       parent = parsed
@@ -40,18 +48,19 @@ extension KumoFileProviderExtension {
     }
     let kind: MegaNodeKind = itemTemplate.contentType == .folder ? .folder : .file
     #if KUMO_DEBUG
-      // CONF-10 and CONF-7: the name the system sends on each create, a retry's
-      // included, and whether a working-set deletion met a local edit. Debug
-      // builds only.
+      // CONF-10, CONF-7 and CONF-12: the name the system sends on each create, a
+      // retry's included, whether the call is a re-import, and whether a
+      // working-set deletion met a local edit. Debug builds only.
       logger.info(
         "extension received a create",
         .identifier(template),
         .name(itemTemplate.filename),
         .flag(kind == .folder),
-        .flag(deletionConflicted)
+        .flag(deletionConflicted),
+        .flag(mayAlreadyExist)
       )
     #endif
-    if kind == .file, url == nil {
+    if kind == .file, url == nil, !mayAlreadyExist {
       completionHandler(nil, [], false, CocoaError(.featureUnsupported))
       return progress
     }
@@ -61,6 +70,8 @@ extension KumoFileProviderExtension {
       name: itemTemplate.filename,
       kind: kind,
       deletionConflicted: deletionConflicted,
+      mayAlreadyExist: mayAlreadyExist,
+      inTrash: inTrash,
       contents: url,
       connection: connection,
       domainIdentifier: domain.identifier.rawValue,
@@ -72,76 +83,6 @@ extension KumoFileProviderExtension {
     )
     DispatchQueue.global(qos: .userInitiated).async {
       performCreate(request)
-    }
-    return progress
-  }
-
-  /// A change without content. A rename or a move goes to the app, which
-  /// applies it on MEGA and answers the resulting row (ADR-0005); anything else
-  /// is the system propagating a local mtime change after an upload, which Kumo
-  /// acknowledges with its own row so fileproviderd stops retrying it.
-  func forwardMetadataModify(
-    _ item: NSFileProviderItem,
-    changedFields: NSFileProviderItemFields,
-    completionHandler:
-      @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
-  ) -> Progress {
-    let renamedOrMoved: NSFileProviderItemFields = [.filename, .parentItemIdentifier]
-    guard changedFields.isDisjoint(with: renamedOrMoved) else {
-      return forwardChange(item, completionHandler: completionHandler)
-    }
-    guard isAccountDomain, let account,
-      let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue),
-      let row = try? account.reader.item(identifier)
-    else {
-      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
-      return Progress()
-    }
-    completionHandler(FileProviderItem(ItemPresentation.present(row)), [], false, nil)
-    return Progress()
-  }
-
-  /// Forwards a rename or a move, including a move to or out of the Trash.
-  /// The app answers MEGA's new row, which Finder applies to the file on disk
-  /// (ADR-0012).
-  func forwardChange(
-    _ item: NSFileProviderItem,
-    completionHandler:
-      @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
-  ) -> Progress {
-    let progress = Progress(totalUnitCount: -1)
-    guard isAccountDomain, let connection else {
-      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
-      return progress
-    }
-    guard let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue),
-      !item.filename.isEmpty
-    else {
-      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
-      return progress
-    }
-    let parent: String?
-    if item.parentItemIdentifier == .rootContainer {
-      parent = nil
-    } else if item.parentItemIdentifier == .trashContainer {
-      parent = FinderContainer.trashIdentifier
-    } else if ItemIdentifier(hex: item.parentItemIdentifier.rawValue) != nil {
-      parent = item.parentItemIdentifier.rawValue
-    } else {
-      completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
-      return progress
-    }
-    let request = ChangeRequest(
-      identifier: identifier,
-      parent: parent,
-      name: item.filename,
-      connection: connection,
-      domainIdentifier: domain.identifier.rawValue,
-      completion: UploadCompletionBox(completionHandler),
-      logger: logger
-    )
-    DispatchQueue.global(qos: .userInitiated).async {
-      performChange(request)
     }
     return progress
   }
@@ -163,8 +104,16 @@ extension KumoFileProviderExtension {
       completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
       return progress
     }
+    guard !isStoreRebuildInProgress else {
+      completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
+      return progress
+    }
     guard let identifier = ItemIdentifier(hex: item.itemIdentifier.rawValue) else {
       completionHandler(nil, [], false, NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    guard !account.answersForAnotherStore(identifier) else {
+      completionHandler(nil, [], false, NSFileProviderError(.serverUnreachable))
       return progress
     }
     let row: StoredItem
@@ -222,25 +171,6 @@ extension KumoFileProviderExtension {
   }
 }
 
-/// One `createItem` call's inputs, so the background work captures values
-/// rather than the extension.
-private struct CreateRequest: Sendable {
-  let template: String
-  let parent: ItemIdentifier?
-  let name: String
-  let kind: MegaNodeKind
-  /// The system is re-creating a local edit whose cloud item was deleted from
-  /// the working set (ADR-0005, CONF-7).
-  let deletionConflicted: Bool
-  let contents: URL?
-  let connection: AppConnection
-  let domainIdentifier: String
-  let stagingURL: URL
-  let progress: ProgressBox
-  let completion: UploadCompletionBox
-  let logger: KumoLogger
-}
-
 /// One `modifyItem` call's inputs.
 private struct ModifyRequest: Sendable {
   let identifier: ItemIdentifier
@@ -265,7 +195,7 @@ private struct ModifyRequest: Sendable {
 }
 
 /// One `modifyItem` call that carries no content.
-private struct ChangeRequest: Sendable {
+struct ChangeRequest: Sendable {
   let identifier: ItemIdentifier
   /// nil is the Drive root and the Trash container's raw value is the Trash.
   let parent: String?
@@ -276,8 +206,37 @@ private struct ChangeRequest: Sendable {
   let logger: KumoLogger
 }
 
+/// One `createItem` call's inputs, so the background work captures values
+/// rather than the extension. Its re-import half lives in `ReimportForwarding`.
+struct CreateRequest: Sendable {
+  let template: String
+  let parent: ItemIdentifier?
+  let name: String
+  let kind: MegaNodeKind
+  /// The system is re-creating a local edit whose cloud item was deleted from
+  /// the working set (ADR-0005, CONF-7).
+  let deletionConflicted: Bool
+  /// The system is re-offering an item that is already on disk after the store
+  /// was lost, so the app first matches it to a row of the rebuilt store
+  /// (ADR-0003, CONF-12).
+  let mayAlreadyExist: Bool
+  /// The item is a direct child of the Trash container, which has no parent
+  /// identifier of the Drive's kind.
+  let inTrash: Bool
+  let contents: URL?
+  let connection: AppConnection
+  let domainIdentifier: String
+  let stagingURL: URL
+  let progress: ProgressBox
+  let completion: UploadCompletionBox
+  let logger: KumoLogger
+}
+
 private func performCreate(_ request: CreateRequest) {
   do {
+    if request.mayAlreadyExist, try answerReimport(request) {
+      return
+    }
     let identifierHex = try request.connection.beginCreation(
       id: UUID(),
       domain: request.domainIdentifier,
@@ -374,7 +333,7 @@ private func performModify(_ request: ModifyRequest) {
   }
 }
 
-private func performChange(_ request: ChangeRequest) {
+func performChange(_ request: ChangeRequest) {
   do {
     let row = try request.connection.modify(
       id: UUID(),
@@ -395,7 +354,7 @@ private func performChange(_ request: ChangeRequest) {
   }
 }
 
-private func fileSize(of url: URL) -> Int64 {
+func fileSize(of url: URL) -> Int64 {
   let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
   return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
 }

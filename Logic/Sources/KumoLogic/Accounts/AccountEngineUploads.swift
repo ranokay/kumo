@@ -216,6 +216,7 @@ extension AccountEngine {
   /// Stops the SDK clients and commits their transfer caches before the app
   /// exits, so an unfinished upload resumes on the next start.
   public func shutdown() async {
+    cancelReimportRetries()
     #if KUMO_DEBUG
       stopPoints.releaseAll()
     #endif

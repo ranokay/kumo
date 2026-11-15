@@ -32,7 +32,7 @@ extension AccountUploads {
       }
       let check = try await checkConflict(
         item: call.item,
-        base: call.baseHandle ?? row.handle,
+        base: call.reimport ? nil : (call.baseHandle ?? row.handle),
         stagedPath: call.stagedPath
           ?? stagingURL.appendingPathComponent(call.item.hex),
         mega: mega
@@ -333,6 +333,7 @@ extension AccountUploads {
       mega: mega,
       stagedEdit: record,
       baseHandle: request.baseHandle,
+      reimport: request.reimport,
       requestName: request.name,
       requestDestination: request.destination,
       renames: request.renames,

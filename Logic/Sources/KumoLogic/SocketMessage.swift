@@ -35,6 +35,22 @@ public enum SocketRequest: Sendable, Equatable {
     kind: String,
     deletionConflicted: Bool
   )
+  /// The system is re-offering an item that is on disk after the Account's item
+  /// store was lost, with `NSFileProviderCreateItemMayAlreadyExist` (ADR-0003,
+  /// CONF-12). `path` is the clone of the system's content in the app-group
+  /// staging folder, or nil for a folder or a file with no bytes on disk. The
+  /// app matches the item to a row by parent and filename and answers it, so the
+  /// system adopts the rebuilt identifier without touching the file; no row
+  /// leaves the call to create the item the ordinary way.
+  case reimport(
+    id: UUID,
+    domain: String,
+    parent: String?,
+    name: String,
+    kind: String,
+    path: String?,
+    inTrash: Bool
+  )
   /// The extension cloned the system's content into the upload staging folder
   /// and asks the app to upload it. `parent` and `name` are what the call asks
   /// the item to be after the save; `targetParent` and `targetName` are where
@@ -251,6 +267,11 @@ public enum SocketAnswer: Sendable, Equatable {
   case thumbnails(id: UUID, images: [SocketThumbnail])
   /// The identifier the call must use for its creation.
   case creationBegun(id: UUID, item: String)
+  /// The row a re-imported item already has, and whether the system must fetch
+  /// its contents because the file on disk holds another Version. A nil `item`
+  /// means the store has no row for it, so the call creates the item the
+  /// ordinary way (ADR-0003, CONF-12).
+  case reimported(id: UUID, item: SocketItem?, fetchContent: Bool)
   /// The committed row, whose handle is MEGA's new content version.
   case uploaded(id: UUID, item: SocketItem)
   /// The row MEGA's rename or move produced.
@@ -290,6 +311,7 @@ extension SocketRequest {
       .fetchThumbnails(let id, _, _),
       .cancelThumbnails(let id, _),
       .beginCreation(let id, _, _, _, _, _, _),
+      .reimport(let id, _, _, _, _, _, _),
       .upload(let id, _, _, _, _, _, _, _, _, _, _, _, _),
       .modify(let id, _, _, _, _),
       .delete(let id, _, _, _, _):
@@ -306,6 +328,7 @@ extension SocketRequest {
     case .fetchThumbnails: return "fetchThumbnails"
     case .cancelThumbnails: return "cancelThumbnails"
     case .beginCreation: return "beginCreation"
+    case .reimport: return "reimport"
     case .upload: return "upload"
     case .modify: return "modify"
     case .delete: return "delete"

@@ -178,6 +178,10 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     return value
   }
 
+  public func versions(of handle: MegaHandle) async throws -> [MegaNode] {
+    try server.versions(of: handle, email: try fetchedEmail())
+  }
+
   public func copy(
     _ handle: MegaHandle,
     to parent: MegaHandle,

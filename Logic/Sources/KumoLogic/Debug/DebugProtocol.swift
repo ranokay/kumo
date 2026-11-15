@@ -68,6 +68,13 @@
     /// The macOS notifications Kumo has delivered, with the authorization status
     /// the system reports. NOTIF-5 asserts on this state.
     case deliveredNotifications(id: UUID)
+    /// Deletes the Account's item store and builds a new one from the SDK, then
+    /// asks the system to re-import the items on disk (ADR-0003, CONF-12).
+    case deleteItemStore(id: UUID, account: String)
+    /// Answers the Account's extension requests retryably, as if MEGA were
+    /// unreachable, so a live test can leave an edit on disk MEGA has never seen
+    /// (CONF-12).
+    case setOffline(id: UUID, account: String, offline: Bool)
     /// Asks the app to quit through the same `NSApplication.terminate` path the
     /// panel's Quit item uses. UPLOAD-18 restarts it from the extension.
     case quit(id: UUID)
@@ -101,6 +108,8 @@
       case .setUploadSpeed: return "setUploadSpeed"
       case .setNotificationSwitches: return "setNotificationSwitches"
       case .deliveredNotifications: return "deliveredNotifications"
+      case .deleteItemStore: return "deleteItemStore"
+      case .setOffline: return "setOffline"
       case .quit: return "quit"
       case .showQuitPrompt: return "showQuitPrompt"
       }
@@ -129,6 +138,8 @@
         .setUploadSpeed(let id, _, _),
         .setNotificationSwitches(let id, _, _),
         .deliveredNotifications(let id),
+        .deleteItemStore(let id, _),
+        .setOffline(let id, _, _),
         .quit(let id),
         .showQuitPrompt(let id):
         return id
@@ -189,6 +200,10 @@
           "setNotificationSwitches(id: \(id.uuidString), conflictsAndErrors: \(conflictsAndErrors), finishedUploads: \(finishedUploads))"
       case .deliveredNotifications(let id):
         return "deliveredNotifications(id: \(id.uuidString))"
+      case .deleteItemStore(let id, let account):
+        return "deleteItemStore(id: \(id.uuidString), account: \(account))"
+      case .setOffline(let id, let account, let offline):
+        return "setOffline(id: \(id.uuidString), account: \(account), offline: \(offline))"
       case .quit(let id):
         return "quit(id: \(id.uuidString))"
       case .showQuitPrompt(let id):
@@ -229,6 +244,9 @@
     case notificationSwitchesSet(id: UUID)
     case deliveredNotifications(
       id: UUID, notifications: [DebugDeliveredNotification], authorization: String)
+    /// The rebuilt store's size and its new epoch, which CONF-12 proves changed.
+    case itemStoreDeleted(id: UUID, itemCount: Int, epoch: String)
+    case offlineSet(id: UUID, offline: Bool)
     case quitting(id: UUID)
     case quitPromptShown(id: UUID)
     case failure(id: UUID, reason: String)

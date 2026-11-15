@@ -144,6 +144,23 @@
       try await engine(for: record).forceReload()
     }
 
+    /// Deletes the Account's item store, rebuilds it from the SDK with new
+    /// identifiers and a new epoch, and asks the system to re-import the items
+    /// on disk (ADR-0003, CONF-12).
+    func deleteItemStore(email: String) async throws -> AccountEngine.RebuildReport {
+      guard let record = account(email: email) else {
+        throw AccountLookupError.missing(email)
+      }
+      return try await engine(for: record).rebuildItemStore()
+    }
+
+    /// Makes the Account answer its extension requests retryably, so an edit
+    /// written to the Drive stays on disk and never reaches MEGA (CONF-12).
+    func setOffline(email: String, offline: Bool) async {
+      guard let record = account(email: email) else { return }
+      await engine(for: record).setOffline(offline)
+    }
+
     /// Arms a named stop point on the Account's engine. The work that reaches
     /// it holds until `releaseStopPoint` (CONF-2).
     func armStopPoint(email: String, point: String) async throws {

@@ -247,6 +247,10 @@ final class SDKConflictFileProvider: FileProviderManaging, @unchecked Sendable {
     // The engine does not wait for the system in this test.
   }
 
+  func reimportItems(driveIdentifier _: String) async throws {
+    // This test never rebuilds an item store.
+  }
+
   func localName(driveIdentifier _: String, itemIdentifier: String) async -> String? {
     state.withLock { $0.localNames[itemIdentifier] }
   }

@@ -25,7 +25,15 @@ extension ItemStoreWriter {
       createdAt: now
     )
     return try inTransaction { handle in
-      try ItemStorePendingUploads.record(upload, in: handle)
+      // The identifier is minted for this store, so it joins the used set now:
+      // a rebuilt store must not read it as one the store it replaced issued
+      // (CONF-12).
+      let used = try ItemStoreDatabase.prepare(
+        handle, "INSERT OR IGNORE INTO used_identifiers (identifier) VALUES (?)")
+      defer { sqlite3_finalize(used) }
+      ItemStoreDatabase.bind(used, 1, identifier.hex)
+      _ = try ItemStoreDatabase.step(used, in: handle)
+      return try ItemStorePendingUploads.record(upload, in: handle)
     }
   }
 

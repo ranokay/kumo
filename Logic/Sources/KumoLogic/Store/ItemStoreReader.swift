@@ -83,6 +83,59 @@ public struct ItemStoreReader: Sendable {
     return try ItemStoreColumns.item(from: statement)
   }
 
+  /// Whether this store was written over one that was lost, so fileproviderd
+  /// holds identifiers it never minted (ADR-0003, CONF-12).
+  public func wasRebuilt() throws -> Bool {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    return try ItemStoreDatabase.metadata(handle, key: "rebuilt") == "1"
+  }
+
+  /// Whether this store ever minted the identifier. One it did not mint belongs
+  /// to a store the Account has since rebuilt, so the system still holds it and
+  /// the store cannot answer for it (ADR-0003, CONF-12).
+  public func knows(_ identifier: ItemIdentifier) throws -> Bool {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    let statement = try ItemStoreDatabase.prepare(
+      handle, "SELECT 1 FROM used_identifiers WHERE identifier = ?")
+    defer { sqlite3_finalize(statement) }
+    ItemStoreDatabase.bind(statement, 1, identifier.hex)
+    return try ItemStoreDatabase.step(statement, in: handle)
+  }
+
+  /// Up to `limit` rows of one kind and name anywhere in the store, oldest row
+  /// first. A re-import whose parent identifier the store never minted matches
+  /// this way, and only when it finds exactly one (ADR-0003, CONF-12).
+  public func rows(
+    named name: String,
+    kind: MegaNodeKind,
+    inTrash: Bool = false,
+    limit: Int = 2
+  ) throws -> [StoredItem] {
+    let handle = try open()
+    defer { sqlite3_close(handle) }
+    let statement = try ItemStoreDatabase.prepare(
+      handle,
+      """
+      SELECT \(ItemStoreColumns.names) FROM items
+      WHERE name = ? AND kind = ? AND in_trash = ?
+      ORDER BY sequence, identifier
+      LIMIT ?
+      """
+    )
+    defer { sqlite3_finalize(statement) }
+    ItemStoreDatabase.bind(statement, 1, name)
+    ItemStoreDatabase.bind(statement, 2, kind == .folder ? "folder" : "file")
+    ItemStoreDatabase.bind(statement, 3, Int64(inTrash ? 1 : 0))
+    ItemStoreDatabase.bind(statement, 4, Int64(limit))
+    var rows: [StoredItem] = []
+    while try ItemStoreDatabase.step(statement, in: handle) {
+      rows.append(try ItemStoreColumns.item(from: statement))
+    }
+    return rows
+  }
+
   /// The row at a slash-separated path below the root, walked one name at a
   /// time so a never-opened folder needs no File Provider enumeration.
   public func item(at path: [String]) throws -> StoredItem? {

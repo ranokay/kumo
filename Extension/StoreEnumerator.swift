@@ -46,6 +46,12 @@ final class StoreEnumerator: NSObject, NSFileProviderEnumerator {
     guard let identifier = ItemIdentifier(hex: container.rawValue) else {
       throw NSFileProviderError(.noSuchItem)
     }
+    // An identifier from the store a rebuild replaced: fileproviderd still holds
+    // it while its disk import runs, and an empty page here would make it drop
+    // the folder's children (CONF-12).
+    guard !account.answersForAnotherStore(identifier) else {
+      throw NSFileProviderError(.serverUnreachable)
+    }
     do {
       guard let row = try account.reader.item(identifier) else {
         throw NSFileProviderError(.noSuchItem)

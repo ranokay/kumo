@@ -18,6 +18,9 @@
       case name
       case notifications
       case authorization
+      case itemCount
+      case epoch
+      case offline
     }
 
     private enum Kind: String, Codable {
@@ -41,6 +44,8 @@
       case uploadSpeedSet
       case notificationSwitchesSet
       case deliveredNotifications
+      case itemStoreDeleted
+      case offlineSet
       case quitting
       case quitPromptShown
       case failure
@@ -111,6 +116,15 @@
         self = .quitting(id: id)
       case .quitPromptShown:
         self = .quitPromptShown(id: id)
+      case .itemStoreDeleted:
+        self = .itemStoreDeleted(
+          id: id,
+          itemCount: try container.decode(Int.self, forKey: .itemCount),
+          epoch: try container.decode(String.self, forKey: .epoch)
+        )
+      case .offlineSet:
+        self = .offlineSet(
+          id: id, offline: try container.decode(Bool.self, forKey: .offline))
       case .failure:
         self = .failure(
           id: id,
@@ -200,6 +214,15 @@
       case .quitPromptShown(let id):
         try container.encode(Kind.quitPromptShown, forKey: .kind)
         try container.encode(id, forKey: .id)
+      case .itemStoreDeleted(let id, let itemCount, let epoch):
+        try container.encode(Kind.itemStoreDeleted, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(itemCount, forKey: .itemCount)
+        try container.encode(epoch, forKey: .epoch)
+      case .offlineSet(let id, let offline):
+        try container.encode(Kind.offlineSet, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(offline, forKey: .offline)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)
         try container.encode(id, forKey: .id)

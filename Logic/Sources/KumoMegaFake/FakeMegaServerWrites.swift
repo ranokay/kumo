@@ -37,7 +37,8 @@ extension FakeMegaServer {
 
   private struct PreparedUpload {
     let node: MegaNode
-    let oldChange: MegaNodeChange?
+    /// The changes the replaced node and the Versions it already held produce.
+    let oldChanges: [MegaNodeChange]
     let email: String
     let split: Bool
     let newFirst: Bool
@@ -111,11 +112,11 @@ extension FakeMegaServer {
         fingerprint: source.fingerprint
       )
       account.nodes[copied.handle] = copied
-      let oldChange = applyVersioning(existing: existing, node: copied, account: &account)
+      let oldChanges = applyVersioning(existing: existing, node: copied, account: &account)
       state.accounts[email] = account
       return PreparedUpload(
         node: copied,
-        oldChange: oldChange,
+        oldChanges: oldChanges,
         email: email,
         split: account.splitsVersionChanges,
         newFirst: account.deliversNewVersionFirst
@@ -176,54 +177,67 @@ extension FakeMegaServer {
       contents: contents,
       account: &account
     )
-    let oldChange = applyVersioning(existing: existing, node: node, account: &account)
+    let oldChanges = applyVersioning(existing: existing, node: node, account: &account)
     if parent == account.rubbishHandle {
       account.rubbishBin.insert(node.handle)
     }
     state.accounts[email] = account
     return PreparedUpload(
       node: node,
-      oldChange: oldChange,
+      oldChanges: oldChanges,
       email: email,
       split: account.splitsVersionChanges,
       newFirst: account.deliversNewVersionFirst
     )
   }
 
-  /// MEGA keeps the old node under the new file when versioning is on, and
-  /// deletes it when versioning is off (`docs/research/mega-node-handles.md`).
+  /// MEGA re-parents the replaced node under the new file when versioning is on.
+  /// With versioning off the replaced node goes, and the Versions it already
+  /// held move under the new file, so a file that had a chain still lists them
+  /// (`docs/research/mega-node-handles.md`).
   private func applyVersioning(
     existing: MegaNode?,
     node: MegaNode,
     account: inout Account
-  ) -> MegaNodeChange? {
-    guard let existing else { return nil }
+  ) -> [MegaNodeChange] {
+    guard let existing else { return [] }
     if account.versioningEnabled {
       let old = Self.copy(existing, name: existing.name, parent: node.handle)
       account.nodes[existing.handle] = old
-      return MegaNodeChange(node: old, isRemoved: false)
+      return [MegaNodeChange(node: old, isRemoved: false)]
     }
+    let older = account.nodes.values
+      .filter { $0.kind == .file && $0.parent == existing.handle }
+      .sorted { $0.handle < $1.handle }
     account.nodes.removeValue(forKey: existing.handle)
     account.contents.removeValue(forKey: existing.handle)
-    return MegaNodeChange(node: existing, isRemoved: true)
+    var changes = [MegaNodeChange(node: existing, isRemoved: true)]
+    for version in older {
+      let moved = Self.copy(version, name: version.name, parent: node.handle)
+      account.nodes[version.handle] = moved
+      changes.append(MegaNodeChange(node: moved, isRemoved: false))
+    }
+    return changes
   }
 
   private func emitUpload(_ prepared: PreparedUpload) {
     let newChange = MegaNodeChange(node: prepared.node, isRemoved: false)
-    guard let oldChange = prepared.oldChange else {
+    guard !prepared.oldChanges.isEmpty else {
       emit(MegaNodeChangeBatch(changes: [newChange]), from: prepared.email)
       return
     }
     if prepared.split {
       let batches =
         prepared.newFirst
-        ? [[newChange], [oldChange]]
-        : [[oldChange], [newChange]]
+        ? [[newChange], prepared.oldChanges]
+        : [prepared.oldChanges, [newChange]]
       for changes in batches {
         emit(MegaNodeChangeBatch(changes: changes), from: prepared.email)
       }
     } else {
-      emit(MegaNodeChangeBatch(changes: [oldChange, newChange]), from: prepared.email)
+      emit(
+        MegaNodeChangeBatch(changes: prepared.oldChanges + [newChange]),
+        from: prepared.email)
     }
   }
 

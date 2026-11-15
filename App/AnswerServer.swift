@@ -105,6 +105,13 @@ final class AnswerServer: @unchecked Sendable {
       logFailure(id: id, reason: reason, logger: logger)
     case .creationBegun(let id, let item):
       logCreationBegun(id: id, item: item, logger: logger)
+    case .reimported(let id, let item, let fetchContent):
+      logger.info(
+        "app answered a re-import",
+        .identifier(id.uuidString),
+        .identifier(item?.identifier ?? "none"),
+        .flag(fetchContent)
+      )
     case .uploaded(let id, let item):
       logItem("app sent uploaded item", id: id, item: item, logger: logger)
     case .modified(let id, let item):

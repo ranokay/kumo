@@ -168,13 +168,19 @@ public struct ItemStoreWriter: Sendable {
   /// Replaces every row with the tree from a full fetch. The root is not an
   /// item; top-level rows get a nil parent, and a direct child of the Rubbish
   /// Bin gets `in_trash` instead.
+  ///
+  /// `rebuilt` marks a store written over one that was lost. Its identifiers are
+  /// new while fileproviderd still holds the old ones, so the extension answers
+  /// for an identifier this store never minted retryably rather than
+  /// `noSuchItem` (ADR-0003, CONF-12).
   public func writeFullDrive(
     root: MegaHandle,
     trashRoot: MegaHandle? = nil,
     items: [MegaNode],
     staging: MegaHandle? = nil,
     pendingCloud: PendingCloudHold = .none,
-    building: Set<MegaHandle> = []
+    building: Set<MegaHandle> = [],
+    rebuilt: Bool = false
   ) throws {
     guard items.allSatisfy({ $0.handle != root }) else {
       throw ItemStoreError.rootIsNotAnItem(root)
@@ -188,6 +194,8 @@ public struct ItemStoreWriter: Sendable {
         items: Self.tree(
           items, excluding: staging, pendingCloud: pendingCloud, building: building))
       try Self.restoreConflictedHandles(marked, handle)
+      try ItemStoreDatabase.setMetadata(
+        handle, key: "rebuilt", value: rebuilt ? "1" : "0")
     }
   }
 

@@ -75,6 +75,7 @@ final class FakeExtensionApp: @unchecked Sendable {
     var cancelledThumbnailCalls: Set<UUID> = []
     var thumbnailCancels = 0
     var creations: [RecordedCreation] = []
+    var reimports: [RecordedReimport] = []
     var uploads: [RecordedUpload] = []
     var modifies: [RecordedModify] = []
     var deletes: [RecordedDelete] = []
@@ -91,6 +92,8 @@ final class FakeExtensionApp: @unchecked Sendable {
   private let holdsThumbnailCall: Bool
   private let answersDeleteFailure: SocketUploadFailureCode?
   private let answersDeletionRejectedItem: SocketItem?
+  private let reimportItem: SocketItem?
+  private let reimportFetchesContent: Bool
   private let gate = DispatchSemaphore(value: 0)
   private let held = DispatchSemaphore(value: 0)
   private let state = Mutex(State())
@@ -113,6 +116,8 @@ final class FakeExtensionApp: @unchecked Sendable {
     self.holdsThumbnailCall = thumbnails.holdsCall
     self.answersDeleteFailure = options.answersDeleteFailure
     self.answersDeletionRejectedItem = options.answersDeletionRejectedItem
+    self.reimportItem = options.reimportItem
+    self.reimportFetchesContent = options.reimportFetchesContent
     self.creationIdentifier = options.creationIdentifier
     server = try ExtensionSocketServer(path: socketURL) { [weak self] message, send in
       self?.handle(message, send: send) ?? []
@@ -147,6 +152,10 @@ final class FakeExtensionApp: @unchecked Sendable {
 
   var creationRequests: [RecordedCreation] {
     state.withLock { $0.creations }
+  }
+
+  var reimportRequests: [RecordedReimport] {
+    state.withLock { $0.reimports }
   }
 
   var uploadRequests: [RecordedUpload] {
@@ -194,6 +203,8 @@ final class FakeExtensionApp: @unchecked Sendable {
       return beginCreation(
         id: id, domain: domain, template: template, parent: parent, name: name, kind: kind,
         deletionConflicted: deletionConflicted)
+    case .reimport(let id, _, let parent, let name, let kind, let path, _):
+      return reimport(id: id, parent: parent, name: name, kind: kind, path: path)
     case .upload:
       return upload(request, send: send)
     case .modify(let id, let domain, let item, let parent, let name):
@@ -280,6 +291,27 @@ final class FakeExtensionApp: @unchecked Sendable {
       )
     }
     return [.answer(.creationBegun(id: id, item: creationIdentifier.hex))]
+  }
+
+  private func reimport(
+    id: UUID,
+    parent: String?,
+    name: String,
+    kind: String,
+    path: String?
+  ) -> [SocketMessage] {
+    state.withLock {
+      $0.reimports.append(
+        RecordedReimport(
+          id: id, domain: "", parent: parent, name: name, kind: kind, path: path))
+    }
+    guard let reimportItem else {
+      return [.answer(.reimported(id: id, item: nil, fetchContent: false))]
+    }
+    return [
+      .answer(
+        .reimported(id: id, item: reimportItem, fetchContent: reimportFetchesContent))
+    ]
   }
 
   private func upload(

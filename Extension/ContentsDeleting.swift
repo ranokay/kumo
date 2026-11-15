@@ -82,8 +82,19 @@ extension KumoFileProviderExtension {
       completionHandler(NSFileProviderError(.noSuchItem))
       return progress
     }
+    guard !isStoreRebuildInProgress else {
+      // The identifier may be one this store has not adopted yet. Answering
+      // `noSuchItem` would let the system drop the file, so the delete waits for
+      // the re-import (CONF-12).
+      completionHandler(NSFileProviderError(.serverUnreachable))
+      return progress
+    }
     guard let item = ItemIdentifier(hex: identifier.rawValue) else {
       completionHandler(NSFileProviderError(.noSuchItem))
+      return progress
+    }
+    guard !(account?.answersForAnotherStore(item) ?? false) else {
+      completionHandler(NSFileProviderError(.serverUnreachable))
       return progress
     }
     let delete = DeleteRequest(
