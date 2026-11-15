@@ -166,6 +166,41 @@ struct PackageConflictEditTests {
     #expect(try await packageContents(cloudForm.handle, client) == "MEGA's form")
   }
 
+  @Test(
+    "CONF-9: an unchanged file whose node was replaced with versioning off falls back to MEGA's")
+  func aReplacedNodeFallsBack() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let client = try await uploadSecondClient(harness)
+    let seeded = try await seedPackage(context, client)
+
+    // Versioning off removes the node the row holds when MEGA takes a Version.
+    // The paused feed leaves the row naming the deleted node, and the copy has
+    // to fall back to the file of that name rather than drop it.
+    try await client.setFileVersioning(false)
+    harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
+    let replacement = try await uploadVersion(
+      client, name: "form.txt", in: seeded.attachments.handle,
+      contents: "MEGA's replacement")
+    #expect(
+      try context.reader.item(seeded.formRow.identifier)?.handle == seeded.form.handle,
+      "the paused feed still moved the row")
+
+    let cloud = try await uploadVersion(
+      client, name: "TXT.rtf", in: seeded.package.handle, contents: "MEGA's text")
+    let copy = try await save(
+      harness, item: seeded.textRow, name: "TXT.rtf", contents: "the Mac's text",
+      base: seeded.text.handle)
+    #expect(copy.handle != cloud.handle)
+
+    let copyForm = try #require(try context.reader.item(seeded.formRow.identifier))
+    #expect(copyForm.handle != seeded.form.handle, "the copy kept the deleted node")
+    #expect(try await packageContents(copyForm.handle, client) == "MEGA's replacement")
+    let packageRow = try #require(try context.reader.item(seeded.packageRow.identifier))
+    #expect(packageRow.name.contains(ConflictedCopyName.marker))
+  }
+
   @Test("CONF-9: a save after the package conflict uploads into the Conflicted copy")
   func aLaterSaveUploadsIntoTheCopy() async throws {
     let harness = try makeHarness()
