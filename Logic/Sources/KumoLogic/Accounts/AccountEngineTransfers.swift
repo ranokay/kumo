@@ -97,7 +97,7 @@ extension AccountEngine {
   }
 
   /// The record the engine wrote for the item's latest failed call, if any.
-  nonisolated func failureRecord(_ item: ItemIdentifier) -> FailedCall? {
+  public nonisolated func failureRecord(_ item: ItemIdentifier) -> FailedCall? {
     try? ItemStoreReader(url: storeURL(for: domainIdentifier)).failedCall(identifier: item)
   }
 
