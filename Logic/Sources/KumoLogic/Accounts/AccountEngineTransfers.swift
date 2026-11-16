@@ -92,7 +92,7 @@ extension AccountEngine {
 
   /// Takes the mapping a call's failure produced, if the engine recorded one.
   /// The entry is consumed so a long-lived engine keeps no per-call state.
-  nonisolated func takeFailureMapping(_ call: UUID) -> TransferFailureMapping? {
+  public nonisolated func takeFailureMapping(_ call: UUID) -> TransferFailureMapping? {
     failureMappings.withLock { $0.removeValue(forKey: call) }
   }
 
