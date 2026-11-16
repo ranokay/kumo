@@ -82,7 +82,8 @@ extension AccountEngine {
       return row
     } catch {
       await noteFailure(
-        item: item, name: name, stagedPath: stagedPath, kind: kind, error: error)
+        item: item, name: name, stagedPath: stagedPath, kind: kind,
+        call: options.call, error: error)
       throw error
     }
   }

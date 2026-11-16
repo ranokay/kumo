@@ -1,10 +1,13 @@
+import Foundation
+
 extension AccountEngine {
   /// Renames the item, moves it, or both, through this Account's MEGA client.
   /// The answer is the row MEGA's result was written to (ADR-0005, ADR-0012).
   public func changeItem(
     item: ItemIdentifier,
     name: String,
-    destination: ItemDestination
+    destination: ItemDestination,
+    call: UUID? = nil
   ) async throws -> StoredItem {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     do {
@@ -14,7 +17,8 @@ extension AccountEngine {
         .clearFailure(identifier: item)
       return row
     } catch {
-      await noteFailure(item: item, name: name, stagedPath: nil, kind: .folder, error: error)
+      await noteFailure(
+        item: item, name: name, stagedPath: nil, kind: .folder, call: call, error: error)
       throw error
     }
   }
@@ -24,7 +28,8 @@ extension AccountEngine {
   public func deleteItem(
     item: ItemIdentifier,
     recursive: Bool,
-    version: SocketItemVersion? = nil
+    version: SocketItemVersion? = nil,
+    call: UUID? = nil
   ) async throws {
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
     let name =
@@ -36,7 +41,8 @@ extension AccountEngine {
       try? ItemStoreWriter(url: storeURL(for: domainIdentifier))
         .clearFailure(identifier: item)
     } catch {
-      await noteFailure(item: item, name: name, stagedPath: nil, kind: .folder, error: error)
+      await noteFailure(
+        item: item, name: name, stagedPath: nil, kind: .folder, call: call, error: error)
       throw error
     }
   }

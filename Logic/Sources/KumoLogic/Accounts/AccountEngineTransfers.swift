@@ -90,6 +90,12 @@ extension AccountEngine {
     return cleared.count
   }
 
+  /// Takes the mapping a call's failure produced, if the engine recorded one.
+  /// The entry is consumed so a long-lived engine keeps no per-call state.
+  nonisolated func takeFailureMapping(_ call: UUID) -> TransferFailureMapping? {
+    failureMappings.withLock { $0.removeValue(forKey: call) }
+  }
+
   /// The record the engine wrote for the item's latest failed call, if any.
   nonisolated func failureRecord(_ item: ItemIdentifier) -> FailedCall? {
     try? ItemStoreReader(url: storeURL(for: domainIdentifier)).failedCall(identifier: item)
@@ -102,6 +108,7 @@ extension AccountEngine {
     name: String,
     stagedPath: URL?,
     kind: MegaNodeKind,
+    call: UUID?,
     error: any Error
   ) async {
     // A collision, a rejected deletion and a missing item are the answers
@@ -116,10 +123,17 @@ extension AccountEngine {
     {
       // Cancel wrote the record with the content the call held; a later save
       // must not be gated by the newer stamp.
+      if let call {
+        let mapping = TransferFailure.mapping(for: error)
+        failureMappings.withLock { $0[call] = mapping }
+      }
       return
     }
     let mapping = TransferFailure.mapping(
       for: error, previousUnknown: existing?.consecutiveUnknown ?? 0)
+    if let call {
+      failureMappings.withLock { $0[call] = mapping }
+    }
     let stamp: UploadStamp? = kind == .file ? stagedPath.flatMap(Self.uploadStamp) : .folder
     let saved = try? ItemStoreWriter(url: store).recordFailure(
       identifier: item,
@@ -148,10 +162,6 @@ extension AccountEngine {
       return false
     }
   }
-
-  /// The engine's clock, so a caller can tell a record this call wrote from one
-  /// an earlier call left behind.
-  nonisolated var now: Date { clock.now }
 
   /// A cancelled upload fails its retries until the file changes, the Drive is
   /// retried or the item is deleted. A retry with different content clears the

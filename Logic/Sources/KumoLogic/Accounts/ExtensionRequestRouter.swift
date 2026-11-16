@@ -179,7 +179,6 @@ public struct ExtensionRequestRouter: Sendable {
       return .failure(id: request.requestID, reason: "not an upload")
     }
     send(.started(id: id))
-    let started = engine.now
     do {
       guard let identifier = ItemIdentifier(hex: item) else {
         return .uploadFailure(
@@ -207,10 +206,8 @@ public struct ExtensionRequestRouter: Sendable {
       )
       return .uploaded(id: id, item: SocketItem(row))
     } catch {
-      let record = ItemIdentifier(hex: item).flatMap { engine.failureRecord($0) }
       return Self.uploadFailure(
-        id: id, error: error, record: record,
-        recordIsFresh: record.map { $0.failedAt >= started } ?? false)
+        id: id, error: error, mapping: engine.takeFailureMapping(id))
     }
   }
 
@@ -255,19 +252,17 @@ public struct ExtensionRequestRouter: Sendable {
       return .uploadFailure(
         id: id, reason: "not an item identifier", code: .cannotSynchronize)
     }
-    let started = engine.now
     do {
       let row = try await engine.changeItem(
         item: identifier,
         name: name,
-        destination: try Self.destination(from: parent)
+        destination: try Self.destination(from: parent),
+        call: id
       )
       return .modified(id: id, item: SocketItem(row))
     } catch {
-      let record = engine.failureRecord(identifier)
       return Self.uploadFailure(
-        id: id, error: error, record: record,
-        recordIsFresh: record.map { $0.failedAt >= started } ?? false)
+        id: id, error: error, mapping: engine.takeFailureMapping(id))
     }
   }
 
@@ -281,24 +276,20 @@ public struct ExtensionRequestRouter: Sendable {
       return .uploadFailure(
         id: id, reason: "not an item identifier", code: .cannotSynchronize)
     }
-    let started = engine.now
     do {
       try await engine.deleteItem(
-        item: identifier, recursive: recursive, version: version)
+        item: identifier, recursive: recursive, version: version, call: id)
       return .deleted(id: id)
     } catch {
-      let record = engine.failureRecord(identifier)
       return Self.uploadFailure(
-        id: id, error: error, record: record,
-        recordIsFresh: record.map { $0.failedAt >= started } ?? false)
+        id: id, error: error, mapping: engine.takeFailureMapping(id))
     }
   }
 
   static func uploadFailure(
     id: UUID,
     error: any Error,
-    record: FailedCall? = nil,
-    recordIsFresh: Bool = false
+    mapping: TransferFailureMapping? = nil
   ) -> SocketAnswer {
     switch error {
     case UploadFailure.collision(let existing):
@@ -308,16 +299,11 @@ public struct ExtensionRequestRouter: Sendable {
     case UploadFailure.deletionRejected(let item):
       return .deletionRejected(id: id, item: SocketItem(item))
     default:
-      // Only a record this call wrote may answer it. An older record could
-      // carry another call's final code, so the error is classified afresh
-      // instead (ADR-0012).
-      let mapping: TransferFailureMapping
-      if recordIsFresh, let record {
-        mapping = TransferFailure.mapping(for: record)
-      } else {
-        mapping = TransferFailure.mapping(for: error)
-      }
-      return .uploadFailure(id: id, reason: mapping.reason, code: mapping.code)
+      // The engine carries back the mapping this call's failure produced. A
+      // failure that never reached the engine is classified here instead
+      // (ADR-0012).
+      let answer = mapping ?? TransferFailure.mapping(for: error)
+      return .uploadFailure(id: id, reason: answer.reason, code: answer.code)
     }
   }
 }

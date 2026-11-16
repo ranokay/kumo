@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The per-Account core. It owns the sign-in and resume order, mints the domain
 /// identifier, writes the item store and calls the File Provider manager
@@ -47,6 +48,10 @@ public actor AccountEngine {
   #endif
   let logger: KumoLogger?
   let macEvents: any MacEvents
+  /// The mapping each router call's failure produced, keyed by the call
+  /// identifier, so the router answers with what this failure mapped to
+  /// without re-reading the store.
+  let failureMappings = Mutex<[UUID: TransferFailureMapping]>([:])
   var mega: (any MegaProtocol)?
   var record: AccountRecord?
   var downloadObserver: Task<Void, Never>?

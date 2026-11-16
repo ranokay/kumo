@@ -109,28 +109,16 @@ struct TransferFailureTests {
     }
   }
 
-  @Test("TRANSFER-2: an older final record does not answer a fresh transient failure")
-  func anOlderFinalRecordDoesNotAnswerAFreshFailure() {
+  @Test("TRANSFER-2: a carried mapping answers the call; a bare failure is classified")
+  func aCarriedMappingAnswersTheCall() {
     let id = UUID()
-    let item = ItemIdentifier(rawValue: 0x1234)
-    let old = FailedCall(
-      identifier: item,
-      name: "budget.csv",
-      reason: "the previous call's reason",
-      code: .cannotSynchronize,
-      failedAt: Date(timeIntervalSince1970: 1_700_000_000),
-      consecutiveUnknown: 5,
-      cancelled: false,
-      stamp: nil
-    )
-    let freshTransient = ExtensionRequestRouter.uploadFailure(
+    let transient = ExtensionRequestRouter.uploadFailure(
       id: id,
       error: UploadFailure.serverUnreachable,
-      record: old,
-      recordIsFresh: false
+      mapping: nil
     )
     #expect(
-      freshTransient
+      transient
         == .uploadFailure(
           id: id,
           reason: String(describing: UploadFailure.serverUnreachable),
@@ -138,27 +126,18 @@ struct TransferFailureTests {
         )
     )
 
-    // A record this call wrote (the fifth unknown failure) does answer it.
-    let freshFinal = FailedCall(
-      identifier: item,
-      name: "budget.csv",
-      reason: "rate limited",
-      code: .cannotSynchronize,
-      failedAt: Date(timeIntervalSince1970: 1_800_000_000),
-      consecutiveUnknown: 5,
-      cancelled: false,
-      stamp: nil
-    )
-    let freshAnswer = ExtensionRequestRouter.uploadFailure(
+    // The engine maps the fifth unknown failure to cannotSynchronize and hands
+    // that mapping back with the error.
+    let carried = TransferFailure.mapping(
+      for: MegaError.mega(code: -5, message: "rate limited"), previousUnknown: 4)
+    let final = ExtensionRequestRouter.uploadFailure(
       id: id,
       error: MegaError.mega(code: -5, message: "rate limited"),
-      record: freshFinal,
-      recordIsFresh: true
+      mapping: carried
     )
     #expect(
-      freshAnswer
-        == .uploadFailure(id: id, reason: "rate limited", code: .cannotSynchronize)
-    )
+      final
+        == .uploadFailure(id: id, reason: "MEGA error -5: rate limited", code: .cannotSynchronize))
   }
 
   @Test("TRANSFER-4: a cancelled upload is final with its own reason")

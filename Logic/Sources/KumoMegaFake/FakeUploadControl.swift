@@ -32,6 +32,9 @@ public final class FakeUploadControl: Sendable {
     var holdNextCopy = false
     var copiesHeld = 0
     var copyWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Errors the next uploads throw instead of committing, so a test can make
+    /// a call fail with an error MEGA itself would answer.
+    var queuedFailures: [MegaError] = []
     /// Folder names whose creation parks until the test releases them.
     var heldFolders: Set<String> = []
     var folderWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -41,6 +44,19 @@ public final class FakeUploadControl: Sendable {
   private let state = Mutex(State())
 
   public init() {}
+
+  /// Makes the next `count` uploads throw `error` before they create a node.
+  public func failNextUploads(with error: MegaError, count: Int = 1) {
+    state.withLock { state in
+      for _ in 0..<max(0, count) {
+        state.queuedFailures.append(error)
+      }
+    }
+  }
+
+  func nextFailure() -> MegaError? {
+    state.withLock { $0.queuedFailures.popLast() }
+  }
 
   /// Parks the next upload after its change batch, modelling MEGA reporting the
   /// node before the transfer finishes.

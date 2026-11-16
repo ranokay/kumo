@@ -25,6 +25,9 @@ extension FakeMega {
       (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
       .int64Value ?? 0
     progress(MegaTransferProgress(transferred: 0, total: size))
+    if let failure = server.uploads.nextFailure() {
+      throw failure
+    }
     if await server.uploads.waitIfUploadHeldBeforeNode(token: token) {
       throw MegaError.cancelled
     }
