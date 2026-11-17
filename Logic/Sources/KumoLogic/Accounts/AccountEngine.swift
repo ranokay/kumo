@@ -242,10 +242,12 @@ public actor AccountEngine {
 
   /// Signs in, fetches the whole Cloud Drive, fills the store, then adds the
   /// Drive. Any failure after MEGA minted a Session logs it out and removes
-  /// every trace of the attempt.
+  /// every trace of the attempt. A `.twoFactorRequired` leaves nothing behind,
+  /// so the caller retries the whole attempt with the code MEGA asked for.
   public func signIn(
     email: String,
     password: String,
+    code: String? = nil,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void = { _ in
       // The caller does not need progress.
     }
@@ -262,7 +264,7 @@ public actor AccountEngine {
     var savedSession = false
 
     do {
-      let signedIn = try await mega.signIn(email: email, password: password)
+      let signedIn = try await mega.signIn(email: email, password: password, code: code)
       session = signedIn
       if try registry.load().contains(where: { $0.userHandle == signedIn.account.userHandle }) {
         throw Failure.accountAlreadyAdded(signedIn.account.email)

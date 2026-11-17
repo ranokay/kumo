@@ -177,7 +177,8 @@ public enum TransferFailure {
 
   private static func kind(of error: MegaError) -> Classification {
     switch error {
-    case .invalidCredentials, .sessionExpired, .notSignedIn, .missingSessionKey,
+    case .invalidCredentials, .twoFactorRequired, .twoFactorCodeIncorrect, .sessionExpired,
+      .notSignedIn, .missingSessionKey,
       .missingUserHandle, .sessionRowMissing, .missingAccountEmail,
       .missingAccountDetails, .missingUserAgent:
       return .known(.notAuthenticated)

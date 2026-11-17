@@ -238,7 +238,7 @@
         }
         return (record, .resumed)
       }
-      let record = try await signIn(email: email, password: password) { _ in
+      let record = try await signIn(email: email, password: password, code: nil) { _ in
         // The debug socket does not report fetch progress.
       }
       return (record, .signedIn)

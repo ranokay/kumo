@@ -72,6 +72,49 @@ public enum MegaContract {
     }
   }
 
+  /// MEGA-23: a two-factor Account refuses a sign-in without a code and a
+  /// wrong code, and signs in with the right one; no Session exists until then.
+  /// The fake runs this against its two-factor Account. Both MEGA test accounts
+  /// have two-factor off, so the SDK suite has no row for this scenario
+  /// (`docs/research/mega-two-factor.md`).
+  public static func twoFactorSignIn(
+    _ context: MegaContractContext,
+    code: String,
+    wrongCode: String
+  ) async {
+    await withMega(context) { mega in
+      await expectError(.twoFactorRequired) {
+        _ = try await mega.signIn(
+          email: context.credentials.email,
+          password: context.credentials.password
+        )
+      }
+      await expectError(.notSignedIn) {
+        _ = try await mega.account()
+      }
+      await expectError(.twoFactorCodeIncorrect) {
+        _ = try await mega.signIn(
+          email: context.credentials.email,
+          password: context.credentials.password,
+          code: wrongCode
+        )
+      }
+      await expectError(.notSignedIn) {
+        _ = try await mega.account()
+      }
+      let session = try await mega.signIn(
+        email: context.credentials.email,
+        password: context.credentials.password,
+        code: code
+      )
+      #expect(!session.token.isEmpty)
+      #expect(session.account == context.fixture.account)
+      try await mega.fetchNodes { _ in }
+      #expect(try await mega.account() == context.fixture.account)
+      _ = try await mega.rootNode()
+    }
+  }
+
   /// MEGA-2: a Session resumes on another client, and is refused after logout.
   public static func sessionResumesUntilLogout(_ context: MegaContractContext) async {
     var first: (any MegaProtocol)?

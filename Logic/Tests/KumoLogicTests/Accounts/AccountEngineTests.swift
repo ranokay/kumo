@@ -237,6 +237,104 @@ struct AccountEngineTests {
     }
   }
 
+  /// ACCOUNT-5: a two-factor Account's sign-in without a code reports that a
+  /// code is needed and stores no Session, item store or Drive.
+  @Test func aTwoFactorSignInWithoutACodeAsksForOneAndStoresNothing() async throws {
+    let harness = try makeTwoFactorHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+
+    await #expect(throws: MegaError.twoFactorRequired) {
+      _ = try await harness.engine.signIn(
+        email: harness.fixture.account.email,
+        password: MegaFixtures.fakePassword
+      )
+    }
+
+    #expect(harness.server.sessionCount() == 0)
+    #expect(harness.manager.adds.isEmpty)
+    #expect(try harness.registry.load().isEmpty)
+    #expect(try harness.sessions.token(for: harness.fixture.account.userHandle) == nil)
+    #expect(try storeFiles(in: harness.directory.appendingPathComponent("ItemStore")).isEmpty)
+    #expect(harness.factory.discardedDomainIdentifiers == harness.factory.madeDomainIdentifiers)
+  }
+
+  /// ACCOUNT-6: a wrong two-factor code shows an error and stores nothing.
+  @Test func aWrongTwoFactorCodeStoresNothing() async throws {
+    let harness = try makeTwoFactorHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+
+    await #expect(throws: MegaError.twoFactorCodeIncorrect) {
+      _ = try await harness.engine.signIn(
+        email: harness.fixture.account.email,
+        password: MegaFixtures.fakePassword,
+        code: "000000"
+      )
+    }
+
+    #expect(harness.server.sessionCount() == 0)
+    #expect(harness.manager.adds.isEmpty)
+    #expect(try harness.registry.load().isEmpty)
+    #expect(try harness.sessions.token(for: harness.fixture.account.userHandle) == nil)
+    #expect(try storeFiles(in: harness.directory.appendingPathComponent("ItemStore")).isEmpty)
+    #expect(harness.factory.discardedDomainIdentifiers == harness.factory.madeDomainIdentifiers)
+  }
+
+  /// ACCOUNT-7: the right two-factor code signs in.
+  @Test func theRightTwoFactorCodeSignsIn() async throws {
+    let harness = try makeTwoFactorHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+
+    let record = try await harness.engine.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword,
+      code: twoFactorCode
+    )
+
+    #expect(record.userHandle == harness.fixture.account.userHandle)
+    #expect(record.email == harness.fixture.account.email)
+    #expect(harness.server.sessionCount() == 1)
+    #expect(harness.manager.adds.count == 1)
+    #expect(harness.manager.adds.last?.identifier == record.domainIdentifier)
+    #expect(try harness.registry.load() == [record])
+    #expect(try harness.sessions.token(for: record.userHandle) != nil)
+    #expect(
+      try ItemStoreReader(url: harness.engine.storeURL(for: record.domainIdentifier))
+        .itemCount() == harness.fixture.nodes.count - 1
+    )
+    #expect(try await harness.engine.rootNode().handle == harness.fixture.rootHandle)
+    #expect(await harness.engine.isSignedIn)
+  }
+
+  /// MEGA checks the password first, so a wrong password never reaches the
+  /// code step of a two-factor Account.
+  @Test func aTwoFactorAccountRefusesAWrongPasswordBeforeItsCode() async throws {
+    let harness = try makeTwoFactorHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+
+    await #expect(throws: MegaError.invalidCredentials) {
+      _ = try await harness.engine.signIn(
+        email: harness.fixture.account.email,
+        password: "not-the-password"
+      )
+    }
+
+    #expect(harness.server.sessionCount() == 0)
+  }
+
+  private func makeTwoFactorHarness() throws -> Harness {
+    let server = FakeMegaServer(
+      accounts: [
+        FakeMegaAccount(
+          fixture: MegaFixtures.firstAccount,
+          password: MegaFixtures.fakePassword,
+          twoFactorCode: twoFactorCode
+        )
+      ])
+    return try makeHarness(options: HarnessOptions(server: server))
+  }
+
+  private var twoFactorCode: String { "481516" }
+
   private func storeFiles(in directory: URL) throws -> [String] {
     guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
     return try FileManager.default.contentsOfDirectory(atPath: directory.path)

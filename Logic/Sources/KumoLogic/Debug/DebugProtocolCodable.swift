@@ -23,6 +23,7 @@
       case finishedUploads
       case offline
       case code
+      case step
     }
 
     private enum Kind: String, Codable {
@@ -55,6 +56,7 @@
       case retryFailedUploads
       case refuseUploads
       case showTransfersWindow
+      case showSignInWindow
       case quit
       case showQuitPrompt
     }
@@ -221,6 +223,9 @@
         )
       case .showTransfersWindow:
         self = .showTransfersWindow(id: id)
+      case .showSignInWindow:
+        self = .showSignInWindow(
+          id: id, step: try container.decode(String.self, forKey: .step))
       case .quit:
         self = .quit(id: id)
       case .showQuitPrompt:
@@ -372,6 +377,10 @@
       case .showTransfersWindow(let id):
         try container.encode(Kind.showTransfersWindow, forKey: .kind)
         try container.encode(id, forKey: .id)
+      case .showSignInWindow(let id, let step):
+        try container.encode(Kind.showSignInWindow, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(step, forKey: .step)
       case .quit(let id):
         try container.encode(Kind.quit, forKey: .kind)
         try container.encode(id, forKey: .id)

@@ -55,6 +55,7 @@
       case uploadsRetried
       case uploadRefusalSet
       case transfersWindowShown
+      case signInWindowShown
       case quitting
       case quitPromptShown
       case failure
@@ -153,6 +154,8 @@
           id: id, code: try container.decodeIfPresent(String.self, forKey: .code))
       case .transfersWindowShown:
         self = .transfersWindowShown(id: id)
+      case .signInWindowShown:
+        self = .signInWindowShown(id: id)
       case .failure:
         self = .failure(
           id: id,
@@ -272,6 +275,9 @@
         try container.encodeIfPresent(code, forKey: .code)
       case .transfersWindowShown(let id):
         try container.encode(Kind.transfersWindowShown, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .signInWindowShown(let id):
+        try container.encode(Kind.signInWindowShown, forKey: .kind)
         try container.encode(id, forKey: .id)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)

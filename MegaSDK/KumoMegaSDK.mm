@@ -907,6 +907,7 @@ NSString *KumoUserAgent() {
 
 - (void)signInWithEmail:(NSString *)email
                password:(NSString *)password
+                   code:(NSString *)code
              completion:(void (^)(NSString *_Nullable, KumoMegaAccount *_Nullable,
                                   KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
@@ -949,7 +950,11 @@ NSString *KumoUserAgent() {
     }
     completion(session, account, nil);
   }, nil, _state->accountLabel);
-  api->login(email.UTF8String, password.UTF8String, listener);
+  if (code.length > 0) {
+    api->multiFactorAuthLogin(email.UTF8String, password.UTF8String, code.UTF8String, listener);
+  } else {
+    api->login(email.UTF8String, password.UTF8String, listener);
+  }
 }
 
 - (void)resumeWithSession:(NSString *)session

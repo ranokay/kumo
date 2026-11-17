@@ -432,6 +432,11 @@ From [How do agents test Kumo without File Provider Testing Mode?](https://githu
 | ACCOUNT-2 | Sign Out and sign back in | Live |
 | ACCOUNT-3 | The first launch shows the sign-in window; a wrong password shows an error and stores no Session, item store or Drive | Logic, Live |
 | ACCOUNT-4 | Relaunching resumes each Account from its Session without the password or the sign-in window | Logic, Live |
+| ACCOUNT-5 | A sign-in to a two-factor Account without a code reports that a code is needed and stores no Session, item store or Drive; the window asks for the code alone, with the email and password it already has, and shows progress while Kumo loads the Account | Logic |
+| ACCOUNT-6 | A wrong two-factor code shows an error and stores nothing | Logic |
+| ACCOUNT-7 | The right two-factor code signs in | Logic |
+
+The sign-in window renders `SignInForm` in `KumoLogic`, the same pure-value seam the panel's `StatusModel` uses, so ACCOUNT-5 to ACCOUNT-7 read the step, its fields and its errors in the logic layer. The window itself is driven in Kumo Dev: on 2026-11-17 its frame and typed text stayed put while Finder was activated and while Kumo Dev was activated again, in the credentials step and in the code step (`build/live/2026-11-17T21-40-00Z-signin-ui/`). No test account has two-factor on, so the code step was put in place through the debug socket rather than by MEGA's answer; `docs/research/mega-two-factor.md` says what that leaves untested.
 
 ### BROWSE: the first full fetch and browsing from the store
 
@@ -542,6 +547,9 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-20 | A new Version uploaded under one member's name of a pair that clashes on the Mac replaces exactly one member: the named one for a case pair, and either one for a normalization or exact pair, which carry one name on MEGA | Logic, SDK |
 | MEGA-21 | A server-side copy resolves the file it replaces by name when it commits: under an existing file's name it becomes that file's new Version, and under a free name it is a new file with no Version chain. A local file's fingerprint is its node's. | Logic, SDK |
 | MEGA-22 | A file's Versions, current first: versioning on keeps the earlier node behind the current one; versioning off replaces the current node and moves the Versions it already held under the replacement, so a file that had a chain still lists them; and a file with one Version lists only itself. | Logic, SDK |
+| MEGA-23 | A two-factor Account refuses a sign-in without a code and a wrong code, and signs in with the right one; no Session exists until then | Logic |
+
+MEGA-23 runs against the fake only. Both test accounts have two-factor off, and turning it on is a change to the accounts, not to this repository, so the SDK adapter has no row for it. `docs/research/mega-two-factor.md` records a probe with a dummy pin on an Account without two-factor, the adapter's mapping of each MEGA answer, and the wrong-code half that stays unverified until a test account has two-factor on.
 
 ## Measured once
 

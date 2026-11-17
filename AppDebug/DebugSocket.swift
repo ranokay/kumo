@@ -161,6 +161,11 @@
           self?.showTransfersWindow()
         }
         return .transfersWindowShown(id: id)
+      case .showSignInWindow(let id, let step):
+        DispatchQueue.main.async { [weak self] in
+          self?.previewSignInWindow(step: step)
+        }
+        return .signInWindowShown(id: id)
       case .showQuitPrompt(let id):
         DispatchQueue.main.async { [weak self] in
           self?.confirmQuit()

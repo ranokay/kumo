@@ -9,6 +9,10 @@ protocol ForwardingMega: MegaProtocol {
 }
 
 extension ForwardingMega {
+  func signIn(email: String, password: String, code: String?) async throws -> MegaSession {
+    try await inner.signIn(email: email, password: password, code: code)
+  }
+
   func rubbishNode() async throws -> MegaNode {
     try await inner.rubbishNode()
   }

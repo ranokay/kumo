@@ -13,6 +13,14 @@ public enum MegaImageKind: String, Sendable, Equatable, CaseIterable {
 public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
   /// API_EKEY or API_ENOENT at sign-in.
   case invalidCredentials
+  /// API_EMFAREQUIRED at a sign-in that carried no two-factor code: MEGA wants
+  /// the code from the Account's authenticator app.
+  case twoFactorRequired
+  /// MEGA refused the two-factor code. MEGA answers `API_EMFAREQUIRED` again,
+  /// and its clients also read `API_EFAILED` and `API_EEXPIRED` after a
+  /// two-factor login as a wrong code; this half is untested against a
+  /// two-factor Account (`docs/research/mega-two-factor.md`).
+  case twoFactorCodeIncorrect
   /// API_ESID, or a Session MEGA no longer accepts.
   case sessionExpired
   /// Kumo asked before a Session was established.
@@ -45,6 +53,8 @@ public enum MegaError: Error, Sendable, Equatable, CustomStringConvertible {
   public var description: String {
     switch self {
     case .invalidCredentials: return "invalid credentials"
+    case .twoFactorRequired: return "MEGA asked for a two-factor code"
+    case .twoFactorCodeIncorrect: return "MEGA refused the two-factor code"
     case .sessionExpired: return "session expired"
     case .notSignedIn: return "not signed in"
     case .nodesNotFetched: return "nodes not fetched"
@@ -71,6 +81,10 @@ extension MegaError: CustomNSError {
   public var errorCode: Int {
     switch self {
     case .invalidCredentials: return -14
+    case .twoFactorRequired: return -26
+    /// Kumo's own code: MEGA's answer is `API_EMFAREQUIRED`, which
+    /// `.twoFactorRequired` already owns.
+    case .twoFactorCodeIncorrect: return -1011
     case .sessionExpired: return -15
     case .notSignedIn: return -1000
     case .nodesNotFetched: return -1001

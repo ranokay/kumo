@@ -1,35 +1,41 @@
 import KumoLogic
 
 extension AppRuntime {
+  /// The window's Sign In button in the credentials step.
   func signIn() {
-    guard let service else {
-      signInError = "Kumo could not reach its app group."
-      return
-    }
-    let email = signInEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !email.isEmpty, !signInPassword.isEmpty else {
-      signInError = "Enter your MEGA email and password."
-      return
-    }
+    guard let attempt = signInForm.beginSignIn() else { return }
+    perform(attempt)
+  }
 
-    isSigningIn = true
-    signInError = nil
-    progressText = "Signing in…"
-    let password = signInPassword
+  /// The window's Sign In button in the code step. The credentials MEGA needs
+  /// again come from the form; the window never asks for them a second time.
+  func submitSignInCode() {
+    guard let attempt = signInForm.beginCodeSignIn() else { return }
+    perform(attempt)
+  }
+
+  private func perform(_ attempt: SignInForm.Attempt) {
+    guard let service else {
+      signInForm.fail("Kumo could not reach its app group.")
+      return
+    }
     let logger = self.logger
     Task {
       do {
         let record = try await service.signIn(
-          email: email,
-          password: password,
+          email: attempt.email,
+          password: attempt.password,
+          code: attempt.code,
           progress: progressHandler()
         )
         await finishSignIn(record, service: service)
+      } catch MegaError.twoFactorRequired where attempt.code == nil {
+        // MEGA wants its code: keep the credentials the retry needs and ask
+        // for the code alone.
+        signInForm.askForCode()
+        logger.info("app sign-in needs MEGA's two-factor code")
       } catch {
-        self.signInPassword = ""
-        self.progressText = nil
-        self.isSigningIn = false
-        self.signInError = Self.message(for: error)
+        signInForm.fail(Self.message(for: error))
         logger.error(
           "app sign-in failed",
           .error(error)
@@ -41,9 +47,7 @@ extension AppRuntime {
   private func finishSignIn(_ record: AccountRecord, service: AccountService) async {
     accounts = service.accounts()
     watchPanelAccount(record)
-    signInPassword = ""
-    progressText = nil
-    isSigningIn = false
+    signInForm.reset()
     if await service.hasSignedInEngine() {
       appNap.begin()
     }
@@ -83,7 +87,6 @@ extension AppRuntime {
         )
       }
     }
-    progressText = nil
     if await service.hasSignedInEngine() {
       appNap.begin()
     }

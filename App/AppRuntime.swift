@@ -12,11 +12,9 @@ final class AppRuntime: ObservableObject {
 
   @Published var status = "Starting"
   @Published var accounts: [AccountRecord] = []
-  @Published var signInEmail = ""
-  @Published var signInPassword = ""
-  @Published var signInError: String?
-  @Published var isSigningIn = false
-  @Published var progressText: String?
+  /// The sign-in window's fields and step. It is the only holder of the
+  /// password, and it clears everything when the attempt ends.
+  @Published var signInForm = SignInForm()
 
   /// One panel value per Account, keyed by its domain identifier.
   @Published var panelAccounts: [String: PanelAccount] = [:]
@@ -251,10 +249,11 @@ final class AppRuntime: ObservableObject {
     { [weak self] progress in
       Task { @MainActor in
         guard let self else { return }
-        self.progressText =
+        self.signInForm.setProgress(
           progress.total > 0
-          ? "Loading \(progress.loaded) of \(progress.total)…"
-          : "Loading…"
+            ? "Loading \(progress.loaded) of \(progress.total)…"
+            : "Loading…"
+        )
         if progress.isComplete {
           self.logger.info(
             "app fetch complete",
@@ -313,6 +312,10 @@ final class AppRuntime: ObservableObject {
     switch mega {
     case .invalidCredentials:
       return "MEGA didn't accept that email and password."
+    case .twoFactorRequired:
+      return "MEGA asked for the code from your authenticator app."
+    case .twoFactorCodeIncorrect:
+      return "MEGA didn't accept that code. Try again."
     case .sessionExpired:
       return "MEGA ended this Session. Sign in again."
     default:
