@@ -5,8 +5,9 @@
   extension AppRuntime {
     /// Kumo Dev's GUI check opens the real sign-in window, and for the states a
     /// two-factor Account reaches it puts the form where MEGA's answers put it.
-    /// No test Account has two-factor on, so this is how the check reads the
-    /// code step and its wrong-code error (ACCOUNT-5). It signs nothing in.
+    /// No test Account has two-factor on (`docs/research/mega-two-factor.md`),
+    /// so this is how the check reads the code step and its wrong-code error
+    /// (ACCOUNT-5). It signs nothing in.
     func previewSignInWindow(step: String) {
       signInForm.reset()
       showSignInWindow()

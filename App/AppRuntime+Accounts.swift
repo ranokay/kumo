@@ -19,6 +19,7 @@ extension AppRuntime {
       signInForm.fail("Kumo could not reach its app group.")
       return
     }
+    let number = signInForm.attemptNumber
     let logger = self.logger
     Task {
       do {
@@ -28,18 +29,31 @@ extension AppRuntime {
           code: attempt.code,
           progress: progressHandler()
         )
+        // A window closed while the call ran leaves its result for nobody.
+        guard signInForm.isCurrent(attemptNumber: number) else { return }
         await finishSignIn(record, service: service)
-      } catch MegaError.twoFactorRequired where attempt.code == nil {
-        // MEGA wants its code: keep the credentials the retry needs and ask
-        // for the code alone.
-        signInForm.askForCode()
-        logger.info("app sign-in needs MEGA's two-factor code")
       } catch {
-        signInForm.fail(Self.message(for: error))
-        logger.error(
-          "app sign-in failed",
-          .error(error)
-        )
+        guard signInForm.isCurrent(attemptNumber: number) else { return }
+        if attempt.code == nil, case MegaError.twoFactorRequired = error {
+          // MEGA wants its code: keep the credentials the retry needs and ask
+          // for the code alone.
+          signInForm.askForCode()
+          logger.info("app sign-in needs MEGA's two-factor code")
+        } else if attempt.code != nil, case MegaError.invalidCredentials = error {
+          // The code step has no email or password to correct, so the window
+          // asks for them again instead of retrying the same refused pair.
+          signInForm.askForCredentials(Self.message(for: error))
+          logger.error(
+            "app sign-in failed",
+            .error(error)
+          )
+        } else {
+          signInForm.fail(Self.message(for: error))
+          logger.error(
+            "app sign-in failed",
+            .error(error)
+          )
+        }
       }
     }
   }

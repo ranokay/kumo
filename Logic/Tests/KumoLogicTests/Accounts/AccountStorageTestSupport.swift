@@ -45,10 +45,6 @@ final class StorageFailingMega: ForwardingMega, @unchecked Sendable {
     changes
   }
 
-  func signIn(email: String, password: String, code: String?) async throws -> MegaSession {
-    try await inner.signIn(email: email, password: password, code: code)
-  }
-
   func resume(_ session: MegaSession) async throws -> MegaHandle {
     try await inner.resume(session)
   }

@@ -7,8 +7,9 @@ import Foundation
 ///
 /// The password lives here because MEGA's two-factor login takes the email,
 /// the password and the code again (`include/megaapi.h:13014`). It is cleared
-/// as soon as the attempt ends: a success or a window close resets the form,
-/// and a failed credentials attempt clears it at once.
+/// when the attempt ends: a success or a window close resets the form, and a
+/// credentials MEGA refuses clears it at once. A wrong code keeps it, because
+/// the retry MEGA's call takes needs it again.
 public struct SignInForm: Sendable, Equatable {
   public enum Step: Sendable, Equatable {
     case credentials
@@ -37,8 +38,18 @@ public struct SignInForm: Sendable, Equatable {
   public private(set) var error: String?
   public private(set) var progress: String?
   public private(set) var isSigningIn = false
+  /// The number of the attempt the form is on. A result returned to
+  /// `AppRuntime` carries the number its attempt started with, and one that
+  /// arrives after the form moved on (the window closed, a new try began) is
+  /// not applied.
+  public private(set) var attemptNumber: UInt64 = 0
 
   public init() {}
+
+  /// Whether `attemptNumber` is the attempt the form is still on.
+  public func isCurrent(attemptNumber: UInt64) -> Bool {
+    attemptNumber == self.attemptNumber
+  }
 
   /// Starts the credentials attempt, or answers nil with the error the window
   /// shows. A second click while a call runs does nothing.
@@ -53,6 +64,7 @@ public struct SignInForm: Sendable, Equatable {
     error = nil
     progress = "Signing in…"
     isSigningIn = true
+    attemptNumber &+= 1
     return Attempt(email: trimmedEmail, password: password, code: nil)
   }
 
@@ -76,6 +88,7 @@ public struct SignInForm: Sendable, Equatable {
     error = nil
     progress = "Signing in…"
     isSigningIn = true
+    attemptNumber &+= 1
     return Attempt(email: email, password: password, code: trimmedCode)
   }
 
@@ -87,6 +100,7 @@ public struct SignInForm: Sendable, Equatable {
     error = nil
     progress = nil
     isSigningIn = false
+    attemptNumber &+= 1
   }
 
   /// The attempt failed. A wrong password is cleared; while the code step waits
@@ -95,9 +109,23 @@ public struct SignInForm: Sendable, Equatable {
     isSigningIn = false
     progress = nil
     error = message
+    attemptNumber &+= 1
     if step == .credentials {
       password = ""
     }
+  }
+
+  /// MEGA refused the email or password while the code step waited, so the
+  /// window has no way forward with the code alone: ask for the credentials
+  /// again and drop the one it held.
+  public mutating func askForCredentials(_ message: String) {
+    step = .credentials
+    password = ""
+    code = ""
+    error = message
+    progress = nil
+    isSigningIn = false
+    attemptNumber &+= 1
   }
 
   /// Reports how much of the Account MEGA has loaded. A late report after the
@@ -108,8 +136,11 @@ public struct SignInForm: Sendable, Equatable {
   }
 
   /// The attempt ended, successfully or because the window closed. Nothing the
-  /// user typed stays.
+  /// user typed stays, and a result still in flight for the old attempt no
+  /// longer matches `isCurrent(attemptNumber:)`.
   public mutating func reset() {
+    let next = attemptNumber &+ 1
     self = SignInForm()
+    attemptNumber = next
   }
 }

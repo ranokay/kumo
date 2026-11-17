@@ -21,7 +21,6 @@ final class SignInWindowController: NSWindowController {
     window.title = "Sign In to MEGA"
     window.styleMask = [.titled, .closable]
     window.isReleasedWhenClosed = false
-    window.hidesOnDeactivate = false
     window.center()
     closeWatcher.runtime = runtime
     window.delegate = closeWatcher

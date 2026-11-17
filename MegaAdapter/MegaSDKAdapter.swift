@@ -192,14 +192,19 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
   }
 
   public func signIn(email: String, password: String, code: String?) async throws -> MegaSession {
-    try await withCheckedThrowingContinuation {
+    // The layer and the mapping must agree on what counts as a code: a blank
+    // string is no code, as the Objective-C++ layer sends `login` for it.
+    let trimmedCode = code?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let sentCode = !(trimmedCode ?? "").isEmpty
+    let codeToSend = sentCode ? trimmedCode : nil
+    return try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<MegaSession, Error>) in
-      client.signIn(withEmail: email, password: password, code: code) {
+      client.signIn(withEmail: email, password: password, code: codeToSend) {
         session, account, failure in
         if let failure {
           continuation.resume(
             throwing: Self.signInError(
-              code: failure.code, message: failure.message, sentCode: code != nil))
+              code: failure.code, message: failure.message, sentCode: sentCode))
           return
         }
         guard let session else {

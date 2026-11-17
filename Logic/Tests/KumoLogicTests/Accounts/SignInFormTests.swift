@@ -68,8 +68,29 @@ struct SignInFormTests {
     #expect(!form.isSigningIn)
   }
 
-  /// ACCOUNT-7: a successful sign-in clears the password and the code, the one
-  /// path where the password leaves memory.
+  /// ACCOUNT-6: credentials MEGA refuses while the code step waits send the
+  /// window back to its email and password fields, with the password dropped.
+  @Test func refusedCredentialsReturnToTheCredentialsStep() {
+    var form = SignInForm()
+    form.email = "ada@example.com"
+    form.password = "hunter2-trombone"
+    _ = form.beginSignIn()
+    form.askForCode()
+    form.code = "481516"
+
+    form.askForCredentials("MEGA didn't accept that email and password.")
+
+    #expect(form.step == .credentials)
+    #expect(form.password.isEmpty)
+    #expect(form.code.isEmpty)
+    #expect(form.error == "MEGA didn't accept that email and password.")
+    #expect(!form.isSigningIn)
+    #expect(form.progress == nil)
+  }
+
+  /// ACCOUNT-7: a successful sign-in clears the password and the code, one of
+  /// the two paths (the other is closing the window) where the password leaves
+  /// memory.
   @Test func aSuccessfulSignInLeavesNoPasswordOrCode() {
     var form = SignInForm()
     form.email = "ada@example.com"
@@ -90,6 +111,27 @@ struct SignInFormTests {
     #expect(form.error == nil)
     #expect(form.progress == nil)
     #expect(!form.isSigningIn)
+  }
+
+  /// ACCOUNT-5: a result that arrives after the window closed is not applied,
+  /// because the form has moved on to another attempt.
+  @Test func anAbandonedAttemptIsNoLongerCurrent() {
+    var form = SignInForm()
+    form.email = "ada@example.com"
+    form.password = "hunter2-trombone"
+    _ = form.beginSignIn()
+    let number = form.attemptNumber
+    #expect(form.isCurrent(attemptNumber: number))
+
+    form.reset()
+    #expect(!form.isCurrent(attemptNumber: number))
+
+    form.email = "ada@example.com"
+    form.password = "hunter2-trombone"
+    _ = form.beginSignIn()
+    #expect(
+      !form.isCurrent(attemptNumber: number), "a new attempt revived the closed one's result")
+    #expect(form.isCurrent(attemptNumber: form.attemptNumber))
   }
 
   /// ACCOUNT-5: closing the window in the code step clears the password too.
