@@ -40,10 +40,9 @@ public struct SignInForm: Sendable, Equatable {
   public private(set) var error: String?
   public private(set) var progress: String?
   public private(set) var isSigningIn = false
-  /// The number of the attempt the form is on. `AppRuntime` passes the number
-  /// its attempt started with back with every result, and one that arrives
-  /// after the form moved on (the window closed, a new try began) changes
-  /// nothing.
+  /// The number of the attempt the form is on. A result that belongs to an
+  /// earlier attempt carries its number; the form ignores it once it has moved
+  /// on.
   public private(set) var attemptNumber: UInt64 = 0
 
   public init() {}

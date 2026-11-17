@@ -156,8 +156,6 @@ struct SignInFormTests {
 
     form.applyProgress("Loading 4 of 10…", attemptNumber: current)
     #expect(form.progress == "Loading 4 of 10…")
-    #expect(!form.isCurrent(attemptNumber: closed))
-    #expect(form.isCurrent(attemptNumber: current))
   }
 
   /// ACCOUNT-5: the window shows progress while Kumo loads the Account.

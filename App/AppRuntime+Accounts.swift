@@ -16,8 +16,7 @@ extension AppRuntime {
 
   private func perform(_ attempt: SignInForm.Attempt) {
     guard let service else {
-      signInForm.fail(
-        "Kumo could not reach its app group.", attemptNumber: signInForm.attemptNumber)
+      signInForm.fail("Kumo could not reach its app group.")
       return
     }
     let number = signInForm.attemptNumber
@@ -31,8 +30,8 @@ extension AppRuntime {
           progress: progressHandler(attemptNumber: number)
         )
         // The engine has already signed the Account in, so the app applies the
-        // record even when the window closed while the call ran. Only the
-        // form's own results wait on the attempt number.
+        // record even when the window closed while the call ran. Only the form
+        // and the window belong to the attempt.
         await finishSignIn(record, service: service, attemptNumber: number)
       } catch {
         guard signInForm.isCurrent(attemptNumber: number) else { return }
@@ -69,7 +68,7 @@ extension AppRuntime {
     watchPanelAccount(record)
     // The engine has signed the Account in either way. Only the attempt that is
     // still the form's own may clear it and close the window; a result that
-    // lands after the window reopened belongs to nobody.
+    // lands after the window reopened must not disturb the newer attempt.
     if signInForm.isCurrent(attemptNumber: attemptNumber) {
       signInForm.reset()
       signInWindow?.close()

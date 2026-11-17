@@ -23,13 +23,10 @@
       case .credentials:
         break
       case .code:
-        signInForm.askForCode(attemptNumber: signInForm.attemptNumber)
+        signInForm.askForCode()
       case .wrongCode:
-        signInForm.askForCode(attemptNumber: signInForm.attemptNumber)
-        signInForm.fail(
-          Self.message(for: MegaError.twoFactorCodeIncorrect),
-          attemptNumber: signInForm.attemptNumber
-        )
+        signInForm.askForCode()
+        signInForm.fail(Self.message(for: MegaError.twoFactorCodeIncorrect))
       }
     }
   }
