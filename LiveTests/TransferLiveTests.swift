@@ -323,14 +323,13 @@ extension DebugTransfers {
       TransfersInput(
         live: live.map { row in
           LiveTransfer(
-            account: row.account,
+            account: account,
             item: row.item,
             name: row.name,
             direction: TransferDirection(rawValue: row.direction) ?? .upload,
             transferred: row.transferred,
             total: row.total,
             state: {
-              if let reason = row.reason { return .waiting(reason: reason) }
               switch row.state {
               case "download": return .downloading
               case "stream": return .streaming

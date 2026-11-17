@@ -305,29 +305,25 @@
   /// are what it checks.
   public struct DebugTransfers: Codable, Sendable, Equatable {
     public struct Live: Codable, Sendable, Equatable {
-      public let account: String?
       public let item: String
       public let name: String
       public let direction: String
       public let transferred: Int64
       public let total: Int64
       public let state: String
-      public let reason: String?
       public let keepsDownloaded: Bool
 
       public init(
-        account: String?, item: String, name: String, direction: String,
-        transferred: Int64, total: Int64, state: String, reason: String?,
+        item: String, name: String, direction: String,
+        transferred: Int64, total: Int64, state: String,
         keepsDownloaded: Bool
       ) {
-        self.account = account
         self.item = item
         self.name = name
         self.direction = direction
         self.transferred = transferred
         self.total = total
         self.state = state
-        self.reason = reason
         self.keepsDownloaded = keepsDownloaded
       }
     }

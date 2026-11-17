@@ -30,7 +30,6 @@
         account: transfers.account,
         live: transfers.live.map { row in
           DebugTransfers.Live(
-            account: row.account,
             item: row.item,
             name: row.name,
             direction: row.direction.rawValue,
@@ -43,10 +42,6 @@
               case .streaming: return "streaming"
               case .waiting(let reason): return "waiting:\(reason)"
               }
-            }(),
-            reason: {
-              if case .waiting(let reason) = row.state { return reason }
-              return nil
             }(),
             keepsDownloaded: row.keepsDownloaded
           )
