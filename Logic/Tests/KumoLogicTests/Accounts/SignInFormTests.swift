@@ -19,7 +19,7 @@ struct SignInFormTests {
     #expect(form.isSigningIn)
     #expect(form.progress == "Signing in…")
 
-    form.askForCode(attemptNumber: form.attemptNumber)
+    form.askForCode()
 
     #expect(form.step == .code)
     #expect(form.email == "ada@example.com")
@@ -37,7 +37,7 @@ struct SignInFormTests {
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode(attemptNumber: form.attemptNumber)
+    form.askForCode()
     form.code = "000000"
 
     let attempt = form.beginCodeSignIn()
@@ -45,7 +45,7 @@ struct SignInFormTests {
       attempt
         == .init(email: "ada@example.com", password: "hunter2-trombone", code: "000000"))
 
-    form.fail("MEGA didn't accept that code.", attemptNumber: form.attemptNumber)
+    form.fail("MEGA didn't accept that code.")
 
     #expect(form.error == "MEGA didn't accept that code.")
     #expect(form.step == .code)
@@ -61,7 +61,7 @@ struct SignInFormTests {
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode(attemptNumber: form.attemptNumber)
+    form.askForCode()
 
     #expect(form.beginCodeSignIn() == nil)
     #expect(form.error == "Enter the code from your authenticator app.")
@@ -75,11 +75,10 @@ struct SignInFormTests {
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode(attemptNumber: form.attemptNumber)
+    form.askForCode()
     form.code = "481516"
 
-    form.askForCredentials(
-      "MEGA didn't accept that email and password.", attemptNumber: form.attemptNumber)
+    form.askForCredentials("MEGA didn't accept that email and password.")
 
     #expect(form.step == .credentials)
     #expect(form.password.isEmpty)
@@ -95,10 +94,10 @@ struct SignInFormTests {
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode(attemptNumber: form.attemptNumber)
+    form.askForCode()
     form.code = "481516"
     _ = form.beginCodeSignIn()
-    form.applyProgress("Loading 3 of 10…", attemptNumber: form.attemptNumber)
+    form.applyProgress("Loading 3 of 10…")
     #expect(form.progress == "Loading 3 of 10…")
 
     form.reset()
@@ -118,7 +117,7 @@ struct SignInFormTests {
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode(attemptNumber: form.attemptNumber)
+    form.askForCode()
     form.code = "48"
 
     form.reset()
@@ -157,6 +156,8 @@ struct SignInFormTests {
 
     form.applyProgress("Loading 4 of 10…", attemptNumber: current)
     #expect(form.progress == "Loading 4 of 10…")
+    #expect(!form.isCurrent(attemptNumber: closed))
+    #expect(form.isCurrent(attemptNumber: current))
   }
 
   /// ACCOUNT-5: the window shows progress while Kumo loads the Account.
@@ -167,10 +168,10 @@ struct SignInFormTests {
     _ = form.beginSignIn()
     #expect(form.progress == "Signing in…")
 
-    form.applyProgress("Loading 4 of 10…", attemptNumber: form.attemptNumber)
+    form.applyProgress("Loading 4 of 10…")
     #expect(form.progress == "Loading 4 of 10…")
 
-    form.fail("MEGA didn't accept that email and password.", attemptNumber: form.attemptNumber)
+    form.fail("MEGA didn't accept that email and password.")
     #expect(form.progress == nil)
     #expect(form.password.isEmpty, "a wrong password stays no longer than the attempt")
   }

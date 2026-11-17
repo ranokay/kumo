@@ -33,7 +33,7 @@ extension AppRuntime {
         // The engine has already signed the Account in, so the app applies the
         // record even when the window closed while the call ran. Only the
         // form's own results wait on the attempt number.
-        await finishSignIn(record, service: service)
+        await finishSignIn(record, service: service, attemptNumber: number)
       } catch {
         guard signInForm.isCurrent(attemptNumber: number) else { return }
         if attempt.code == nil, case MegaError.twoFactorRequired = error {
@@ -60,16 +60,25 @@ extension AppRuntime {
     }
   }
 
-  private func finishSignIn(_ record: AccountRecord, service: AccountService) async {
+  private func finishSignIn(
+    _ record: AccountRecord,
+    service: AccountService,
+    attemptNumber: UInt64
+  ) async {
     accounts = service.accounts()
     watchPanelAccount(record)
-    signInForm.reset()
+    // The engine has signed the Account in either way. Only the attempt that is
+    // still the form's own may clear it and close the window; a result that
+    // lands after the window reopened belongs to nobody.
+    if signInForm.isCurrent(attemptNumber: attemptNumber) {
+      signInForm.reset()
+      signInWindow?.close()
+      signInWindow = nil
+    }
     if await service.hasSignedInEngine() {
       appNap.begin()
     }
     status = "Signed in as \(record.email)"
-    signInWindow?.close()
-    signInWindow = nil
     let storeURL = service.variant.storeURL(forDomain: record.domainIdentifier)
     let items = (try? ItemStoreReader(url: storeURL).itemCount()) ?? -1
     logger.info(

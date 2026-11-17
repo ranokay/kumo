@@ -6,11 +6,12 @@ import Foundation
 /// panel renders `StatusModel`'s snapshot.
 ///
 /// The password lives here because MEGA's two-factor login takes the email,
-/// the password and the code again (`include/megaapi.h:13014`). It is cleared
-/// whenever an attempt ends: a success or a window close resets the form, and
-/// any failure before the code step (a wrong password, MEGA unreachable) clears
-/// it. A wrong code keeps it, because the retry MEGA's call takes needs it
-/// again.
+/// the password and the code again (`include/megaapi.h:13014`). The form drops
+/// it whenever an attempt ends: success or a window close resets the form, a
+/// failure in the credentials step clears it, and a refused pair in the code
+/// step clears it too. A wrong code keeps it, because the retry MEGA's call
+/// takes needs it again, and `AppRuntime`'s in-flight call keeps its own copy
+/// until MEGA answers.
 public struct SignInForm: Sendable, Equatable {
   public enum Step: Sendable, Equatable {
     case credentials
@@ -88,9 +89,10 @@ public struct SignInForm: Sendable, Equatable {
   }
 
   /// MEGA asked for its two-factor code: keep the credentials the next call
-  /// needs and clear what the user types.
-  public mutating func askForCode(attemptNumber: UInt64) {
-    guard isCurrent(attemptNumber: attemptNumber) else { return }
+  /// needs and clear what the user types. `attemptNumber` is the attempt the
+  /// answer belongs to; nil means the form's current one.
+  public mutating func askForCode(attemptNumber: UInt64? = nil) {
+    guard matches(attemptNumber) else { return }
     end(error: nil)
     step = .code
     code = ""
@@ -98,8 +100,8 @@ public struct SignInForm: Sendable, Equatable {
 
   /// The attempt failed. A wrong password is cleared; while the code step waits
   /// for a retry, the password stays because MEGA's call needs it again.
-  public mutating func fail(_ message: String, attemptNumber: UInt64) {
-    guard isCurrent(attemptNumber: attemptNumber) else { return }
+  public mutating func fail(_ message: String, attemptNumber: UInt64? = nil) {
+    guard matches(attemptNumber) else { return }
     end(error: message)
     if step == .credentials {
       password = ""
@@ -109,8 +111,11 @@ public struct SignInForm: Sendable, Equatable {
   /// MEGA refused the email or password while the code step waited, so the
   /// window has no way forward with the code alone: ask for the credentials
   /// again and drop the one it held.
-  public mutating func askForCredentials(_ message: String, attemptNumber: UInt64) {
-    guard isCurrent(attemptNumber: attemptNumber) else { return }
+  public mutating func askForCredentials(
+    _ message: String,
+    attemptNumber: UInt64? = nil
+  ) {
+    guard matches(attemptNumber) else { return }
     end(error: message)
     step = .credentials
     password = ""
@@ -119,8 +124,8 @@ public struct SignInForm: Sendable, Equatable {
 
   /// Reports how much of the Account MEGA has loaded. A late report after the
   /// attempt ended shows nothing.
-  public mutating func applyProgress(_ text: String?, attemptNumber: UInt64) {
-    guard isCurrent(attemptNumber: attemptNumber), isSigningIn else { return }
+  public mutating func applyProgress(_ text: String?, attemptNumber: UInt64? = nil) {
+    guard matches(attemptNumber), isSigningIn else { return }
     progress = text
   }
 
@@ -131,6 +136,12 @@ public struct SignInForm: Sendable, Equatable {
     let next = attemptNumber &+ 1
     self = SignInForm()
     attemptNumber = next
+  }
+
+  /// Whether a result for `attemptNumber` belongs to this form. A nil number
+  /// means the caller is the current attempt.
+  private func matches(_ attemptNumber: UInt64?) -> Bool {
+    attemptNumber.map(isCurrent(attemptNumber:)) ?? true
   }
 
   private mutating func start() {
