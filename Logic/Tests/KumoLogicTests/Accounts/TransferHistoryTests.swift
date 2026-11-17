@@ -1,5 +1,4 @@
 import Foundation
-import KumoMegaFake
 import Testing
 
 @testable import KumoLogic
