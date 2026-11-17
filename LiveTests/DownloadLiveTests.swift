@@ -159,7 +159,7 @@ private final class OpenResult: @unchecked Sendable {
 /// hold an old document window, and `open` then brings that window forward
 /// without reading the file, so no `fetchContents` happens. Every instance is
 /// quit before the open and after the test.
-private final class OpenedApp {
+final class OpenedApp {
   init() {
     Self.quitAll()
   }

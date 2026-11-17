@@ -446,6 +446,7 @@ extension ItemStoreWriter {
     defer { sqlite3_finalize(delete) }
     ItemStoreDatabase.bind(delete, 1, identifier.hex)
     _ = try ItemStoreDatabase.step(delete, in: handle)
+    ItemStoreFailedCalls.delete(identifier: identifier, in: handle)
     let tombstone = try ItemStoreDatabase.prepare(
       handle,
       """

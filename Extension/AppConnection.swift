@@ -45,8 +45,13 @@ struct AppConnection: Sendable {
     case serverUnreachable
     case cancelled
     case malformedAnswer
-    /// The app answered with the File Provider error this failure maps to.
-    case uploadFailed(SocketUploadFailureCode)
+    /// The app answered a fetch with Kumo's reason. The extension carries it in
+    /// the error's `userInfo`, so a reading app can show it.
+    case fetchFailed(reason: String?)
+    /// The app answered with the File Provider error this failure maps to and
+    /// Kumo's reason for it, which the extension carries in the error's
+    /// `userInfo` (ADR-0012).
+    case uploadFailed(SocketUploadFailureCode, reason: String?)
     /// The name is taken by an item MEGA already has. The extension turns this
     /// into the system's collision error (`NSFileProviderError.h:25-30`).
     case collision(SocketItem)
@@ -154,7 +159,9 @@ struct AppConnection: Sendable {
       return (URL(fileURLWithPath: path), handle)
     case .cancelled:
       throw Failure.cancelled
-    case .failure, .appDescription, .creationBegun, .reimported, .thumbnails, .uploaded,
+    case .failure(_, let reason):
+      throw Failure.fetchFailed(reason: reason)
+    case .appDescription, .creationBegun, .reimported, .thumbnails, .uploaded,
       .modified, .deleted, .uploadFailure, .collision, .deletionRejected:
       throw Failure.serverUnreachable
     }
@@ -188,8 +195,8 @@ struct AppConnection: Sendable {
     case .creationBegun(let answerID, let item):
       guard answerID == id else { throw Failure.malformedAnswer }
       return item
-    case .uploadFailure(_, _, let code):
-      throw Failure.uploadFailed(code)
+    case .uploadFailure(_, let reason, let code):
+      throw Failure.uploadFailed(code, reason: reason)
     case .failure:
       throw Failure.serverUnreachable
     default:
@@ -221,8 +228,8 @@ struct AppConnection: Sendable {
       throw Failure.cancelled
     case .collision(_, let item):
       throw Failure.collision(item)
-    case .uploadFailure(_, _, let code):
-      throw Failure.uploadFailed(code)
+    case .uploadFailure(_, let reason, let code):
+      throw Failure.uploadFailed(code, reason: reason)
     case .failure, .appDescription, .contents, .creationBegun, .reimported, .thumbnails,
       .modified, .deleted, .deletionRejected:
       throw Failure.serverUnreachable
@@ -249,8 +256,8 @@ struct AppConnection: Sendable {
       return item
     case .collision(_, let item):
       throw Failure.collision(item)
-    case .uploadFailure(_, _, let code):
-      throw Failure.uploadFailed(code)
+    case .uploadFailure(_, let reason, let code):
+      throw Failure.uploadFailed(code, reason: reason)
     case .failure:
       throw Failure.serverUnreachable
     default:
@@ -274,8 +281,8 @@ struct AppConnection: Sendable {
     case .deletionRejected(let answerID, let item):
       guard answerID == id else { throw Failure.malformedAnswer }
       throw Failure.rejectedDeletion(item)
-    case .uploadFailure(_, _, let code):
-      throw Failure.uploadFailed(code)
+    case .uploadFailure(_, let reason, let code):
+      throw Failure.uploadFailed(code, reason: reason)
     case .failure:
       throw Failure.serverUnreachable
     default:
@@ -463,8 +470,8 @@ extension AppConnection {
     case .reimported(let answerID, let item, let fetchContent):
       guard answerID == id else { throw Failure.malformedAnswer }
       return (item, fetchContent)
-    case .uploadFailure(_, _, let code):
-      throw Failure.uploadFailed(code)
+    case .uploadFailure(_, let reason, let code):
+      throw Failure.uploadFailed(code, reason: reason)
     case .failure:
       throw Failure.serverUnreachable
     default:

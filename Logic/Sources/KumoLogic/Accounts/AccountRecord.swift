@@ -144,8 +144,12 @@ public protocol FileProviderManaging: Sendable {
 
 /// The errors `signalErrorResolved` can clear, as the app names them on a
 /// Drive's manager.
-public enum FileProviderResolvedError: Sendable, Equatable {
+public enum FileProviderResolvedError: Sendable, Hashable {
   case serverUnreachable
+  /// Clears final upload errors on a Drive, which the Drive's Retry presses.
+  case cannotSynchronize
+  case notAuthenticated
+  case insufficientQuota
 }
 
 /// Builds one MEGA client per Account. Its cache folder is keyed by the same

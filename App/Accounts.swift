@@ -198,6 +198,44 @@ final class AccountService {
 
   #endif
 
+  /// One Account's live transfers, failed calls and history, for the Transfers
+  /// tab and window.
+  func transfers(email: String) async -> AccountTransfers? {
+    guard let record = accounts().first(where: { $0.email == email }) else {
+      return nil
+    }
+    return await engine(for: record).transfers()
+  }
+
+  /// Cancel from the Transfers UI, by item identifier (TRANSFER-4, TRANSFER-5).
+  func cancelTransfer(email: String, item: String, kind: String) async -> Bool {
+    guard let record = accounts().first(where: { $0.email == email }),
+      let identifier = ItemIdentifier(hex: item)
+    else {
+      return false
+    }
+    let engine = engine(for: record)
+    switch kind {
+    case "upload":
+      return await engine.cancelUpload(item: identifier)
+    case "download":
+      await engine.cancelTransferDownload(item: identifier)
+      return true
+    default:
+      // The row's direction is the only kind the UI can send.
+      return false
+    }
+  }
+
+  /// The Drive's Retry: clears this Account's final failed uploads and signals
+  /// its Drive alone.
+  func retryFailedUploads(email: String) async -> Int? {
+    guard let record = accounts().first(where: { $0.email == email }) else {
+      return nil
+    }
+    return await engine(for: record).retryFailedUploads()
+  }
+
   func hasSignedInEngine() async -> Bool {
     for engine in engines.values {
       guard await engine.isSignedIn else { continue }

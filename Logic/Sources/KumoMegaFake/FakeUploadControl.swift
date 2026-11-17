@@ -11,6 +11,11 @@ public final class FakeUploadControl: Sendable {
     var holdNextUpload = false
     var uploadsHeld = 0
     var uploadWaiters: [MegaUploadToken: CheckedContinuation<Bool, Never>] = [:]
+    /// Park the next file upload before MEGA creates its node, so a cancel can
+    /// stop it before anything reaches the tree.
+    var holdNextBeforeNode = false
+    var uploadsHeldBeforeNode = 0
+    var uploadWaitersBeforeNode: [MegaUploadToken: CheckedContinuation<Bool, Never>] = [:]
     var cancelledUploads: Set<MegaUploadToken> = []
     var cancelCount = 0
     var uploadRequests: [String: Int] = [:]
@@ -27,6 +32,9 @@ public final class FakeUploadControl: Sendable {
     var holdNextCopy = false
     var copiesHeld = 0
     var copyWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Errors the next uploads throw instead of committing, so a test can make
+    /// a call fail with an error MEGA itself would answer.
+    var queuedFailures: [MegaError] = []
     /// Folder names whose creation parks until the test releases them.
     var heldFolders: Set<String> = []
     var folderWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -37,16 +45,35 @@ public final class FakeUploadControl: Sendable {
 
   public init() {}
 
+  /// Makes the next `count` uploads throw `error` before they create a node.
+  public func failNextUploads(with error: MegaError, count: Int = 1) {
+    state.withLock { state in
+      for _ in 0..<max(0, count) {
+        state.queuedFailures.append(error)
+      }
+    }
+  }
+
+  func nextFailure() -> MegaError? {
+    state.withLock { $0.queuedFailures.popLast() }
+  }
+
   /// Parks the next upload after its change batch, modelling MEGA reporting the
   /// node before the transfer finishes.
   public func holdNextUpload() {
     state.withLock { $0.holdNextUpload = true }
   }
 
-  public func waitUntilUploadHeld(timeout: TimeInterval = 10) async -> Bool {
+  /// Parks the next upload before it creates its node, so a cancel leaves
+  /// MEGA's previous Version in place even in the fake.
+  public func holdNextUploadBeforeNode() {
+    state.withLock { $0.holdNextBeforeNode = true }
+  }
+
+  public func waitUntilUploadHeldBeforeNode(timeout: TimeInterval = 10) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
-      if state.withLock({ $0.uploadsHeld > 0 }) { return true }
+      if state.withLock({ $0.uploadsHeldBeforeNode > 0 }) { return true }
       try? await Task.sleep(for: .milliseconds(10))
     }
     return false
@@ -56,13 +83,45 @@ public final class FakeUploadControl: Sendable {
     let waiters = state.withLock {
       state -> [MegaUploadToken: CheckedContinuation<Bool, Never>] in
       state.uploadsHeld = 0
+      state.uploadsHeldBeforeNode = 0
       let waiters = state.uploadWaiters
       state.uploadWaiters.removeAll()
-      return waiters
+      let beforeNode = state.uploadWaitersBeforeNode
+      state.uploadWaitersBeforeNode.removeAll()
+      return waiters.merging(beforeNode, uniquingKeysWith: { first, _ in first })
     }
     for waiter in waiters.values {
       waiter.resume(returning: false)
     }
+  }
+
+  func waitIfUploadHeldBeforeNode(token: MegaUploadToken) async -> Bool {
+    await withCheckedContinuation { continuation in
+      var immediate: Bool?
+      state.withLock { state in
+        if state.cancelledUploads.contains(token) {
+          immediate = true
+        } else if state.holdNextBeforeNode {
+          state.holdNextBeforeNode = false
+          state.uploadsHeldBeforeNode += 1
+          state.uploadWaitersBeforeNode[token] = continuation
+        } else {
+          immediate = false
+        }
+      }
+      if let immediate {
+        continuation.resume(returning: immediate)
+      }
+    }
+  }
+
+  public func waitUntilUploadHeld(timeout: TimeInterval = 10) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if state.withLock({ $0.uploadsHeld > 0 }) { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return false
   }
 
   func waitIfUploadHeld(token: MegaUploadToken) async -> Bool {
@@ -88,12 +147,22 @@ public final class FakeUploadControl: Sendable {
   /// Stops a parked upload, as the SDK's cancel token does. The node the fake
   /// already put in its tree stays; MEGA's own cancel would stop it earlier.
   public func cancel(_ token: MegaUploadToken) {
-    let waiter = state.withLock { state -> CheckedContinuation<Bool, Never>? in
+    let waiters = state.withLock {
+      state -> [CheckedContinuation<Bool, Never>] in
       state.cancelledUploads.insert(token)
       state.cancelCount += 1
-      return state.uploadWaiters.removeValue(forKey: token)
+      var resumed: [CheckedContinuation<Bool, Never>] = []
+      if let waiter = state.uploadWaiters.removeValue(forKey: token) {
+        resumed.append(waiter)
+      }
+      if let waiter = state.uploadWaitersBeforeNode.removeValue(forKey: token) {
+        resumed.append(waiter)
+      }
+      return resumed
     }
-    waiter?.resume(returning: true)
+    for waiter in waiters {
+      waiter.resume(returning: true)
+    }
   }
 
   public var cancelledUploads: Int {

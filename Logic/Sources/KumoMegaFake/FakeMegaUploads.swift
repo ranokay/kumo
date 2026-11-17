@@ -25,6 +25,12 @@ extension FakeMega {
       (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
       .int64Value ?? 0
     progress(MegaTransferProgress(transferred: 0, total: size))
+    if let failure = server.uploads.nextFailure() {
+      throw failure
+    }
+    if await server.uploads.waitIfUploadHeldBeforeNode(token: token) {
+      throw MegaError.cancelled
+    }
     let node = try server.uploadFile(
       at: url,
       named: name,
@@ -65,5 +71,9 @@ extension FakeMega {
 
   public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
     server.setUploadSpeedLimit(bytesPerSecond)
+  }
+
+  public func setDownloadSpeedLimit(_: Int64) -> Bool {
+    true
   }
 }

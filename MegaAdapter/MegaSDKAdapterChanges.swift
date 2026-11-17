@@ -216,6 +216,10 @@ extension MegaSDKAdapter {
     return accepted
   }
 
+  public func setDownloadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+    client.setDownloadSpeedLimit(bytesPerSecond)
+  }
+
   public func shutdown() {
     #if KUMO_DEBUG
       uploadThrottle?.cancel()

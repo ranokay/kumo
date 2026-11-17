@@ -34,6 +34,10 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
   /// the item's latest state, which the system needs to put it back on disk
   /// (`NSFileProviderError.h:51-54`, ADR-0005, CONF-7).
   case deletionRejected(StoredItem)
+  /// The user cancelled this item's upload. The call and its retries fail with
+  /// this until the file changes, the Drive is retried or the item is deleted
+  /// (ADR-0013).
+  case cancelledByUser
 
   public var description: String {
     switch self {
@@ -49,6 +53,7 @@ public enum UploadFailure: Error, Equatable, CustomStringConvertible {
     case .busy: return "another change to MEGA is still settling"
     case .noSuchItem: return "the item is not on MEGA any more"
     case .deletionRejected: return "MEGA has a newer Version of the item"
+    case .cancelledByUser: return "Upload cancelled"
     }
   }
 }
@@ -233,7 +238,12 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
 
   struct Run {
     let id: UUID
+    /// The name this transfer uploads under: the staging clone's for a saved
+    /// edit, the item's for a creation.
     let name: String
+    /// The user's file name, which the Transfers rows show instead of a staging
+    /// clone's name.
+    let displayName: String
     let stamp: UploadStamp
     /// This run is an SDK-resumed transfer. Its task ends from the SDK's
     /// `.finished` event, never from cancellation.
@@ -290,6 +300,8 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
   let fileProvider: any FileProviderManaging
   let domainIdentifier: String
   let staging: AccountStaging
+  /// Finished and cancelled transfers for the window's 24-hour history.
+  let history: TransferHistory
   /// The cloud versions waiting for their copy's on-disk rename.
   var publicationTasks: [ItemIdentifier: Task<Void, Never>] = [:]
   /// The feed hold each pending cloud version owns until publication.
@@ -341,7 +353,8 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     sleepPrevention: any UploadSleepPrevention = NoUploadSleepPrevention(),
     notifier: any Notifying = NoNotifications(),
     fileProvider: any FileProviderManaging,
-    staging: AccountStaging
+    staging: AccountStaging,
+    history: TransferHistory = TransferHistory()
   ) {
     self.storeURL = storeURL
     self.stagingURL = stagingURL
@@ -355,6 +368,7 @@ actor AccountUploads {  // swiftlint:disable:this type_body_length
     self.notifier = notifier
     self.fileProvider = fileProvider
     self.staging = staging
+    self.history = history
   }
 
   func setAccountEmail(_ email: String?) {

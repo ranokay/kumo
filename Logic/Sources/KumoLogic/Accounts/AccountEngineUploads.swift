@@ -1,5 +1,23 @@
 import Foundation
 
+/// Everything one upload call hands its body. The public `upload` signature
+/// keeps its named arguments; the plan keeps the private body under the
+/// complexity limits.
+private struct UploadPlan: Sendable {
+  let item: ItemIdentifier
+  let template: String?
+  let parent: ItemIdentifier?
+  let name: String
+  let destination: ItemDestination?
+  let targetParent: ItemIdentifier?
+  let targetDestination: ItemDestination?
+  let targetName: String?
+  let kind: MegaNodeKind
+  let stagedPath: URL?
+  let baseVersion: SocketItemVersion?
+  let options: AccountEngine.UploadOptions
+}
+
 extension AccountEngine {
   /// Records a creation before the extension clones its content, and returns
   /// the row for a template identifier already recorded. The system's replayed
@@ -62,7 +80,51 @@ extension AccountEngine {
     baseVersion: SocketItemVersion? = nil,
     options: UploadOptions = UploadOptions()
   ) async throws -> StoredItem {
+    do {
+      let row = try await performUpload(
+        UploadPlan(
+          item: item,
+          template: template,
+          parent: parent,
+          name: name,
+          destination: destination,
+          targetParent: targetParent,
+          targetDestination: targetDestination,
+          targetName: targetName,
+          kind: kind,
+          stagedPath: stagedPath,
+          baseVersion: baseVersion,
+          options: options
+        ))
+      try? ItemStoreWriter(url: storeURL(for: domainIdentifier))
+        .clearFailure(identifier: item)
+      return row
+    } catch {
+      await noteFailure(
+        item: item, name: name, stagedPath: stagedPath, kind: kind,
+        call: options.call, error: error)
+      throw error
+    }
+  }
+
+  // The upload's conflict checks, exposure rename and staging order stay in one
+  // place so a failure leaves the same markers ADR-0012 describes.
+  // swiftlint:disable:next function_body_length
+  private func performUpload(_ plan: UploadPlan) async throws -> StoredItem {
+    let item = plan.item
+    let template = plan.template
+    let parent = plan.parent
+    let name = plan.name
+    let destination = plan.destination
+    let targetParent = plan.targetParent
+    let targetDestination = plan.targetDestination
+    let targetName = plan.targetName
+    let kind = plan.kind
+    let stagedPath = plan.stagedPath
+    let baseVersion = plan.baseVersion
+    let options = plan.options
     guard let mega, record != nil else { throw UploadFailure.notSignedIn }
+    try clearCancelGate(item: item, stagedPath: stagedPath, kind: kind)
     let requestedDestination = destination ?? .parent(parent)
     let baseHandle = baseVersion.flatMap { AccountUploads.contentHandle($0) }
     var firstCheckConflict = false
@@ -179,6 +241,14 @@ extension AccountEngine {
   public func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
     mega?.setUploadSpeedLimit(bytesPerSecond) ?? false
   }
+
+  #if KUMO_DEBUG
+    /// Caps the SDK's download speed, so TRANSFER-5 can cancel a download that
+    /// is still running.
+    public func setDownloadSpeedLimit(_ bytesPerSecond: Int64) -> Bool {
+      mega?.setDownloadSpeedLimit(bytesPerSecond) ?? false
+    }
+  #endif
 
   #if KUMO_DEBUG
     /// Arms a named stop point, waits until the work reaches it, and releases

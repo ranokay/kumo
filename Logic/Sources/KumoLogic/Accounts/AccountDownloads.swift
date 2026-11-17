@@ -54,7 +54,14 @@ actor AccountDownloads {
     let token: MegaDownloadToken
     let handle: MegaHandle
     let path: URL
+    let name: String
     var waiters: [UUID: Waiter]
+    var lastTransferred: Int64
+    var total: Int64
+    /// A kept download has no Cancel: Stop Keeping Downloaded or Pause holds
+    /// it instead (ADR-0013). Keep Downloaded is #84, so every download is
+    /// user-opened for now and the intent still travels with the row.
+    let keepsDownloaded: Bool
   }
 
   private struct Staged {
@@ -69,9 +76,11 @@ actor AccountDownloads {
   private let clock: any KumoClock
   private let pending: PendingWork
   private let idleTimeout: TimeInterval
+  private let history: TransferHistory
 
   private var running: [ItemIdentifier: Running] = [:]
   private var staged: [ItemIdentifier: Staged] = [:]
+  private var accountEmail: String?
   /// Calls cancelled before their fetch reached the engine. The extension
   /// sends fetch and cancel from separate queues, so the cancel can win; the
   /// fetch consumes this and answers cancelled.
@@ -84,7 +93,8 @@ actor AccountDownloads {
     fileProvider: any FileProviderManaging,
     clock: any KumoClock,
     pending: PendingWork,
-    idleTimeout: TimeInterval = 30
+    idleTimeout: TimeInterval = 30,
+    history: TransferHistory = TransferHistory()
   ) {
     self.domainIdentifier = domainIdentifier
     self.storeURL = storeURL
@@ -93,6 +103,7 @@ actor AccountDownloads {
     self.clock = clock
     self.pending = pending
     self.idleTimeout = idleTimeout
+    self.history = history
   }
 
   /// Downloads the file the row names, or attaches to a download already
@@ -193,7 +204,16 @@ actor AccountDownloads {
   private func start(item: ItemIdentifier, row: StoredItem, mega: any MegaProtocol) {
     let destination = stagingURL.appendingPathComponent(item.hex)
     let token = MegaDownloadToken()
-    running[item] = Running(token: token, handle: row.handle, path: destination, waiters: [:])
+    running[item] = Running(
+      token: token,
+      handle: row.handle,
+      path: destination,
+      name: row.name,
+      waiters: [:],
+      lastTransferred: 0,
+      total: row.size ?? 0,
+      keepsDownloaded: false
+    )
     Task { [weak self] in
       await self?.run(
         item: item,
@@ -253,6 +273,7 @@ actor AccountDownloads {
       guard FileManager.default.fileExists(atPath: destination.path) else { return }
       staged[item] = Staged(handle: handle, path: destination)
       await land(item: item, handle: handle, path: destination)
+      recordFinished(finished, item: item)
       return
     }
     for waiter in finished.waiters.values {
@@ -265,6 +286,20 @@ actor AccountDownloads {
       }
     }
     try? FileManager.default.removeItem(at: destination)
+    recordFinished(finished, item: item)
+  }
+
+  private func recordFinished(_ run: Running, item: ItemIdentifier) {
+    history.record(
+      TransferHistoryRow(
+        account: accountEmail,
+        item: item.hex,
+        name: run.name,
+        direction: .download,
+        outcome: .finished,
+        date: clock.now
+      )
+    )
   }
 
   /// Keeps a finished download only while the row still has its handle, then
@@ -289,6 +324,8 @@ actor AccountDownloads {
   ) {
     guard var running = running[item], running.token == token else { return }
     let now = clock.now
+    running.lastTransferred = progress.transferred
+    running.total = progress.total
     for id in running.waiters.keys {
       running.waiters[id]?.lastProgress = now
       running.waiters[id]?.progress(progress)
@@ -339,6 +376,55 @@ private func isTransferTemporaryFile(_ name: String) -> Bool {
 }
 
 extension AccountDownloads {
+  func setAccountEmail(_ email: String?) {
+    accountEmail = email
+  }
+
+  /// Downloads the Transfers tab shows: the transfers a user opened, since a
+  /// kept download has no Cancel (ADR-0013).
+  func transfers() -> [LiveTransfer] {
+    running.map { item, run in
+      LiveTransfer(
+        account: accountEmail,
+        item: item.hex,
+        name: run.name,
+        direction: .download,
+        transferred: run.lastTransferred,
+        total: run.total,
+        state: .downloading,
+        keepsDownloaded: run.keepsDownloaded
+      )
+    }
+    .sorted { $0.item < $1.item }
+  }
+
+  /// Cancel from the Transfers window: stops the SDK download, throws away the
+  /// bytes, fails every call waiting on it with `cancelled`, and puts a
+  /// Cancelled row in the history (ADR-0013).
+  @discardableResult
+  func cancel(item: ItemIdentifier, mega: any MegaProtocol) async -> Bool {
+    guard let running = running[item] else { return false }
+    self.running[item] = nil
+    for waiter in running.waiters.values {
+      waiter.continuation.resume(throwing: DownloadFailure.cancelled)
+    }
+    await mega.cancelDownload(running.handle, as: running.token)
+    if self.running[item] == nil {
+      try? FileManager.default.removeItem(at: running.path)
+    }
+    history.record(
+      TransferHistoryRow(
+        account: accountEmail,
+        item: item.hex,
+        name: running.name,
+        direction: .download,
+        outcome: .cancelled,
+        date: clock.now
+      )
+    )
+    return true
+  }
+
   /// Fails the call `call` and, once no other call waits on the run, stops the
   /// SDK download and deletes its bytes. A delayed cancel from an earlier call
   /// finds no waiter here and leaves a newer call's run alone.

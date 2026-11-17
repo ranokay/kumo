@@ -20,6 +20,9 @@ final class AppRuntime: ObservableObject {
 
   /// One panel value per Account, keyed by its domain identifier.
   @Published var panelAccounts: [String: PanelAccount] = [:]
+  /// Each Account's live transfers, failed calls and history, as the Transfers
+  /// tab and window read them.
+  @Published var transfersByAccount: [String: AccountTransfers] = [:]
   @Published var selectedChip: PanelFilter = .all
   @Published var showAllBanners = false
   @Published var panelTab: PanelTab = .transfers
@@ -46,9 +49,12 @@ final class AppRuntime: ObservableObject {
   var service: AccountService?
   var signInWindow: SignInWindowController?
   var settingsWindow: SettingsWindowController?
+  var transfersWindow: TransfersWindowController?
   var startupTask: Task<Void, Never>?
   private var notificationTask: Task<Void, Never>?
   private var tidyTask: Task<Void, Never>?
+  var transfersRefreshTask: Task<Void, Never>?
+  var transfersRefreshUsers = 0
   var panelAccountTasks: [String: Task<Void, Never>] = [:]
 
   init() {

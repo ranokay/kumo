@@ -21,6 +21,9 @@
       case itemCount
       case epoch
       case offline
+      case transfers
+      case count
+      case code
     }
 
     private enum Kind: String, Codable {
@@ -42,15 +45,23 @@
       case localName
       case uploads
       case uploadSpeedSet
+      case downloadSpeedSet
       case notificationSwitchesSet
       case deliveredNotifications
       case itemStoreDeleted
       case offlineSet
+      case transfers
+      case transferCancelled
+      case uploadsRetried
+      case uploadRefusalSet
+      case transfersWindowShown
       case quitting
       case quitPromptShown
       case failure
     }
 
+    // One decode case per answer kind, as the protocol enumerates them.
+    // swiftlint:disable:next function_body_length
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       let id = try container.decode(UUID.self, forKey: .id)
@@ -103,6 +114,9 @@
       case .uploadSpeedSet:
         self = .uploadSpeedSet(
           id: id, applied: try container.decode(Bool.self, forKey: .applied))
+      case .downloadSpeedSet:
+        self = .downloadSpeedSet(
+          id: id, applied: try container.decode(Bool.self, forKey: .applied))
       case .notificationSwitchesSet:
         self = .notificationSwitchesSet(id: id)
       case .deliveredNotifications:
@@ -125,6 +139,20 @@
       case .offlineSet:
         self = .offlineSet(
           id: id, offline: try container.decode(Bool.self, forKey: .offline))
+      case .transfers:
+        self = .transfers(
+          id: id,
+          transfers: try container.decode(DebugTransfers.self, forKey: .transfers)
+        )
+      case .transferCancelled:
+        self = .transferCancelled(id: id)
+      case .uploadsRetried:
+        self = .uploadsRetried(id: id, count: try container.decode(Int.self, forKey: .count))
+      case .uploadRefusalSet:
+        self = .uploadRefusalSet(
+          id: id, code: try container.decodeIfPresent(String.self, forKey: .code))
+      case .transfersWindowShown:
+        self = .transfersWindowShown(id: id)
       case .failure:
         self = .failure(
           id: id,
@@ -200,6 +228,10 @@
         try container.encode(Kind.uploadSpeedSet, forKey: .kind)
         try container.encode(id, forKey: .id)
         try container.encode(applied, forKey: .applied)
+      case .downloadSpeedSet(let id, let applied):
+        try container.encode(Kind.downloadSpeedSet, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(applied, forKey: .applied)
       case .notificationSwitchesSet(let id):
         try container.encode(Kind.notificationSwitchesSet, forKey: .kind)
         try container.encode(id, forKey: .id)
@@ -223,6 +255,24 @@
         try container.encode(Kind.offlineSet, forKey: .kind)
         try container.encode(id, forKey: .id)
         try container.encode(offline, forKey: .offline)
+      case .transfers(let id, let transfers):
+        try container.encode(Kind.transfers, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(transfers, forKey: .transfers)
+      case .transferCancelled(let id):
+        try container.encode(Kind.transferCancelled, forKey: .kind)
+        try container.encode(id, forKey: .id)
+      case .uploadsRetried(let id, let count):
+        try container.encode(Kind.uploadsRetried, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(count, forKey: .count)
+      case .uploadRefusalSet(let id, let code):
+        try container.encode(Kind.uploadRefusalSet, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(code, forKey: .code)
+      case .transfersWindowShown(let id):
+        try container.encode(Kind.transfersWindowShown, forKey: .kind)
+        try container.encode(id, forKey: .id)
       case .failure(let id, let reason):
         try container.encode(Kind.failure, forKey: .kind)
         try container.encode(id, forKey: .id)

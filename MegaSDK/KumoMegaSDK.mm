@@ -1832,6 +1832,14 @@ NSString *KumoUserAgent() {
   return api->setMaxUploadSpeed(bytesPerSecond);
 }
 
+- (BOOL)setDownloadSpeedLimit:(long long)bytesPerSecond {
+  std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
+  if (!api) {
+    return NO;
+  }
+  return api->setMaxDownloadSpeed(bytesPerSecond);
+}
+
 - (void)setUploadsPaused:(BOOL)paused {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   if (!api) {

@@ -22,6 +22,7 @@
       case conflictsAndErrors
       case finishedUploads
       case offline
+      case code
     }
 
     private enum Kind: String, Codable {
@@ -44,10 +45,16 @@
       case readLocalName
       case uploadStates
       case setUploadSpeed
+      case setDownloadSpeed
       case setNotificationSwitches
       case deliveredNotifications
       case deleteItemStore
       case setOffline
+      case transfers
+      case cancelTransfer
+      case retryFailedUploads
+      case refuseUploads
+      case showTransfersWindow
       case quit
       case showQuitPrompt
     }
@@ -170,6 +177,12 @@
           account: try container.decode(String.self, forKey: .account),
           bytesPerSecond: try container.decode(Int64.self, forKey: .bytesPerSecond)
         )
+      case .setDownloadSpeed:
+        self = .setDownloadSpeed(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          bytesPerSecond: try container.decode(Int64.self, forKey: .bytesPerSecond)
+        )
       case .setNotificationSwitches:
         self = .setNotificationSwitches(
           id: id,
@@ -187,6 +200,27 @@
           account: try container.decode(String.self, forKey: .account),
           offline: try container.decode(Bool.self, forKey: .offline)
         )
+      case .transfers:
+        self = .transfers(
+          id: id, account: try container.decode(String.self, forKey: .account))
+      case .cancelTransfer:
+        self = .cancelTransfer(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          item: try container.decode(String.self, forKey: .identifier),
+          kind: try container.decode(String.self, forKey: .itemKind)
+        )
+      case .retryFailedUploads:
+        self = .retryFailedUploads(
+          id: id, account: try container.decode(String.self, forKey: .account))
+      case .refuseUploads:
+        self = .refuseUploads(
+          id: id,
+          account: try container.decode(String.self, forKey: .account),
+          code: try container.decodeIfPresent(String.self, forKey: .code)
+        )
+      case .showTransfersWindow:
+        self = .showTransfersWindow(id: id)
       case .quit:
         self = .quit(id: id)
       case .showQuitPrompt:
@@ -294,6 +328,11 @@
         try container.encode(id, forKey: .id)
         try container.encode(account, forKey: .account)
         try container.encode(bytesPerSecond, forKey: .bytesPerSecond)
+      case .setDownloadSpeed(let id, let account, let bytesPerSecond):
+        try container.encode(Kind.setDownloadSpeed, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(bytesPerSecond, forKey: .bytesPerSecond)
       case .setNotificationSwitches(let id, let conflictsAndErrors, let finishedUploads):
         try container.encode(Kind.setNotificationSwitches, forKey: .kind)
         try container.encode(id, forKey: .id)
@@ -311,6 +350,28 @@
         try container.encode(id, forKey: .id)
         try container.encode(account, forKey: .account)
         try container.encode(offline, forKey: .offline)
+      case .transfers(let id, let account):
+        try container.encode(Kind.transfers, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .cancelTransfer(let id, let account, let item, let kind):
+        try container.encode(Kind.cancelTransfer, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encode(item, forKey: .identifier)
+        try container.encode(kind, forKey: .itemKind)
+      case .retryFailedUploads(let id, let account):
+        try container.encode(Kind.retryFailedUploads, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+      case .refuseUploads(let id, let account, let code):
+        try container.encode(Kind.refuseUploads, forKey: .kind)
+        try container.encode(id, forKey: .id)
+        try container.encode(account, forKey: .account)
+        try container.encodeIfPresent(code, forKey: .code)
+      case .showTransfersWindow(let id):
+        try container.encode(Kind.showTransfersWindow, forKey: .kind)
+        try container.encode(id, forKey: .id)
       case .quit(let id):
         try container.encode(Kind.quit, forKey: .kind)
         try container.encode(id, forKey: .id)

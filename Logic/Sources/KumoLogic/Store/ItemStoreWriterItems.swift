@@ -73,6 +73,7 @@ extension ItemStoreWriter {
         if removed {
           deleted = true
           sequence += 1
+          ItemStoreFailedCalls.delete(identifier: next, in: handle)
           try Self.recordTombstone(
             identifier: next, removed: row, sequence: sequence, now: now, in: handle)
         }

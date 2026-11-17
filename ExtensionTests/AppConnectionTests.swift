@@ -88,6 +88,10 @@ struct AppConnectionTests {
     let error = try #require(expectation.error as NSError?)
     #expect(error.domain == NSFileProviderErrorDomain)
     #expect(error.code == NSFileProviderError.serverUnreachable.rawValue)
+    // UPLOAD-6 and #25: Kumo's reason travels in the error's userInfo, which is
+    // what the reading app can show in its alert.
+    #expect(error.userInfo[NSLocalizedDescriptionKey] as? String == "no MEGA")
+    #expect(error.userInfo[NSLocalizedFailureReasonErrorKey] as? String == "no MEGA")
   }
 
   @Test("OPEN-6: a launch brings the app up and the same call returns the staged file")

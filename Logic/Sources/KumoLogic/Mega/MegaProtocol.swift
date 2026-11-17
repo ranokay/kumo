@@ -245,6 +245,10 @@ extension MegaProtocol {
     false
   }
 
+  public func setDownloadSpeedLimit(_: Int64) -> Bool {
+    false
+  }
+
   public func shutdown() {
     // The default client owns no resources.
   }
@@ -308,6 +312,9 @@ public protocol MegaProtocol: Sendable {
   /// Caps every later upload's speed in bytes per second. A value <= 0 removes
   /// the cap. Kumo Dev's debug socket uses it for UPLOAD-4 and UPLOAD-18.
   func setUploadSpeedLimit(_ bytesPerSecond: Int64) -> Bool
+  /// Caps every later download's speed in bytes per second. A value <= 0
+  /// removes the cap. Kumo Dev's debug socket uses it for TRANSFER-5.
+  func setDownloadSpeedLimit(_ bytesPerSecond: Int64) -> Bool
   /// Commits the SDK's transfer cache before the process exits. A normal quit
   /// destroys the client; exiting without this leaves the cache uncommitted.
   func shutdown()

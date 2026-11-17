@@ -325,6 +325,10 @@ struct DeletedFileConflictTests {
     } else {
       Issue.record("the delete answered \(error as Any)")
     }
+    // A rejected deletion is the router's normal answer, not a failed upload:
+    // no Failed row and no "Couldn't upload" notification.
+    #expect(try context.reader.failedCall(identifier: budget.identifier) == nil)
+    #expect(uploadFailureNotifications(harness).isEmpty)
     let row = try #require(try context.reader.item(budget.identifier), "the row went")
     #expect(row.inTrash)
     #expect(row.handle == foreign.handle)

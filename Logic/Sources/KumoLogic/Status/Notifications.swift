@@ -15,6 +15,8 @@ public struct KumoNotification: Sendable, Equatable, Codable {
     case recoveredRescue
     /// A problem the panel pinned a banner for has cleared.
     case clearedProblem
+    /// An upload failed for good and its row waits for the Drive's Retry.
+    case uploadFailed
   }
 
   public let kind: Kind
@@ -90,6 +92,9 @@ public enum NotificationEvent: Sendable, Equatable {
   case finishedUpload(account: String?, name: String, date: Date)
   case conflictedCopy(account: String?, name: String, date: Date)
   case recoveredRescue(account: String?, name: String, date: Date)
+  /// One upload's call failed definitively. Several inside a minute post once
+  /// (ADR-0012).
+  case uploadFailed(account: String?, name: String, reason: String, date: Date)
 }
 
 /// What one event produces: a history line, a macOS notification, or nothing.
@@ -215,6 +220,9 @@ public final class NotificationCentre: Notifying, @unchecked Sendable {
   private let poster: any NotificationPosting
   private let settings: @Sendable () -> NotificationSettings
   private let activeProblems = Mutex<Set<ProblemKey>>([])
+  /// When the last failed-upload notification posted, so several failures in a
+  /// minute post once.
+  private let lastFailedUploadPost = Mutex<Date?>(nil)
 
   public init(
     log: NotificationLog = NotificationLog(),
@@ -246,10 +254,22 @@ public final class NotificationCentre: Notifying, @unchecked Sendable {
       guard activeProblems.withLock({ $0.remove(ProblemKey(problem)) != nil }) else {
         return
       }
-    case .strayUpload, .finishedUpload, .conflictedCopy, .recoveredRescue:
+    case .strayUpload, .finishedUpload, .conflictedCopy, .recoveredRescue, .uploadFailed:
       break
     }
-    let decision = StatusModel.notification(for: event, settings: settings())
+    var decision = StatusModel.notification(for: event, settings: settings())
+    if case .uploadFailed(_, _, _, let date) = event {
+      // Several uploads failing within a minute post one notification. The
+      // history still records each one.
+      let shouldPost = lastFailedUploadPost.withLock { last -> Bool in
+        if let last, date.timeIntervalSince(last) < 60 { return false }
+        last = date
+        return true
+      }
+      if !shouldPost {
+        decision = NotificationDecision(entry: decision.entry)
+      }
+    }
     if let entry = decision.entry {
       await log.record(entry)
     }

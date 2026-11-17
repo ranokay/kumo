@@ -400,6 +400,10 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Caps upload speed in bytes per second; <= 0 means unlimited.
 - (BOOL)setUploadSpeedLimit:(long long)bytesPerSecond;
 
+/// Caps download speed in bytes per second; <= 0 means unlimited. Kumo Dev's
+/// TRANSFER-5 uses it to keep a download observable before Cancel.
+- (BOOL)setDownloadSpeedLimit:(long long)bytesPerSecond;
+
 /// Pauses or resumes every upload. Kumo Dev's UPLOAD-4 throttle uses it when
 /// the SDK's own speed limit does not pace the native transfer.
 - (void)setUploadsPaused:(BOOL)paused;

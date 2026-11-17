@@ -375,26 +375,39 @@ func uploadError(_ error: any Error) -> any Error {
     // `NSFileProviderReplicatedExtension.h:805-812`).
     return NSError.fileProviderErrorForRejectedDeletion(
       of: FileProviderItem(ItemPresentation.present(item.stored)))
-  case AppConnection.Failure.uploadFailed(let code):
+  case AppConnection.Failure.uploadFailed(let code, let reason):
+    let error: any Error
     switch code {
     case .serverUnreachable:
-      return NSFileProviderError(.serverUnreachable)
+      error = NSFileProviderError(.serverUnreachable)
     case .notAuthenticated:
-      return NSFileProviderError(.notAuthenticated)
+      error = NSFileProviderError(.notAuthenticated)
     case .insufficientQuota:
-      return NSFileProviderError(.insufficientQuota)
+      error = NSFileProviderError(.insufficientQuota)
     case .cannotSynchronize:
-      return NSFileProviderError(.cannotSynchronize)
+      error = NSFileProviderError(.cannotSynchronize)
     case .directoryNotEmpty:
-      return NSFileProviderError(.directoryNotEmpty)
+      error = NSFileProviderError(.directoryNotEmpty)
     case .noSuchItem:
       // The item MEGA deleted is gone, so the system re-creates the local
       // edit with a `.deletionConflicted` create (ADR-0005, CONF-7).
-      return NSFileProviderError(.noSuchItem)
+      error = NSFileProviderError(.noSuchItem)
     case .deletionRejected:
       // The system puts the deleted item back on disk (ADR-0005, CONF-7).
-      return NSFileProviderError(.deletionRejected)
+      error = NSFileProviderError(.deletionRejected)
     }
+    // ADR-0012: cannotSynchronize carries Kumo's reason. Every code carries it
+    // too, so Finder and the opening app can show why the call failed.
+    guard let reason, !reason.isEmpty else { return error }
+    let mapped = error as NSError
+    return NSError(
+      domain: mapped.domain,
+      code: mapped.code,
+      userInfo: [
+        NSLocalizedDescriptionKey: reason,
+        NSLocalizedFailureReasonErrorKey: reason,
+      ]
+    )
   case AppConnection.Failure.cancelled:
     return NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
   default:

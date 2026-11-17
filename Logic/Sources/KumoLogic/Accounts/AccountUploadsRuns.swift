@@ -34,6 +34,7 @@ extension AccountUploads {
     return Run(
       id: id,
       name: call.targetName,
+      displayName: call.baseName,
       stamp: call.stamp,
       isResumed: false,
       task: task,
@@ -120,6 +121,9 @@ extension AccountUploads {
       callbacks.releaseHeld(held)
       return .failure(UploadFailure.superseded)
     }
+    // The run's transfer has ended, so its resumed byte evidence must not leave
+    // a phantom Transfers row behind.
+    resumedInfo[call.item] = nil
     if call.stagedEdit != nil {
       return await finishStaged(
         run: id, claim: claim, call: call, node: node, error: error, current: current)
@@ -194,6 +198,16 @@ extension AccountUploads {
       // A notification is best effort: the call must not wait on the system's
       // notification service after MEGA has the upload.
       if call.kind == .file, let finishedName {
+        history.record(
+          TransferHistoryRow(
+            account: accountEmail,
+            item: call.item.hex,
+            name: finishedName,
+            direction: .upload,
+            outcome: .finished,
+            date: clock.now
+          )
+        )
         let notifier = notifier
         let account = accountEmail
         let date = clock.now
@@ -239,6 +253,7 @@ extension AccountUploads {
   ) async -> Result<StoredItem?, any Error> {
     let waiters = current.waiters
     running[call.item] = nil
+    resumedInfo[call.item] = nil
     let held = claims.end(call.item, generation: claim)
     if let error {
       await pending.end()
@@ -286,6 +301,19 @@ extension AccountUploads {
       sleepPrevention.uploadFinished()
       let owned = Set([node.handle, call.oldHandle].compactMap { $0 })
       callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
+      // A committed save enters the same 24-hour history as a creation. The
+      // no-waiter path above records nothing: it only stages the node and
+      // waits for the retry that commits it.
+      history.record(
+        TransferHistoryRow(
+          account: accountEmail,
+          item: call.item.hex,
+          name: row.name,
+          direction: .upload,
+          outcome: .finished,
+          date: clock.now
+        )
+      )
       resume(waiters, result: .success(row))
       logger?.info(
         "app committed a staged edit",
