@@ -193,7 +193,8 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
 
   public func signIn(email: String, password: String, code: String?) async throws -> MegaSession {
     // The layer and the mapping must agree on what counts as a code: a blank
-    // string is no code, as the Objective-C++ layer sends `login` for it.
+    // string is no code, as the Objective-C++ layer sends `login` for it
+    // (`MegaSDK/KumoMegaSDK.mm:953-957`).
     let trimmedCode = code?.trimmingCharacters(in: .whitespacesAndNewlines)
     let sentCode = !(trimmedCode ?? "").isEmpty
     let codeToSend = sentCode ? trimmedCode : nil

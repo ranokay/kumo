@@ -19,7 +19,7 @@ struct SignInFormTests {
     #expect(form.isSigningIn)
     #expect(form.progress == "Signing in…")
 
-    form.askForCode()
+    form.askForCode(attemptNumber: form.attemptNumber)
 
     #expect(form.step == .code)
     #expect(form.email == "ada@example.com")
@@ -37,7 +37,7 @@ struct SignInFormTests {
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode()
+    form.askForCode(attemptNumber: form.attemptNumber)
     form.code = "000000"
 
     let attempt = form.beginCodeSignIn()
@@ -45,7 +45,7 @@ struct SignInFormTests {
       attempt
         == .init(email: "ada@example.com", password: "hunter2-trombone", code: "000000"))
 
-    form.fail("MEGA didn't accept that code.")
+    form.fail("MEGA didn't accept that code.", attemptNumber: form.attemptNumber)
 
     #expect(form.error == "MEGA didn't accept that code.")
     #expect(form.step == .code)
@@ -61,24 +61,25 @@ struct SignInFormTests {
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode()
+    form.askForCode(attemptNumber: form.attemptNumber)
 
     #expect(form.beginCodeSignIn() == nil)
     #expect(form.error == "Enter the code from your authenticator app.")
     #expect(!form.isSigningIn)
   }
 
-  /// ACCOUNT-6: credentials MEGA refuses while the code step waits send the
+  /// ACCOUNT-3: credentials MEGA refuses while the code step waits send the
   /// window back to its email and password fields, with the password dropped.
   @Test func refusedCredentialsReturnToTheCredentialsStep() {
     var form = SignInForm()
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode()
+    form.askForCode(attemptNumber: form.attemptNumber)
     form.code = "481516"
 
-    form.askForCredentials("MEGA didn't accept that email and password.")
+    form.askForCredentials(
+      "MEGA didn't accept that email and password.", attemptNumber: form.attemptNumber)
 
     #expect(form.step == .credentials)
     #expect(form.password.isEmpty)
@@ -88,18 +89,16 @@ struct SignInFormTests {
     #expect(form.progress == nil)
   }
 
-  /// ACCOUNT-7: a successful sign-in clears the password and the code, one of
-  /// the two paths (the other is closing the window) where the password leaves
-  /// memory.
+  /// ACCOUNT-7: a successful sign-in clears the password and the code.
   @Test func aSuccessfulSignInLeavesNoPasswordOrCode() {
     var form = SignInForm()
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode()
+    form.askForCode(attemptNumber: form.attemptNumber)
     form.code = "481516"
     _ = form.beginCodeSignIn()
-    form.setProgress("Loading 3 of 10…")
+    form.applyProgress("Loading 3 of 10…", attemptNumber: form.attemptNumber)
     #expect(form.progress == "Loading 3 of 10…")
 
     form.reset()
@@ -113,34 +112,13 @@ struct SignInFormTests {
     #expect(!form.isSigningIn)
   }
 
-  /// ACCOUNT-5: a result that arrives after the window closed is not applied,
-  /// because the form has moved on to another attempt.
-  @Test func anAbandonedAttemptIsNoLongerCurrent() {
-    var form = SignInForm()
-    form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
-    _ = form.beginSignIn()
-    let number = form.attemptNumber
-    #expect(form.isCurrent(attemptNumber: number))
-
-    form.reset()
-    #expect(!form.isCurrent(attemptNumber: number))
-
-    form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
-    _ = form.beginSignIn()
-    #expect(
-      !form.isCurrent(attemptNumber: number), "a new attempt revived the closed one's result")
-    #expect(form.isCurrent(attemptNumber: form.attemptNumber))
-  }
-
   /// ACCOUNT-5: closing the window in the code step clears the password too.
   @Test func closingTheWindowLeavesNoPasswordOrCode() {
     var form = SignInForm()
     form.email = "ada@example.com"
     form.password = "hunter2-trombone"
     _ = form.beginSignIn()
-    form.askForCode()
+    form.askForCode(attemptNumber: form.attemptNumber)
     form.code = "48"
 
     form.reset()
@@ -151,6 +129,36 @@ struct SignInFormTests {
     #expect(form.step == .credentials)
   }
 
+  /// A result that comes back after the window closed changes nothing, even
+  /// while a new attempt runs.
+  @Test func aResultForAClosedAttemptChangesNothing() {
+    var form = SignInForm()
+    form.email = "ada@example.com"
+    form.password = "hunter2-trombone"
+    _ = form.beginSignIn()
+    let closed = form.attemptNumber
+    form.reset()
+
+    form.email = "ada@example.com"
+    form.password = "hunter2-trombone"
+    _ = form.beginSignIn()
+    let current = form.attemptNumber
+
+    form.applyProgress("Loading 3 of 10…", attemptNumber: closed)
+    form.fail("MEGA didn't accept that email and password.", attemptNumber: closed)
+    form.askForCode(attemptNumber: closed)
+    form.askForCredentials("MEGA didn't accept that email and password.", attemptNumber: closed)
+
+    #expect(form.step == .credentials)
+    #expect(form.error == nil)
+    #expect(form.progress == "Signing in…", "the closed attempt's progress overwrote this one")
+    #expect(form.password == "hunter2-trombone")
+    #expect(form.isSigningIn)
+
+    form.applyProgress("Loading 4 of 10…", attemptNumber: current)
+    #expect(form.progress == "Loading 4 of 10…")
+  }
+
   /// ACCOUNT-5: the window shows progress while Kumo loads the Account.
   @Test func theWindowShowsProgressWhileTheAccountLoads() {
     var form = SignInForm()
@@ -159,10 +167,10 @@ struct SignInFormTests {
     _ = form.beginSignIn()
     #expect(form.progress == "Signing in…")
 
-    form.setProgress("Loading 4 of 10…")
+    form.applyProgress("Loading 4 of 10…", attemptNumber: form.attemptNumber)
     #expect(form.progress == "Loading 4 of 10…")
 
-    form.fail("MEGA didn't accept that email and password.")
+    form.fail("MEGA didn't accept that email and password.", attemptNumber: form.attemptNumber)
     #expect(form.progress == nil)
     #expect(form.password.isEmpty, "a wrong password stays no longer than the attempt")
   }

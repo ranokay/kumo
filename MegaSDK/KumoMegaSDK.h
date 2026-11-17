@@ -206,7 +206,7 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
     NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
-/// MEGA's `login`, or `multiFactorAuthLogin` when `code` is not nil. A
+/// MEGA's `login`, or `multiFactorAuthLogin` when `code` is not empty. A
 /// two-factor Account answers a sign-in without a code with
 /// `API_EMFAREQUIRED` (-26), and MEGA's clients read `API_EMFAREQUIRED`,
 /// `API_EFAILED` (-5) and `API_EEXPIRED` (-8) after a two-factor login as a

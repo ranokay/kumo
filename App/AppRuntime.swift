@@ -245,15 +245,20 @@ final class AppRuntime: ObservableObject {
     ).save(to: .standard)
   }
 
-  func progressHandler() -> @Sendable (MegaFetchProgress) -> Void {
+  func progressHandler(
+    attemptNumber: UInt64? = nil
+  ) -> @Sendable (MegaFetchProgress) -> Void {
     { [weak self] progress in
       Task { @MainActor in
         guard let self else { return }
-        self.signInForm.setProgress(
-          progress.total > 0
-            ? "Loading \(progress.loaded) of \(progress.total)…"
-            : "Loading…"
-        )
+        if let attemptNumber {
+          self.signInForm.applyProgress(
+            progress.total > 0
+              ? "Loading \(progress.loaded) of \(progress.total)…"
+              : "Loading…",
+            attemptNumber: attemptNumber
+          )
+        }
         if progress.isComplete {
           self.logger.info(
             "app fetch complete",

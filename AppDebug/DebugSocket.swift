@@ -162,11 +162,11 @@
         }
         return .transfersWindowShown(id: id)
       case .showSignInWindow(let id, let step):
-        guard ["credentials", "code", "wrong-code"].contains(step) else {
+        guard let signInStep = DebugSignInStep(rawValue: step) else {
           return .failure(id: id, reason: "unknown sign-in step \(step)")
         }
         DispatchQueue.main.async { [weak self] in
-          self?.previewSignInWindow(step: step)
+          self?.previewSignInWindow(step: signInStep)
         }
         return .signInWindowShown(id: id)
       case .showQuitPrompt(let id):

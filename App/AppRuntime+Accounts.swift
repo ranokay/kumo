@@ -16,7 +16,8 @@ extension AppRuntime {
 
   private func perform(_ attempt: SignInForm.Attempt) {
     guard let service else {
-      signInForm.fail("Kumo could not reach its app group.")
+      signInForm.fail(
+        "Kumo could not reach its app group.", attemptNumber: signInForm.attemptNumber)
       return
     }
     let number = signInForm.attemptNumber
@@ -27,28 +28,29 @@ extension AppRuntime {
           email: attempt.email,
           password: attempt.password,
           code: attempt.code,
-          progress: progressHandler()
+          progress: progressHandler(attemptNumber: number)
         )
-        // A window closed while the call ran leaves its result for nobody.
-        guard signInForm.isCurrent(attemptNumber: number) else { return }
+        // The engine has already signed the Account in, so the app applies the
+        // record even when the window closed while the call ran. Only the
+        // form's own results wait on the attempt number.
         await finishSignIn(record, service: service)
       } catch {
         guard signInForm.isCurrent(attemptNumber: number) else { return }
         if attempt.code == nil, case MegaError.twoFactorRequired = error {
           // MEGA wants its code: keep the credentials the retry needs and ask
           // for the code alone.
-          signInForm.askForCode()
+          signInForm.askForCode(attemptNumber: number)
           logger.info("app sign-in needs MEGA's two-factor code")
         } else if attempt.code != nil, case MegaError.invalidCredentials = error {
           // The code step has no email or password to correct, so the window
           // asks for them again instead of retrying the same refused pair.
-          signInForm.askForCredentials(Self.message(for: error))
+          signInForm.askForCredentials(Self.message(for: error), attemptNumber: number)
           logger.error(
             "app sign-in failed",
             .error(error)
           )
         } else {
-          signInForm.fail(Self.message(for: error))
+          signInForm.fail(Self.message(for: error), attemptNumber: number)
           logger.error(
             "app sign-in failed",
             .error(error)
