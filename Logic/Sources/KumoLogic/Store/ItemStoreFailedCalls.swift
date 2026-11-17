@@ -115,17 +115,17 @@ extension ItemStoreWriter {
     }
   }
 
-  /// The Drive's Retry: clears every final record on this Drive, the cancelled
-  /// uploads and unknown-error counts included. Returns the items the group
-  /// covered so the caller can report what the signal will retry.
+  /// The Drive's Retry: clears every final record on this Drive and every
+  /// cancelled one, the unknown-error counts included. Returns the records so
+  /// the caller can signal each File Provider error they answered.
   @discardableResult
-  public func clearFailedUploads() throws -> [ItemIdentifier] {
+  public func clearFailedUploads() throws -> [FailedCall] {
     try inTransaction { handle in
-      let identifiers = try ItemStoreFailedCalls.finalIdentifiers(in: handle)
-      for identifier in identifiers {
-        ItemStoreFailedCalls.delete(identifier: identifier, in: handle)
+      let calls = try ItemStoreFailedCalls.finalAndCancelled(in: handle)
+      for call in calls {
+        ItemStoreFailedCalls.delete(identifier: call.identifier, in: handle)
       }
-      return identifiers
+      return calls
     }
   }
 }
@@ -192,20 +192,26 @@ enum ItemStoreFailedCalls {
     _ = try? ItemStoreDatabase.step(statement, in: handle)
   }
 
-  static func finalIdentifiers(in handle: OpaquePointer) throws -> [ItemIdentifier] {
+  /// The records the Drive's Retry covers: a final failure and a cancelled
+  /// upload, which keeps the waiting code it answered before Cancel.
+  static func finalAndCancelled(in handle: OpaquePointer) throws -> [FailedCall] {
     let statement = try ItemStoreDatabase.prepare(
       handle,
-      "SELECT identifier FROM failed_calls WHERE code = ? ORDER BY identifier"
+      """
+      SELECT identifier, name, reason, code, failed_at, consecutive_unknown,
+        cancelled, stamp_size, stamp_modified
+      FROM failed_calls
+      WHERE code = ? OR cancelled = 1
+      ORDER BY identifier
+      """
     )
     defer { sqlite3_finalize(statement) }
     ItemStoreDatabase.bind(statement, 1, SocketUploadFailureCode.cannotSynchronize.rawValue)
-    var identifiers: [ItemIdentifier] = []
+    var calls: [FailedCall] = []
     while try ItemStoreDatabase.step(statement, in: handle) {
-      if let identifier = ItemStoreDatabase.text(statement, 0).flatMap(ItemIdentifier.init(hex:)) {
-        identifiers.append(identifier)
-      }
+      calls.append(try call(from: statement))
     }
-    return identifiers
+    return calls
   }
 
   private static func call(from statement: OpaquePointer) throws -> FailedCall {

@@ -58,6 +58,10 @@ actor AccountDownloads {
     var waiters: [UUID: Waiter]
     var lastTransferred: Int64
     var total: Int64
+    /// A kept download has no Cancel: Stop Keeping Downloaded or Pause holds
+    /// it instead (ADR-0013). Keep Downloaded is #84, so every download is
+    /// user-opened for now and the intent still travels with the row.
+    let keepsDownloaded: Bool
   }
 
   private struct Staged {
@@ -207,7 +211,8 @@ actor AccountDownloads {
       name: row.name,
       waiters: [:],
       lastTransferred: 0,
-      total: row.size ?? 0
+      total: row.size ?? 0,
+      keepsDownloaded: false
     )
     Task { [weak self] in
       await self?.run(
@@ -386,7 +391,8 @@ extension AccountDownloads {
         direction: .download,
         transferred: run.lastTransferred,
         total: run.total,
-        state: .downloading
+        state: .downloading,
+        keepsDownloaded: run.keepsDownloaded
       )
     }
     .sorted { $0.item < $1.item }

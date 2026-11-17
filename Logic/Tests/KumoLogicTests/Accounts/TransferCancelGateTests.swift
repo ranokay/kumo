@@ -84,7 +84,9 @@ struct TransferCancelGateTests {
     let record = try #require(try harness.engine.failureRecord(item.identifier))
     #expect(record.cancelled)
     #expect(record.reason == "Upload cancelled")
-    #expect(record.code == .cannotSynchronize)
+    // The system still holds the Waiting row's error, so the Retry signals
+    // that code rather than inventing a cannotSynchronize the system never saw.
+    #expect(record.code == .insufficientQuota)
 
     var uploadError: (any Error)?
     do {
@@ -103,6 +105,62 @@ struct TransferCancelGateTests {
       uploadError as? UploadFailure == .cancelledByUser,
       "the Waiting row's retry was not gated: \(uploadError as Any)"
     )
+
+    // The Drive's Retry clears the record and signals the code the system
+    // still holds, so its retry can run.
+    #expect(await harness.engine.retryFailedUploads() == 1)
+    #expect(
+      harness.manager.resolvedSignals
+        == [
+          RecordingFileProviderManager.ResolvedSignal(
+            identifier: harness.engine.domainIdentifier, error: .insufficientQuota)
+        ]
+    )
+  }
+
+  @Test("TRANSFER-4: a newer save's pending stamp keeps an earlier Cancel from overwriting it")
+  func aNewerSaveWinsOverAnEarlierCancel() async throws {
+    let harness = try makeHarness()
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let context = try await signInForUploads(harness)
+    let template = "newer-save-\(UUID().uuidString)"
+    let pending = try await harness.engine.beginCreation(
+      template: template,
+      parent: context.documents.identifier,
+      name: "newer-save.txt",
+      kind: .file
+    )
+    let staged = try stageUpload(
+      Data("the older save".utf8), for: pending.identifier, in: harness)
+    harness.server.uploads.holdNextUploadBeforeNode()
+    let call = Task {
+      try await harness.engine.upload(
+        item: pending.identifier,
+        template: template,
+        parent: context.documents.identifier,
+        name: "newer-save.txt",
+        kind: .file,
+        stagedPath: staged
+      )
+    }
+    #expect(await harness.server.uploads.waitUntilUploadHeldBeforeNode())
+
+    // A newer save wrote its own pending stamp while the cancel was in flight.
+    try ItemStoreWriter(
+      url: harness.engine.storeURL(for: harness.engine.domainIdentifier)
+    ).beginUpload(
+      identifier: pending.identifier,
+      templateIdentifier: template,
+      parent: context.documents.identifier,
+      name: "newer-save.txt",
+      kind: .file,
+      stamp: UploadStamp(size: 9_999, modifiedMilliseconds: nil),
+      now: harness.clock.now
+    )
+    #expect(await harness.engine.cancelUpload(item: pending.identifier))
+    _ = try? await call.value
+    #expect(try harness.engine.failureRecord(pending.identifier) == nil)
+    #expect(await harness.engine.transfers().failed.isEmpty)
   }
 
 }

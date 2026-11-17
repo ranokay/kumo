@@ -15,7 +15,7 @@ public actor AccountEngine {
   /// The Account's one staging folder for content edits (ADR-0012).
   let staging: AccountStaging
   /// Finished and cancelled transfers, for the window's last 24 hours.
-  let history = TransferHistory()
+  nonisolated let history = TransferHistory()
   private let registry: AccountRegistry
   let sessions: any SessionStore
   let fileProvider: any FileProviderManaging

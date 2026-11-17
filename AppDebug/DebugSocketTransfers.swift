@@ -53,6 +53,7 @@
             name: row.name,
             reason: row.reason,
             code: row.code.rawValue,
+            cancelled: row.cancelled,
             date: row.date.timeIntervalSince1970
           )
         },

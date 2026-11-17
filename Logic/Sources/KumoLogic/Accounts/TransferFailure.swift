@@ -41,6 +41,21 @@ public struct TransferFailureMapping: Sendable, Equatable {
   }
 }
 
+extension SocketUploadFailureCode {
+  /// The File Provider error a Drive's signal can clear for this code. A
+  /// cancelled Waiting row keeps the code it answered before Cancel, so the
+  /// Retry signals that code and the system retries.
+  var resolvedError: FileProviderResolvedError? {
+    switch self {
+    case .serverUnreachable: return .serverUnreachable
+    case .cannotSynchronize: return .cannotSynchronize
+    case .notAuthenticated: return .notAuthenticated
+    case .insufficientQuota: return .insufficientQuota
+    case .directoryNotEmpty, .noSuchItem, .deletionRejected: return nil
+    }
+  }
+}
+
 /// ADR-0012's one answer per failure. The known codes never become
 /// `cannotSynchronize`, however often they repeat. An unknown error does on its
 /// fifth failure in a row, and only then.

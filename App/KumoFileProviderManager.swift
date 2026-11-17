@@ -143,6 +143,16 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
         domain: NSFileProviderErrorDomain,
         code: NSFileProviderError.cannotSynchronize.rawValue
       )
+    case .notAuthenticated:
+      resolved = NSError(
+        domain: NSFileProviderErrorDomain,
+        code: NSFileProviderError.notAuthenticated.rawValue
+      )
+    case .insufficientQuota:
+      resolved = NSError(
+        domain: NSFileProviderErrorDomain,
+        code: NSFileProviderError.insufficientQuota.rawValue
+      )
     }
     await withCheckedContinuation { continuation in
       box.manager.signalErrorResolved(resolved) { failure in

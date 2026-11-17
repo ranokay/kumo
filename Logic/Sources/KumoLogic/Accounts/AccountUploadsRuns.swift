@@ -301,6 +301,19 @@ extension AccountUploads {
       sleepPrevention.uploadFinished()
       let owned = Set([node.handle, call.oldHandle].compactMap { $0 })
       callbacks.releaseHeld(held.filter { !owned.contains($0.node.handle) })
+      // A committed save enters the same 24-hour history as a creation. The
+      // no-waiter path above records nothing: it only stages the node and
+      // waits for the retry that commits it.
+      history.record(
+        TransferHistoryRow(
+          account: accountEmail,
+          item: call.item.hex,
+          name: row.name,
+          direction: .upload,
+          outcome: .finished,
+          date: clock.now
+        )
+      )
       resume(waiters, result: .success(row))
       logger?.info(
         "app committed a staged edit",

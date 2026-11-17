@@ -57,6 +57,43 @@ struct TransfersModelTests {
     #expect(snapshot.failed.isEmpty, "a waiting row became a Failed group")
   }
 
+  @Test("TRANSFER-2: a cancelled Waiting record is Failed, not Waiting")
+  func aCancelledWaitingRecordIsFailed() {
+    let failure = FailedTransferInput(
+      account: "one@example.com", item: "0000000000000001", name: "budget.csv",
+      reason: "Upload cancelled", code: .insufficientQuota, cancelled: true, date: now)
+    let snapshot = TransfersModel.snapshot(
+      TransfersInput(live: [], failed: [failure], history: [], now: now))
+    #expect(snapshot.live.isEmpty, "a cancelled row stayed Waiting")
+    #expect(snapshot.failed.count == 1)
+    #expect(snapshot.failed.first?.rows.first?.name == "budget.csv")
+    #expect(snapshot.failed.first?.rows.first?.reason == "Upload cancelled")
+  }
+
+  @Test("TRANSFER-2: an upload failure leaves the item's download row alone")
+  func anUploadFailureLeavesTheDownloadRowAlone() {
+    let item = "0000000000000001"
+    let download = LiveTransfer(
+      account: "one@example.com",
+      item: item,
+      name: "budget.csv",
+      direction: .download,
+      transferred: 10,
+      total: 20,
+      state: .downloading
+    )
+    let failure = FailedTransferInput(
+      account: "one@example.com", item: item, name: "budget.csv",
+      reason: "Upload cancelled", code: .cannotSynchronize, date: now)
+    let snapshot = TransfersModel.snapshot(
+      TransfersInput(live: [download], failed: [failure], history: [], now: now))
+    #expect(snapshot.live.count == 1)
+    #expect(snapshot.live.first?.direction == .download)
+    #expect(snapshot.live.first?.state == .downloading)
+    #expect(snapshot.live.first?.showsCancel == true)
+    #expect(snapshot.failed.count == 1)
+  }
+
   @Test("TRANSFER-2: failed uploads group by Drive with one Retry each")
   func failedUploadsGroupByDrive() {
     let first = FailedTransferInput(

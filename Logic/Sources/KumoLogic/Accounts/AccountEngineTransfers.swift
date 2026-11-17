@@ -20,6 +20,7 @@ extension AccountEngine {
           name: call.name,
           reason: call.reason,
           code: call.code,
+          cancelled: call.cancelled,
           date: call.failedAt
         )
       },
@@ -34,6 +35,15 @@ extension AccountEngine {
     let store = storeURL(for: domainIdentifier)
     let writer = try? ItemStoreWriter(url: store)
     if let cancelled = await uploads.cancel(item: item) {
+      // A save that arrived while the cancel ran owns the item now. Its
+      // content stamp is newer, so Cancel must not overwrite its state.
+      let reader = ItemStoreReader(url: store)
+      if let pending = try? reader.pendingUpload(identifier: item),
+        let pendingStamp = pending.stamp, let cancelledStamp = cancelled.stamp,
+        pendingStamp != cancelledStamp
+      {
+        return true
+      }
       try? writer?.recordFailure(
         identifier: item,
         name: cancelled.name,
@@ -61,7 +71,10 @@ extension AccountEngine {
       identifier: item,
       name: failure.name,
       reason: TransferFailure.uploadCancelledReason,
-      code: .cannotSynchronize,
+      // The system still holds this call's waiting error; the Drive's Retry
+      // signals it so the system tries the upload again. The record is
+      // cancelled, so the model shows it as Failed "Upload cancelled".
+      code: failure.code,
       consecutiveUnknown: 0,
       cancelled: true,
       stamp: stamp,
@@ -85,8 +98,13 @@ extension AccountEngine {
     let cleared =
       (try? ItemStoreWriter(url: storeURL(for: domainIdentifier)).clearFailedUploads()) ?? []
     guard !cleared.isEmpty else { return 0 }
-    await fileProvider.signalErrorResolved(
-      driveIdentifier: domainIdentifier, error: .cannotSynchronize)
+    var signalled: Set<FileProviderResolvedError> = []
+    for call in cleared {
+      guard let error = call.code.resolvedError, signalled.insert(error).inserted else {
+        continue
+      }
+      await fileProvider.signalErrorResolved(driveIdentifier: domainIdentifier, error: error)
+    }
     return cleared.count
   }
 
@@ -118,6 +136,16 @@ extension AccountEngine {
     let store = storeURL(for: domainIdentifier)
     let reader = ItemStoreReader(url: store)
     let existing = try? reader.failedCall(identifier: item)
+    if let upload = error as? UploadFailure, upload == .cancelledByUser {
+      // A save that arrived while the cancel ran wrote a newer pending stamp;
+      // its state owns the item and the cancelled call must not overwrite it.
+      let pending = try? reader.pendingUpload(identifier: item)
+      let offered: UploadStamp? =
+        kind == .file ? stagedPath.flatMap(Self.uploadStamp) : .folder
+      if let pendingStamp = pending?.stamp, let offered, pendingStamp != offered {
+        return
+      }
+    }
     if let upload = error as? UploadFailure, upload == .cancelledByUser,
       existing?.cancelled == true
     {

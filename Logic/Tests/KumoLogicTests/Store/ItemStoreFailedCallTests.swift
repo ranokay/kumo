@@ -91,7 +91,7 @@ struct ItemStoreFailedCallTests {
       now: store.now)
 
     let cleared = try writer.clearFailedUploads()
-    #expect(cleared == [first.identifier])
+    #expect(cleared.map(\.identifier) == [first.identifier])
     #expect(try reader.failedCall(identifier: first.identifier) == nil)
     let waiting = try #require(try reader.failedCall(identifier: second.identifier))
     #expect(waiting.code == .serverUnreachable)

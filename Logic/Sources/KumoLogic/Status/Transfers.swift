@@ -59,6 +59,9 @@ public struct FailedTransferInput: Sendable, Equatable {
   public let name: String
   public let reason: String
   public let code: SocketUploadFailureCode
+  /// The user cancelled this upload. A cancelled Waiting row keeps the code
+  /// the system holds so the Drive's Retry can signal it.
+  public let cancelled: Bool
   public let date: Date
 
   public init(
@@ -67,6 +70,7 @@ public struct FailedTransferInput: Sendable, Equatable {
     name: String,
     reason: String,
     code: SocketUploadFailureCode,
+    cancelled: Bool = false,
     date: Date
   ) {
     self.account = account
@@ -74,6 +78,7 @@ public struct FailedTransferInput: Sendable, Equatable {
     self.name = name
     self.reason = reason
     self.code = code
+    self.cancelled = cancelled
     self.date = date
   }
 }
@@ -251,11 +256,11 @@ public enum TransfersModel {
 
   public static func snapshot(_ input: TransfersInput) -> TransfersSnapshot {
     let failed = filtered(input.failed, by: input.selected)
-    let final = failed.filter { $0.code == .cannotSynchronize }
+    let final = failed.filter { $0.code == .cannotSynchronize || $0.cancelled }
     let waiting = Dictionary(
       uniqueKeysWithValues:
         failed
-        .filter { isWaiting($0.code) }
+        .filter { isWaiting($0.code) && !$0.cancelled }
         .map { ("\($0.account ?? "")|\($0.item)", $0) }
     )
     let failedItems = Set(final.map { "\($0.account ?? "")|\($0.item)" })
@@ -341,14 +346,15 @@ public enum TransfersModel {
   ) -> [TransferRow] {
     rows.filter { row in
       let key = "\(row.account ?? "")|\(row.item)"
-      // A final failure is the Failed row, not a live one; every other state
-      // keeps its live row, Waiting included.
-      return !failedItems.contains(key)
+      // A final upload failure is the Failed row, not a live one; a download
+      // of the same item keeps its own row and controls. Every other upload
+      // state keeps its live row, Waiting included.
+      return row.direction != .upload || !failedItems.contains(key)
     }
     .map { row -> TransferRow in
       let key = "\(row.account ?? "")|\(row.item)"
       let state: TransferRow.State
-      if let failure = waiting[key] {
+      if row.direction == .upload, let failure = waiting[key] {
         state = .waiting(reason: failure.reason)
       } else {
         switch row.state {

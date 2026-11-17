@@ -334,17 +334,19 @@
       public let name: String
       public let reason: String
       public let code: String
+      public let cancelled: Bool
       public let date: Double
 
       public init(
         account: String?, item: String, name: String, reason: String, code: String,
-        date: Double
+        cancelled: Bool, date: Double
       ) {
         self.account = account
         self.item = item
         self.name = name
         self.reason = reason
         self.code = code
+        self.cancelled = cancelled
         self.date = date
       }
     }

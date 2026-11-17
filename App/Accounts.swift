@@ -215,11 +215,16 @@ final class AccountService {
       return false
     }
     let engine = engine(for: record)
-    if kind == "download" {
+    switch kind {
+    case "upload":
+      return await engine.cancelUpload(item: identifier)
+    case "download":
       await engine.cancelTransferDownload(item: identifier)
       return true
+    default:
+      // The row's direction is the only kind the UI can send.
+      return false
     }
-    return await engine.cancelUpload(item: identifier)
   }
 
   /// The Drive's Retry: clears this Account's final failed uploads and signals

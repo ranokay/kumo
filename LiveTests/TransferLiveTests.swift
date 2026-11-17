@@ -350,6 +350,7 @@ extension DebugTransfers {
             name: row.name,
             reason: row.reason,
             code: SocketUploadFailureCode(rawValue: row.code) ?? .cannotSynchronize,
+            cancelled: row.cancelled,
             date: Date(timeIntervalSince1970: row.date)
           )
         },
