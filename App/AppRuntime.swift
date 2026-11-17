@@ -12,8 +12,9 @@ final class AppRuntime: ObservableObject {
 
   @Published var status = "Starting"
   @Published var accounts: [AccountRecord] = []
-  /// The sign-in window's fields and step. It is the only holder of the
-  /// password, and it clears everything when the attempt ends.
+  /// The sign-in window's fields and step. It is the only place the window's
+  /// password lives; a sign-in call in flight keeps its own copy until it
+  /// returns, and the form clears what it holds when the attempt ends.
   @Published var signInForm = SignInForm()
 
   /// One panel value per Account, keyed by its domain identifier.

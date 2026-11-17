@@ -6,12 +6,13 @@ import Foundation
 /// panel renders `StatusModel`'s snapshot.
 ///
 /// The password lives here because MEGA's two-factor login takes the email,
-/// the password and the code again (`include/megaapi.h:13014`). The form drops
-/// it whenever an attempt ends: success or a window close resets the form, a
-/// failure in the credentials step clears it, and a refused pair in the code
-/// step clears it too. A wrong code keeps it, because the retry MEGA's call
-/// takes needs it again, and `AppRuntime`'s in-flight call keeps its own copy
-/// until MEGA answers.
+/// the password and the code again (`include/megaapi.h:13014`). The form keeps
+/// it only while an attempt still needs it: success or a window close resets
+/// the form, a failure in the credentials step clears it, and a refused pair in
+/// the code step clears it too. A code-step failure the user can retry (a wrong
+/// code, MEGA unreachable) keeps it, because MEGA's retry takes the password
+/// again; `AppRuntime`'s in-flight call keeps its own copy until the call
+/// returns.
 public struct SignInForm: Sendable, Equatable {
   public enum Step: Sendable, Equatable {
     case credentials
