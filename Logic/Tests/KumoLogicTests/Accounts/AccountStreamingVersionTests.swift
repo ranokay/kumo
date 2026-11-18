@@ -41,8 +41,10 @@ struct AccountStreamingVersionTests {
       }
     )
 
-    // The second reader's first read fails.
-    streams.failNextRead(row.handle, at: 0)
+    // The second reader's reads fail until its retries run out.
+    for _ in 0...AccountStreaming.streamRetries {
+      streams.failNextRead(row.handle, at: 0)
+    }
     do {
       _ = try await harness.engine.partialContents(
         item: row.identifier,
