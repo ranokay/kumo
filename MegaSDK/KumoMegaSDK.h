@@ -365,6 +365,20 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Cancels the run `identifier` started. It does nothing when that run ended.
 - (void)cancelDownloadWithIdentifier:(NSString *)identifier;
 
+/// Streams `length` bytes from `offset` without writing a file. Each buffer
+/// reaches `data` on the SDK thread, in file order, with its position in the
+/// file; returning NO ends the read. The completion runs once the read ends.
+- (void)startStreamingOfNode:(uint64_t)handle
+                      offset:(long long)offset
+                      length:(long long)length
+                  identifier:(NSString *)identifier
+                        data:(BOOL (^)(long long offset, NSData *data))data
+                  completion:(void (^)(KumoMegaFailure *_Nullable failure))completion;
+
+/// Cancels the streamed read `identifier` started. It does nothing when that
+/// read ended or has not reached the SDK thread yet.
+- (void)cancelStreamingWithIdentifier:(NSString *)identifier;
+
 /// Reports the SDK's own downloads (resumed from its cache after a restart, or
 /// still active from one): their byte progress and their finish. A new call
 /// joins an active one instead of starting a duplicate, which the SDK refuses

@@ -60,6 +60,9 @@ final class FetchExpectation: @unchecked Sendable {
   }
 }
 
+// Its one body keeps every request the extension can send beside the shared
+// hold state, which splitting by message would spread across files.
+// swiftlint:disable type_body_length
 /// A fake app on the extension's socket. It reports 38 of 76 bytes, optionally
 /// holds the call until a test releases or cancels it, then answers with a
 /// staged file or a committed row.
@@ -74,6 +77,9 @@ final class FakeExtensionApp: @unchecked Sendable {
     var thumbnailRequests: [[String]] = []
     var cancelledThumbnailCalls: Set<UUID> = []
     var thumbnailCancels = 0
+    var partialRequests: [RecordedPartial] = []
+    var cancelledPartials: Set<UUID> = []
+    var partialCancels = 0
     var creations: [RecordedCreation] = []
     var reimports: [RecordedReimport] = []
     var uploads: [RecordedUpload] = []
@@ -178,6 +184,14 @@ final class FakeExtensionApp: @unchecked Sendable {
     state.withLock { $0.deletes }
   }
 
+  var partialRequests: [RecordedPartial] {
+    state.withLock { $0.partialRequests }
+  }
+
+  var partialCancels: Int {
+    state.withLock { $0.partialCancels }
+  }
+
   func stop() {
     server?.stop()
   }
@@ -194,6 +208,11 @@ final class FakeExtensionApp: @unchecked Sendable {
       return fetchContents(id: id, send: send)
     case .cancelFetch(let id, _, _):
       return cancelFetch(id: id)
+    case .fetchPartialContents(let id, _, let item, let offset, let length, let alignment):
+      return fetchPartialContents(
+        id: id, item: item, offset: offset, length: length, alignment: alignment)
+    case .cancelPartialContents(let id, _, _):
+      return cancelPartialContents(id: id)
     case .fetchThumbnails(let id, _, let items):
       return fetchThumbnails(id: id, items: items)
     case .cancelThumbnails(let id, _):
@@ -239,6 +258,49 @@ final class FakeExtensionApp: @unchecked Sendable {
     state.withLock {
       $0.cancelled = true
       $0.cancels += 1
+    }
+    gate.signal()
+    return [.answer(.cancelled(id: id))]
+  }
+
+  private func fetchPartialContents(
+    id: UUID,
+    item: String,
+    offset: Int64,
+    length: Int64,
+    alignment: Int64
+  ) -> [SocketMessage] {
+    state.withLock {
+      $0.partialRequests.append(
+        RecordedPartial(
+          id: id, item: item, offset: offset, length: length, alignment: alignment))
+    }
+    if answersFailure {
+      return [.answer(.failure(id: id, reason: "no MEGA"))]
+    }
+    if holds {
+      held.signal()
+      _ = gate.wait(timeout: .now() + 10)
+    }
+    if state.withLock({ $0.cancelledPartials.contains(id) }) {
+      return [.answer(.cancelled(id: id))]
+    }
+    return [
+      .answer(
+        .partialContents(
+          id: id,
+          path: stagedPath.path,
+          offset: offset,
+          length: length,
+          handle: handle.hex
+        ))
+    ]
+  }
+
+  private func cancelPartialContents(id: UUID) -> [SocketMessage] {
+    state.withLock {
+      _ = $0.cancelledPartials.insert(id)
+      $0.partialCancels += 1
     }
     gate.signal()
     return [.answer(.cancelled(id: id))]
@@ -431,3 +493,5 @@ extension FakeExtensionApp {
     return [.answer(.deleted(id: id))]
   }
 }
+
+// swiftlint:enable type_body_length

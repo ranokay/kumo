@@ -162,7 +162,8 @@ struct AppConnection: Sendable {
     case .failure(_, let reason):
       throw Failure.fetchFailed(reason: reason)
     case .appDescription, .creationBegun, .reimported, .thumbnails, .uploaded,
-      .modified, .deleted, .uploadFailure, .collision, .deletionRejected:
+      .modified, .deleted, .uploadFailure, .collision, .deletionRejected,
+      .partialContents:
       throw Failure.serverUnreachable
     }
   }
@@ -230,8 +231,8 @@ struct AppConnection: Sendable {
       throw Failure.collision(item)
     case .uploadFailure(_, let reason, let code):
       throw Failure.uploadFailed(code, reason: reason)
-    case .failure, .appDescription, .contents, .creationBegun, .reimported, .thumbnails,
-      .modified, .deleted, .deletionRejected:
+    case .failure, .appDescription, .contents, .partialContents, .creationBegun,
+      .reimported, .thumbnails, .modified, .deleted, .deletionRejected:
       throw Failure.serverUnreachable
     }
   }

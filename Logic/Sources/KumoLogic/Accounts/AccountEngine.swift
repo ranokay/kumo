@@ -21,6 +21,8 @@ public actor AccountEngine {
   let fileProvider: any FileProviderManaging
   let downloads: AccountDownloads
   let uploads: AccountUploads
+  /// The file read-aheads behind `fetchPartialContents` (ADR-0018).
+  let streaming: AccountStreaming
   let thumbnails = AccountThumbnails()
   /// The states that hold thumbnail requests. This ticket starts with the app's
   /// start; later Account-state tickets add theirs in `AccountEngineThumbnails`.
@@ -125,6 +127,9 @@ public actor AccountEngine {
     }
   }
 
+  // One initializer wires every port the Account owns; splitting it would hand
+  // the actor state a factory of half-built engines.
+  // swiftlint:disable function_body_length
   /// A new sign-in mints its domain identifier here, at the start of the
   /// Account's life. A resume passes the identifier from its Account record.
   public init(
@@ -183,6 +188,17 @@ public actor AccountEngine {
       pending: pending,
       history: history
     )
+    // Streamed ranges and their per-call clones live outside the per-Account
+    // download staging folder, so that folder's launch sweep never touches
+    // them; `deleteAllCaches` owns their lifetime.
+    self.streaming = AccountStreaming(
+      domainIdentifier: domainIdentifier,
+      cacheDirectory: downloadStagingDirectory.appendingPathComponent(
+        "Stream/\(domainIdentifier)", isDirectory: true),
+      fileProvider: fileProvider,
+      clock: clock,
+      logger: logger
+    )
     self.uploads = AccountUploads(
       storeURL: storeURL,
       // Each Account owns its staging folder, as downloads do.
@@ -219,6 +235,7 @@ public actor AccountEngine {
       )
     )
   }
+  // swiftlint:enable function_body_length
 
   /// True once this engine holds the client it signed in or resumed with.
   public var isSignedIn: Bool {
@@ -253,6 +270,8 @@ public actor AccountEngine {
     }
   ) async throws -> AccountRecord {
     await pending.begin()
+    // A stream never survives a sign-in: drop what a previous run left.
+    await streaming.deleteAllCaches()
     // A failed sign-in releases any thumbnail request that reached the engine,
     // so it fails retryably instead of parking. Success clears the hold in
     // `startPanelAccount`.
@@ -275,6 +294,7 @@ public actor AccountEngine {
       let panelAccount = await loadPanelAccount(mega, email: account.email)
       await uploads.setAccountEmail(account.email)
       await downloads.setAccountEmail(account.email)
+      await streaming.setAccountEmail(account.email)
       await uploads.setMega(mega)
       await uploads.observeResumedUploads(mega)
       let root = try await mega.rootNode()
@@ -339,6 +359,7 @@ public actor AccountEngine {
     mega: any MegaProtocol
   ) async {
     await pending.end()
+    await streaming.deleteAllCaches()
     if session != nil {
       try? await mega.logout()
     }

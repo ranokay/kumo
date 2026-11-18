@@ -33,6 +33,14 @@ struct MegaSDKContractTests {
     await MegaContract.fetchReportsProgressAndReadsTree(context)
   }
 
+  /// MEGA-24: startStreaming reads.
+  @Test(arguments: TestAccount.all)
+  func streamsRanges(account: TestAccount) async throws {
+    let (context, directory) = try context(for: account)
+    defer { directory.remove() }
+    await MegaContract.streamsRanges(context)
+  }
+
   @Test(arguments: TestAccount.all)
   func accountDetails(account: TestAccount) async throws {
     let (context, directory) = try context(for: account)

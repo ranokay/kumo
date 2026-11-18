@@ -4,7 +4,7 @@ import Foundation
 /// retries the Account's pending MEGA connections first (#15), so no request can
 /// reach the engine without it.
 public struct ExtensionRequestRouter: Sendable {
-  private let engine: AccountEngine
+  let engine: AccountEngine
   private let appDescription: String
 
   public init(engine: AccountEngine, appDescription: String) {
@@ -27,6 +27,11 @@ public struct ExtensionRequestRouter: Sendable {
       return await fetchContents(id: id, item: item, send: send)
     case .cancelFetch(let id, _, let item):
       return await cancelFetch(id: id, item: item)
+    case .fetchPartialContents(let id, _, let item, let offset, let length, let alignment):
+      return await fetchPartialContents(
+        id: id, item: item, offset: offset, length: length, alignment: alignment)
+    case .cancelPartialContents(let id, _, let item):
+      return await cancelPartialContents(id: id, item: item)
     case .fetchThumbnails(let id, _, let items):
       return await fetchThumbnails(id: id, items: items, send: send)
     case .cancelThumbnails(let id, _):

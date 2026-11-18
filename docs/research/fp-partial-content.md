@@ -66,7 +66,7 @@ The extension's policy decided how much a call returned:
 
 ## Not observed
 
-- A real MEGA stream behind `fetchPartialContents`. The fake cloud's rate and latency stand in for it, and `stream:16` stands in for an app-side read-ahead with the SDK.
+- ~~A real MEGA stream behind `fetchPartialContents`.~~ Observed on 2026-11-18 with Kumo Dev: a POSIX reader and mpv streamed the 602 MB sample video from MEGA through `fetchPartialContents`, and the run log is `build/live/2026-11-18T04-16-36Z-live` (STREAM-7). The fake cloud's rate and latency still stand in for a slow or lossy link in the logic tests.
 - What makes the two-reader failure more or less likely, beyond the runs above, and whether macOS 26 has it.
 - Apps that read through file coordination other than QuickTime, Quick Look and Finder's previews, such as Preview with a large PDF.
 - What Finder shows while a partial fetch runs, and Finder's menu items for a partly downloaded file.

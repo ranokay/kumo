@@ -483,13 +483,19 @@ From ADR-0018.
 
 | ID | Scenario | Layers |
 |---|---|---|
-| STREAM-1 | The range each partial call returns | Logic |
-| STREAM-2 | A read-ahead per reader, up to 4 per file | Logic |
-| STREAM-3 | A call for a range past the end of the file | Logic |
-| STREAM-4 | Landing the fetched bytes once a reader stops | Logic |
+| STREAM-1 | The range each partial call returns: everything fetched from its start once its own range is in, the whole file for one of 16 MiB or less, and a call whose range has not arrived in 30 seconds fails with `serverUnreachable` while its read-ahead carries on | Logic, Extension |
+| STREAM-2 | A read-ahead per reader, up to 4 per file and 8 per Account, the ninth stops the one used least recently, and each read-ahead runs one `startStreaming` read at a time | Logic |
+| STREAM-3 | A call for a range past the end of the file gets the last block aligned to the call's own alignment, never a zero-length answer | Logic |
+| STREAM-4 | Landing the bytes a stopped read-ahead fetched beyond its last returned range, the cache going once the landing fetch is served or its 60-second bound passes, nothing landing when nothing was fetched extra, and a new Version dropping that version's read-aheads and cache | Logic |
 | STREAM-5 | A partial call at the Download limit | Logic |
 | STREAM-6 | One file read by two readers at once | Live |
-| STREAM-7 | A POSIX reader streams a large file from MEGA through `fetchPartialContents`, untested until Kumo Dev runs it | Live |
+| STREAM-7 | A POSIX reader streams a large file from MEGA through `fetchPartialContents`, mpv starts the sample video within seconds, and the Streaming row shows with no history | Live |
+
+STREAM-6 and STREAM-7 ran live on 2026-11-18 (`build/live/2026-11-18T04-16-36Z-live`). What they settled:
+
+- STREAM-6: two `dd` readers of `/Videos/large-test-pattern.mp4` at 100 MiB and 300 MiB at once each got their 4 MiB, and a second read of the same range returned the same bytes. The window log held `fetchPartialContents` requests, no `fetchContents` and no `materializationFailed`, and the file stayed a Placeholder. The run took the partial path, not fileproviderd's whole-file fallback.
+- STREAM-7: the POSIX reader and mpv streamed the same file through `fetchPartialContents` only; `kumo-window.log` held 3 partial requests, 0 whole `fetchContents` requests and 2 served ranges. mpv reached its first decoded frame in 3.0 s. Transfers showed one row, "Streaming", with the Account and 17 MB fetched, no Cancel, and the row went 30 seconds after the last call with no history entry.
+- The SDK can end one `startStreaming` read with `API_EINCOMPLETE` (a dropped connection). Kumo retries that read up to three times before failing the calls; one earlier run lost a reader to such an error before the retry existed, and the two passing runs needed none.
 
 ### GFX: the graphics processor
 
@@ -552,6 +558,7 @@ From [Sign in to MEGA through Kumo's MEGA protocol](https://github.com/ranokay/k
 | MEGA-21 | A server-side copy resolves the file it replaces by name when it commits: under an existing file's name it becomes that file's new Version, and under a free name it is a new file with no Version chain. A local file's fingerprint is its node's. | Logic, SDK |
 | MEGA-22 | A file's Versions, current first: versioning on keeps the earlier node behind the current one; versioning off replaces the current node and moves the Versions it already held under the replacement, so a file that had a chain still lists them; and a file with one Version lists only itself. | Logic, SDK |
 | MEGA-23 | A two-factor Account refuses a sign-in without a code and a wrong code, and signs in with the right one; no Session exists until then | Logic |
+| MEGA-24 | `startStreaming` reads deliver exactly the range's bytes in file order, and a range past the file's end fails instead of answering | Logic, SDK |
 
 MEGA-23 runs against the fake only. Both test accounts have two-factor off, and turning it on is a change to the accounts, not to this repository, so the SDK adapter has no row for it. `docs/research/mega-two-factor.md` records a probe with a dummy pin on an Account without two-factor, the adapter's mapping of each MEGA answer, and the wrong-code half that stays unverified until a test account has two-factor on.
 

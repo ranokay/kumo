@@ -25,6 +25,15 @@ struct FakeThumbnailOptions: Sendable {
   var holdsCall = false
 }
 
+/// One partial call the fake app received.
+struct RecordedPartial: Sendable, Equatable {
+  let id: UUID
+  let item: String
+  let offset: Int64
+  let length: Int64
+  let alignment: Int64
+}
+
 struct RecordedCreation: Sendable, Equatable {
   let id: UUID
   let domain: String

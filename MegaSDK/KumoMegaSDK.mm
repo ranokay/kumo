@@ -90,6 +90,11 @@ struct KumoMegaClientState {
   /// caller chose. A newer save cancels the older run through this map.
   std::mutex uploadsMutex;
   std::map<uint64_t, std::shared_ptr<mega::MegaCancelToken>> uploads;
+  /// The SDK transfer tag of each streamed read, keyed by the caller's run
+  /// identifier. `startStreaming` has no cancel token, so a cancel finds the
+  /// read by its tag once the SDK thread started it.
+  std::mutex streamsMutex;
+  std::map<std::string, int> streamTags;
   /// The listener that reports downloads the SDK resumed after a restart.
   /// It must die after the MegaApi joins its worker thread, so `api` is
   /// declared last.
@@ -430,6 +435,65 @@ class KumoTransferListener : public mega::MegaTransferListener {
  private:
   Start start_;
   Progress progress_;
+  Finish finish_;
+};
+
+/// Delivers one streamed read's buffers. The SDK calls `onTransferData` on its
+/// thread and waits, so the block must not block; the position starts at the
+/// read's offset and follows the buffers in file order
+/// (`docs/research/mega-streaming.md`).
+class KumoStreamListener : public mega::MegaTransferListener {
+ public:
+  using Start = void (^)(int tag);
+  using Data = BOOL (^)(long long offset, NSData *data);
+  using Finish = void (^)(mega::MegaTransfer *transfer, mega::MegaError *error);
+
+  KumoStreamListener(long long position, Start start, Data data, Finish finish)
+      : position_(position),
+        start_([start copy]),
+        data_([data copy]),
+        finish_([finish copy]) {}
+
+  void onTransferStart(mega::MegaApi *, mega::MegaTransfer *transfer) override {
+    Start start = start_;
+    if (start) {
+      @autoreleasepool {
+        start(transfer->getTag());
+      }
+    }
+  }
+
+  bool onTransferData(
+      mega::MegaApi *, mega::MegaTransfer *, char *buffer, size_t size) override {
+    Data data = data_;
+    if (!data) {
+      return false;
+    }
+    const long long offset = position_;
+    position_ += static_cast<long long>(size);
+    @autoreleasepool {
+      return data(offset, [NSData dataWithBytes:buffer length:size]);
+    }
+  }
+
+  void onTransferFinish(mega::MegaApi *, mega::MegaTransfer *transfer,
+                        mega::MegaError *error) override {
+    Finish finish = finish_;
+    start_ = nil;
+    data_ = nil;
+    finish_ = nil;
+    if (finish) {
+      @autoreleasepool {
+        finish(transfer, error);
+      }
+    }
+    delete this;
+  }
+
+ private:
+  long long position_;
+  Start start_;
+  Data data_;
   Finish finish_;
 };
 
@@ -1779,6 +1843,71 @@ NSString *KumoUserAgent() {
   // The shared_ptr keeps the token alive even if the finish block erases it
   // before cancel() returns.
   token->cancel();
+}
+
+- (void)startStreamingOfNode:(uint64_t)handle
+                      offset:(long long)offset
+                      length:(long long)length
+                  identifier:(NSString *)identifier
+                        data:(BOOL (^)(long long, NSData *))data
+                  completion:(void (^)(KumoMegaFailure *_Nullable))completion {
+  std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
+  KumoMegaFailure *notReady = KumoReadFailure(api.get());
+  if (notReady) {
+    completion(notReady);
+    return;
+  }
+  std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
+  if (!node || node->isFolder()) {
+    completion(KumoFailure(KumoMegaClientCodeNodeNotFound, @"The file is not in the tree"));
+    return;
+  }
+
+  KumoMegaClientState *state = _state.get();
+  const std::string runID(identifier.UTF8String);
+  auto *listener = new KumoStreamListener(
+      offset,
+      ^(int tag) {
+        std::lock_guard<std::mutex> lock(state->streamsMutex);
+        state->streamTags[runID] = tag;
+      },
+      ^BOOL(long long position, NSData *bytes) {
+        return data ? data(position, bytes) : NO;
+      },
+      ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
+        {
+          std::lock_guard<std::mutex> lock(state->streamsMutex);
+          auto it = state->streamTags.find(runID);
+          if (it != state->streamTags.end() && transfer && it->second == transfer->getTag()) {
+            state->streamTags.erase(it);
+          }
+        }
+        KumoMegaFailure *failure = nil;
+        if (transfer && transfer->getState() == mega::MegaTransfer::STATE_CANCELLED) {
+          failure = KumoFailure(KumoMegaClientCodeCancelled, @"Stream cancelled");
+        } else {
+          failure = KumoFailureFromError(error);
+        }
+        completion(failure);
+      });
+  api->startStreaming(node.get(), offset, length, listener);
+}
+
+- (void)cancelStreamingWithIdentifier:(NSString *)identifier {
+  KumoMegaClientState *state = _state.get();
+  int tag = 0;
+  {
+    std::lock_guard<std::mutex> lock(state->streamsMutex);
+    auto it = state->streamTags.find(identifier.UTF8String);
+    if (it == state->streamTags.end()) {
+      return;
+    }
+    tag = it->second;
+  }
+  std::shared_ptr<mega::MegaApi> api = KumoApi(state);
+  if (api) {
+    api->cancelTransferByTag(tag);
+  }
 }
 
 - (void)setResumedDownloadHandler:(void (^)(NSString *, uint64_t, long long, BOOL,

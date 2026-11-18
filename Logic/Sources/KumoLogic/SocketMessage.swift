@@ -14,6 +14,20 @@ public enum SocketRequest: Sendable, Equatable {
   case fetchContents(id: UUID, domain: String, item: String)
   /// The system cancelled the call `id`; the app cancels its download.
   case cancelFetch(id: UUID, domain: String, item: String)
+  /// The system asks for part of a file. The app answers from a read-ahead
+  /// with a clone of the streamed cache and the range to take from it
+  /// (ADR-0018).
+  case fetchPartialContents(
+    id: UUID,
+    domain: String,
+    item: String,
+    offset: Int64,
+    length: Int64,
+    alignment: Int64
+  )
+  /// The system cancelled the partial call `id`; its read-ahead stops and
+  /// lands.
+  case cancelPartialContents(id: UUID, domain: String, item: String)
   /// The extension asks the app for one image per item, as Finder's
   /// `fetchThumbnails` call named them. The app fetches them together and
   /// answers with MEGA's bytes, or with no image for a file MEGA has none for
@@ -261,6 +275,9 @@ public enum SocketAnswer: Sendable, Equatable {
   /// handle is the downloaded version, which can be older than the row by the
   /// time the call ends.
   case contents(id: UUID, path: String, handle: String)
+  /// A partial call's clone of the streamed cache and the range to take from
+  /// it, in the bytes' content version.
+  case partialContents(id: UUID, path: String, offset: Int64, length: Int64, handle: String)
   case cancelled(id: UUID)
   case failure(id: UUID, reason: String)
   /// One image per item the call named, in the order it named them.
@@ -308,6 +325,8 @@ extension SocketRequest {
     case .appDescription(let id),
       .fetchContents(let id, _, _),
       .cancelFetch(let id, _, _),
+      .fetchPartialContents(let id, _, _, _, _, _),
+      .cancelPartialContents(let id, _, _),
       .fetchThumbnails(let id, _, _),
       .cancelThumbnails(let id, _),
       .beginCreation(let id, _, _, _, _, _, _),
@@ -325,6 +344,8 @@ extension SocketRequest {
     case .appDescription: return "appDescription"
     case .fetchContents: return "fetchContents"
     case .cancelFetch: return "cancelFetch"
+    case .fetchPartialContents: return "fetchPartialContents"
+    case .cancelPartialContents: return "cancelPartialContents"
     case .fetchThumbnails: return "fetchThumbnails"
     case .cancelThumbnails: return "cancelThumbnails"
     case .beginCreation: return "beginCreation"

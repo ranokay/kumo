@@ -290,6 +290,9 @@ extension AccountEngine {
     #if KUMO_DEBUG
       stopPoints.releaseAll()
     #endif
+    // Stop the read-aheads and delete their caches before the SDK goes, so a
+    // quit never leaves streamed bytes behind (ADR-0018).
+    await streaming.deleteAllCaches()
     await uploads.cancelPublications()
     await uploads.stopObserving()
     // The SDK is going away, so no `NULL` will end a reload still awaited.

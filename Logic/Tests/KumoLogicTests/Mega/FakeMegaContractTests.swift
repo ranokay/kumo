@@ -48,6 +48,12 @@ struct FakeMegaContractTests {
     await MegaContract.fetchReportsProgressAndReadsTree(context(for: fixture))
   }
 
+  /// MEGA-24: startStreaming reads.
+  @Test(arguments: MegaFixtures.all)
+  func streamsRanges(fixture: MegaFixture) async {
+    await MegaContract.streamsRanges(context(for: fixture))
+  }
+
   @Test(arguments: MegaFixtures.all)
   func accountDetails(fixture: MegaFixture) async {
     await MegaContract.accountDetails(context(for: fixture))

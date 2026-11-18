@@ -1,0 +1,182 @@
+@preconcurrency import FileProvider
+import Foundation
+import KumoLogic
+import Testing
+
+/// The extension's half of ADR-0018: a partial call forwards to the app and
+/// hands the system the app's clone and range; a cancel and a failure answer
+/// the codes the system expects.
+@Suite("Extension partial contents")
+struct PartialContentsTests {
+  @Test("STREAM: a partial call forwards and answers the app's range")
+  func forwardsAPartialCall() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: staged,
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { server.stop() }
+
+    let expectation = PartialExpectation()
+    _ = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      version: nil,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 16384, length: 16384),
+      aligningTo: 16384,
+      options: []
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(expectation.wait())
+    #expect(expectation.error == nil)
+    #expect(expectation.url?.lastPathComponent == staged.lastPathComponent)
+    #expect(expectation.range == NSRange(location: 16384, length: 16384))
+    #expect(expectation.item?.itemIdentifier.rawValue == fixture.fileIdentifier.hex)
+    let request = try #require(server.partialRequests.first)
+    #expect(server.partialRequests.count == 1)
+    #expect(request.item == fixture.fileIdentifier.hex)
+    #expect(request.offset == 16384)
+    #expect(request.length == 16384)
+    #expect(request.alignment == 16384)
+  }
+
+  @Test("STREAM: a cancelled partial call ends with NSUserCancelledError and tells the app")
+  func aCancelledPartialCallEndsCancelled() async throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: staged,
+      handle: fixture.file.handle,
+      holds: true
+    )
+    defer { server.stop() }
+
+    let expectation = PartialExpectation()
+    let progress = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      version: nil,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 0, length: 16384),
+      aligningTo: 16384,
+      options: []
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(server.waitUntilHeld())
+    progress.cancel()
+
+    #expect(expectation.wait())
+    let error = try #require(expectation.error as NSError?)
+    #expect(error.code == NSUserCancelledError)
+    #expect(await poll { server.partialCancels == 1 })
+  }
+
+  @Test("STREAM: the app's failure answers serverUnreachable with Kumo's reason")
+  func aFailedPartialCallAnswersServerUnreachable() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: staged,
+      handle: fixture.file.handle,
+      options: FakeExtensionOptions(answersFailure: true)
+    )
+    defer { server.stop() }
+
+    let expectation = PartialExpectation()
+    _ = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      version: nil,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 0, length: 16384),
+      aligningTo: 16384,
+      options: []
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(expectation.wait())
+    let error = try #require(expectation.error as NSError?)
+    #expect(error.domain == NSFileProviderErrorDomain)
+    #expect(error.code == NSFileProviderError.serverUnreachable.rawValue)
+    #expect(error.userInfo[NSLocalizedFailureReasonErrorKey] as? String == "no MEGA")
+  }
+
+  private func poll(timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+  }
+}
+
+/// The partial completion handler's values, boxed for the fetch's queue.
+nonisolated final class PartialExpectation: @unchecked Sendable {
+  private let semaphore = DispatchSemaphore(value: 0)
+  private let lock = NSLock()
+  private var storedURL: URL?
+  private var storedItem: (any NSFileProviderItem)?
+  private var storedRange = NSRange()
+  private var storedFlags: NSFileProviderMaterializationFlags = []
+  private var storedError: (any Error)?
+
+  var url: URL? {
+    lock.lock()
+    defer { lock.unlock() }
+    return storedURL
+  }
+
+  var item: (any NSFileProviderItem)? {
+    lock.lock()
+    defer { lock.unlock() }
+    return storedItem
+  }
+
+  var range: NSRange {
+    lock.lock()
+    defer { lock.unlock() }
+    return storedRange
+  }
+
+  var flags: NSFileProviderMaterializationFlags {
+    lock.lock()
+    defer { lock.unlock() }
+    return storedFlags
+  }
+
+  var error: (any Error)? {
+    lock.lock()
+    defer { lock.unlock() }
+    return storedError
+  }
+
+  func finish(
+    url: URL?,
+    item: (any NSFileProviderItem)?,
+    range: NSRange,
+    flags: NSFileProviderMaterializationFlags,
+    error: (any Error)?
+  ) {
+    lock.lock()
+    storedURL = url
+    storedItem = item
+    storedRange = range
+    storedFlags = flags
+    storedError = error
+    lock.unlock()
+    semaphore.signal()
+  }
+
+  func wait(timeout: TimeInterval = 40) -> Bool {
+    semaphore.wait(timeout: .now() + timeout) == .success
+  }
+}
