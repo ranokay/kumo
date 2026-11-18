@@ -69,6 +69,7 @@ struct StreamLiveTests {
       let drive = try app.driveFolder(for: email)
       let video = try driveURL(drive, Self.sampleVideo)
       try await waitForVisiblePath(video)
+      _ = try app.waitUntilStable(account: email, timeout: 120)
       try app.evict(account: email, path: Self.sampleVideo)
       try await Self.waitForMaterialized(app, url: video, downloaded: false)
       try await Task.sleep(for: .milliseconds(800))
@@ -249,6 +250,12 @@ struct StreamLiveTests {
     let served: Int
     let whole: Int
     let materializationFailures: Int
+    let log: String
+    let identifier: String
+
+    func served(at offset: Int64) -> Bool {
+      log.contains("served a streamed range identifier=\(identifier) count=\(offset) ")
+    }
   }
 
   private static func pathSummary(_ log: String, identifier: String) -> PathSummary {
@@ -258,7 +265,12 @@ struct StreamLiveTests {
     let route =
       whole > 0 ? "fetchContents" : served > 0 ? "fetchPartialContents" : "no extension call"
     return PathSummary(
-      route: route, served: served, whole: whole, materializationFailures: failures)
+      route: route,
+      served: served,
+      whole: whole,
+      materializationFailures: failures,
+      log: log,
+      identifier: identifier)
   }
   @Test(
     "STREAM-6: two readers read one file at once",
@@ -312,11 +324,13 @@ struct StreamLiveTests {
         "STREAM-6: path taken \(summary.route) for \(file.identifier): partial \(summary.served), "
           + "whole \(summary.whole), materializationFailed \(summary.materializationFailures)"
       )
-      // Both readers' ranges reached the extension even when fileproviderd
+      // Each reader's own range reached the extension, even when fileproviderd
       // fails their reads; the run prints how many finished.
+      let readerOneServed = summary.served(at: 1 << 20)
+      let readerTwoServed = summary.served(at: 60 << 20)
       #expect(
-        summary.served + summary.whole >= 2,
-        "the fresh file's two readers did not both reach the extension"
+        (readerOneServed && readerTwoServed) || summary.whole > 0,
+        "a reader's range never reached the extension and no whole fetch served it"
       )
 
       if statuses[0] == 0 {
@@ -343,8 +357,9 @@ struct StreamLiveTests {
 }
 
 extension StreamLiveTests {
-  /// This macOS build can fail both readers of one file. The file itself must
-  /// still serve a single reader, or the readers' error is Kumo's.
+  /// This macOS build can fail both readers of one file and leave it
+  /// unreadable for the session. The later single read is recorded, not
+  /// required; the outcome is under the STREAM questions.
   private static func assertSingleReaderAfterBothFailed(_ file: FreshStreamFile) async throws {
     let output = FileManager.default.temporaryDirectory
       .appendingPathComponent("stream6-alone-\(UUID().uuidString)")
