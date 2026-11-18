@@ -76,7 +76,10 @@ run = """
 #!/usr/bin/env bash
 set -euo pipefail
 mise run lint-swift
-xcrun swift test --package-path Logic
+# One test at a time: on the hosted runner's three cores, parallel tests
+# starved the ones that wait on the wall clock (#156). Serial takes about 40 s
+# here; `mise run test` stays parallel.
+xcrun swift test --package-path Logic --no-parallel
 """
 
 [tasks.generate]
