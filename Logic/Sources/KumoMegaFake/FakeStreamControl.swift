@@ -26,6 +26,11 @@ public final class FakeStreamControl: Sendable {
     var started = 0
     /// Reads a test asked to fail, by handle and starting offset.
     var failedReads: [(handle: MegaHandle, offset: Int64)] = []
+    /// The buffer size a read delivers, so a test can use sizes that are not
+    /// a multiple of the system's alignment.
+    var chunkBytes: Int64 = 1 << 20
+    /// A pause between buffers, so a test can stop a read mid-way.
+    var chunkPacingMilliseconds = 0
   }
 
   private let state = Mutex(State())
@@ -149,6 +154,22 @@ public final class FakeStreamControl: Sendable {
   /// The most reads of `handle` that ran at once.
   public func maxConcurrentStreams(for handle: MegaHandle) -> Int {
     state.withLock { $0.maximumByHandle[handle] ?? 0 }
+  }
+
+  public func setChunkBytes(_ bytes: Int64) {
+    state.withLock { $0.chunkBytes = max(1, bytes) }
+  }
+
+  public func setChunkPacing(milliseconds: Int) {
+    state.withLock { $0.chunkPacingMilliseconds = max(0, milliseconds) }
+  }
+
+  var chunkBytes: Int64 {
+    state.withLock { $0.chunkBytes }
+  }
+
+  var chunkPacingMilliseconds: Int {
+    state.withLock { $0.chunkPacingMilliseconds }
   }
 
   public func isHeld(_ handle: MegaHandle) -> Bool {

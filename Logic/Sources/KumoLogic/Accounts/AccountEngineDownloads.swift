@@ -16,6 +16,7 @@ extension AccountEngine {
     guard let row = try reader.item(item) else {
       throw DownloadFailure.itemMissing
     }
+    logger?.info("downloaded a whole file", .identifier(item.hex))
     return try await downloads.download(
       item: item,
       call: call,

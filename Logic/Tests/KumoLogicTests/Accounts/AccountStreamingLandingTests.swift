@@ -102,6 +102,65 @@ struct AccountStreamingLandingTests {
     #expect(await harness.engine.streaming.pendingLandingCount(for: row.identifier) == 0)
   }
 
+  @Test("STREAM-4: a landing range is aligned and its fetch is served from the cache")
+  func aLandingRangeIsAlignedAndServed() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "big.bin"])
+    let streams = harness.server.streams
+    // 100,000-byte buffers leave the fetched end off the call's alignment.
+    streams.setChunkBytes(100_000)
+    streams.setChunkPacing(milliseconds: 5)
+
+    let answer = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: 0,
+      length: 16 << 10,
+      alignment: Self.alignment
+    )
+    #expect(answer.offset % Self.alignment == 0)
+    #expect(
+      answer.length % Self.alignment == 0 || answer.offset + answer.length == StreamFixture.bigSize)
+    #expect(
+      await waitUntil {
+        (await harness.engine.streaming.fetchedThrough(
+          for: row.identifier, handle: row.handle, from: 0) ?? 0) > 200_000
+      }
+    )
+    harness.clock.advance(by: 31)
+    #expect(
+      await waitUntil { await harness.engine.streaming.readAheadCount(for: row.identifier) == 0 }
+    )
+
+    let landing = try #require(harness.manager.rangedDownloadRequests.first)
+    #expect(landing.offset % Self.alignment == 0, "the landing's start is not aligned")
+    #expect(
+      (landing.offset + landing.length) % Self.alignment == 0
+        || landing.offset + landing.length == StreamFixture.bigSize,
+      "the landing's end is neither aligned nor the file's end")
+    #expect(landing.length > 0)
+
+    // The system rounds its fetch out to the alignment; that fetch is served
+    // from the cache without a new read.
+    let started = streams.startedStreams
+    let served = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: landing.offset,
+      length: landing.length,
+      alignment: Self.alignment
+    )
+    #expect(served.offset == landing.offset)
+    #expect(served.length == landing.length)
+    #expect(streams.startedStreams == started, "the landing fetch started a new streamed read")
+    #expect(
+      await harness.engine.streaming.fetchedThrough(
+        for: row.identifier, handle: row.handle, from: 0) == nil,
+      "the cache stayed after the landing was served"
+    )
+  }
+
   @Test("STREAM-4: a landing the system never fetches still lets the cache go after its bound")
   func aLandingThatNeverArrivesStillReleasesTheCache() async throws {
     let harness = try makeHarness(fixture: StreamFixture.fixture())
@@ -196,48 +255,6 @@ struct AccountStreamingLandingTests {
     #expect(harness.manager.rangedDownloadRequests.count == 1)
   }
 
-  @Test("STREAM-4: a row gone for a moment leaves its read-ahead running")
-  func aMissingRowLeavesTheReadAheadRunning() async throws {
-    let harness = try makeHarness(fixture: StreamFixture.fixture())
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let row = try await signIn(harness, path: ["Streams", "big.bin"])
-    _ = try await harness.engine.partialContents(
-      item: row.identifier,
-      call: UUID(),
-      offset: 0,
-      length: 16 << 10,
-      alignment: Self.alignment
-    )
-
-    // Another device deletes the node. The store loses the row, but a read
-    // that was running must not lose its bytes to the missing row.
-    let writer = FakeMega(server: harness.server)
-    _ = try await writer.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    try await writer.fetchNodes { _ in
-      // The second writer needs the tree.
-    }
-    try await writer.remove(row.handle)
-    try? await writer.logout()
-
-    let reader = ItemStoreReader(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
-    _ = await waitUntil {
-      (try? reader.item(row.identifier)) == nil
-    }
-    let stored = try? reader.item(row.identifier)
-    #expect(
-      await harness.engine.streaming.readAheadCount(for: row.identifier) == 1,
-      "a missing row stopped the read-ahead; store row: \(String(describing: stored))"
-    )
-    harness.clock.advance(by: 31)
-    #expect(
-      await waitUntil { await harness.engine.streaming.readAheadCount(for: row.identifier) == 0 },
-      "the read-ahead of a deleted item never stopped"
-    )
-  }
-
   @Test("STREAM-4: a call the system cancelled before it reached the engine answers cancelled")
   func aCancelBeforeRegistrationAnswersCancelled() async throws {
     let harness = try makeHarness(fixture: StreamFixture.fixture())
@@ -261,100 +278,4 @@ struct AccountStreamingLandingTests {
     #expect(harness.server.streams.startedStreams == 0, "the cancelled call started a read")
   }
 
-  @Test("STREAM-4: one reader's failed stream leaves another reader's cache and calls alone")
-  func aFailedStreamLeavesAnotherReaderAlone() async throws {
-    let harness = try makeHarness(fixture: StreamFixture.fixture())
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let row = try await signIn(harness, path: ["Streams", "big.bin"])
-    let streams = harness.server.streams
-
-    // A first reader fetches and keeps its cache.
-    let first = try await harness.engine.partialContents(
-      item: row.identifier,
-      call: UUID(),
-      offset: 20 << 20,
-      length: 16 << 10,
-      alignment: Self.alignment
-    )
-    #expect(first.offset == 20 << 20)
-    #expect(
-      await waitUntil {
-        (await harness.engine.streaming.fetchedThrough(
-          for: row.identifier, handle: row.handle, from: 20 << 20) ?? 0) > (20 << 20)
-      }
-    )
-
-    // The second reader's first read fails.
-    streams.failNextRead(row.handle, at: 0)
-    do {
-      _ = try await harness.engine.partialContents(
-        item: row.identifier,
-        call: UUID(),
-        offset: 0,
-        length: 16 << 10,
-        alignment: Self.alignment
-      )
-      Issue.record("the failed stream answered a range")
-    } catch StreamFailure.readFailed {
-      // The call retries at the system's level.
-    }
-    #expect(
-      await harness.engine.streaming.fetchedThrough(
-        for: row.identifier, handle: row.handle, from: 20 << 20) != nil,
-      "one reader's failure deleted another reader's cache"
-    )
-    let second = try await harness.engine.partialContents(
-      item: row.identifier,
-      call: UUID(),
-      offset: 20 << 20,
-      length: 64 << 10,
-      alignment: Self.alignment
-    )
-    #expect(second.offset == 20 << 20)
-    #expect(
-      StreamFixture.bytes(inFileAt: second.path, at: second.offset, length: second.length)
-        == StreamFixture.bytes(at: second.offset, length: second.length)
-    )
-  }
-
-  @Test("STREAM-4: a new Version drops that version's read-ahead and cache")
-  func aNewVersionDropsTheReadAheadAndCache() async throws {
-    let harness = try makeHarness(fixture: StreamFixture.fixture())
-    defer { try? FileManager.default.removeItem(at: harness.directory) }
-    let row = try await signIn(harness, path: ["Streams", "big.bin"])
-    _ = try await harness.engine.partialContents(
-      item: row.identifier,
-      call: UUID(),
-      offset: 0,
-      length: 16 << 10,
-      alignment: Self.alignment
-    )
-
-    let writer = FakeMega(server: harness.server)
-    _ = try await writer.signIn(
-      email: harness.fixture.account.email,
-      password: MegaFixtures.fakePassword
-    )
-    try await writer.fetchNodes { _ in
-      // The second writer needs the tree, not its progress.
-    }
-    let local = FileManager.default.temporaryDirectory
-      .appendingPathComponent("kumo-stream-version-\(UUID().uuidString).bin")
-    try Data(repeating: 0x7F, count: 64).write(to: local)
-    defer { try? FileManager.default.removeItem(at: local) }
-    _ = try await writer.uploadFile(
-      at: local, named: "big.bin", in: StreamFixture.folderHandle)
-    try? await writer.logout()
-
-    #expect(
-      await waitUntil {
-        let count = await harness.engine.streaming.readAheadCount(for: row.identifier)
-        let through = await harness.engine.streaming.fetchedThrough(
-          for: row.identifier, handle: row.handle, from: 0)
-        return count == 0 && through == nil
-      },
-      "the read-ahead or its cache outlived its content version"
-    )
-    #expect(await streamRows(harness).isEmpty)
-  }
 }

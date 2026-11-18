@@ -25,7 +25,8 @@ extension FakeMega {
       throw MegaError.mega(code: -13, message: "Incomplete")
     }
 
-    let chunk: Int64 = 1 << 20
+    let chunk = server.streams.chunkBytes
+    let pacing = server.streams.chunkPacingMilliseconds
     var delivered: Int64 = 0
     while delivered < length {
       if await server.streams.waitIfHeld(handle, token: token) { throw MegaError.cancelled }
@@ -41,6 +42,9 @@ extension FakeMega {
         throw MegaError.cancelled
       }
       delivered += step
+      if pacing > 0 {
+        try? await Task.sleep(for: .milliseconds(pacing))
+      }
       await Task.yield()
     }
   }

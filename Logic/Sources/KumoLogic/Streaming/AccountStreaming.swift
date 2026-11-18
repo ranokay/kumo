@@ -68,9 +68,23 @@ struct StreamReadAhead {
   let mega: any MegaProtocol
   var lastCallAt: Date
   var lastReturnedEnd: Int64
+  /// The alignment of the latest call, which sets the range's two ends.
+  var alignment: Int64
   var activeCalls: Set<UUID> = []
   var pump: Task<Void, Never>?
   var watchdog: Task<Void, Never>?
+}
+
+/// What answering one call needs, so its signature stays short.
+struct StreamAnswerPlan: Sendable {
+  let id: UUID
+  let call: UUID
+  let item: ItemIdentifier
+  let handle: MegaHandle
+  let cache: StreamCache
+  let range: Range<Int64>
+  let size: Int64
+  let alignment: Int64
 }
 
 /// What one pump of a read-ahead needs, so its signature stays short.
@@ -110,6 +124,9 @@ public actor AccountStreaming {
   /// How long a stopped read-ahead's cache waits for the system's landing
   /// fetch before it goes anyway.
   static let landingLifetime: TimeInterval = 60
+  /// How many times one buffered read is tried again when the SDK ends it
+  /// early.
+  static let streamRetries = 2
 
   let domainIdentifier: String
   let cacheDirectory: URL
@@ -194,67 +211,24 @@ public actor AccountStreaming {
         handle: row.handle,
         size: size,
         range: range,
+        alignment: max(alignment, 1),
         mega: mega
       )
     }
     guard readAheads[id] != nil else { throw StreamFailure.stopped }
     order.removeAll { $0 == id }
     order.append(id)
-    readAheads[id]?.lastCallAt = clock.now
-    readAheads[id]?.activeCalls.insert(call)
-    readAheads[id]?.window.extend(to: min(range.upperBound + Self.windowBytes, size))
-    scheduleWatchdog(id)
-    defer { readAheads[id]?.activeCalls.remove(call) }
-    // A small file's range is already 0..<size, so its call waits for the
-    // whole file; a larger one waits for its own range.
-    let waitRange = range
-
-    do {
-      try await CompletionRace.wait(timeout: Self.callTimeout, clock: clock) {
-        try await cache.wait(until: waitRange, call: call)
-      }
-    } catch {
-      if readAheads[id] != nil {
-        // The call did reach the read-ahead, so its idle clock starts again
-        // and the read-ahead carries on (ADR-0018).
-        readAheads[id]?.lastCallAt = clock.now
-        scheduleWatchdog(id)
-      }
-      if let failure = error as? StreamCache.Failure {
-        switch failure {
-        case .cancelled: throw StreamFailure.cancelled
-        case .versionChanged:
-          // A cache closes for a new Version, and for a stopped read-ahead's
-          // last cache. Only the first is a Version change; a call that
-          // registers its waiter after an eviction must still retry.
-          throw readAheads[id] == nil ? StreamFailure.stopped : StreamFailure.versionChanged
-        case .readFailed: throw StreamFailure.readFailed
-        case .stopped: throw StreamFailure.stopped
-        }
-      }
-      throw StreamFailure.noProgress
-    }
-
-    let returnedEnd = min(max(cache.contiguousEnd(from: range.lowerBound), range.upperBound), size)
-    let path = try clone(cache: cache, range: range.lowerBound..<returnedEnd)
-    // Only a range the system actually received counts as returned, so a
-    // failed clone leaves its bytes for the landing.
-    if var updated = readAheads[id] {
-      updated.lastReturnedEnd = max(updated.lastReturnedEnd, returnedEnd)
-      readAheads[id] = updated
-    }
-    logger?.info(
-      "served a streamed range",
-      .identifier(item.hex),
-      .count(Int(range.lowerBound)),
-      .count(Int(returnedEnd - range.lowerBound))
-    )
-    return StreamedContents(
-      path: path,
-      offset: range.lowerBound,
-      length: returnedEnd - range.lowerBound,
-      handle: row.handle
-    )
+    return try await answerFromReadAhead(
+      StreamAnswerPlan(
+        id: id,
+        call: call,
+        item: item,
+        handle: row.handle,
+        cache: cache,
+        range: range,
+        size: size,
+        alignment: max(alignment, 1)
+      ))
   }
 
   /// The system cancelled `call`: its range fails as cancelled and the

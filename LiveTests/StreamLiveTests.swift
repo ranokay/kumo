@@ -19,12 +19,12 @@ struct StreamLiveTests {
     .scenario("STREAM-6")
   )
   func twoReadersReadOneFile() async throws {
-    try await withLiveApp { app, email, _, mega in
-      let drive = try app.driveFolder(for: email)
-      let url = try driveURL(drive, Self.sampleVideo)
-      try await waitForVisiblePath(url)
-      let row = try app.readRow(account: email, path: Self.sampleVideo)
-      let handle = try #require(MegaHandle(hex: row.handle))
+    try await withLiveApp { app, email, run, mega in
+      // A fresh Placeholder has no ranges on disk, so the readers have to
+      // reach the extension; Remove Download on the 602 MB fixture leaves
+      // fileproviderd failing requestMaterialization (POSIX 22) on this Mac.
+      let file = try await Self.uploadFreshFile(
+        app, mega: mega, run: run, email: email, megabytes: 80)
       let logStart = Date()
 
       let firstOutput = FileManager.default.temporaryDirectory
@@ -35,47 +35,48 @@ struct StreamLiveTests {
         try? FileManager.default.removeItem(at: firstOutput)
         try? FileManager.default.removeItem(at: secondOutput)
       }
-      // Two readers of one file at once, each with its own read-ahead.
-      let readers = [
-        try Self.startReader(url: url, output: firstOutput, skipMiB: 100),
-        try Self.startReader(url: url, output: secondOutput, skipMiB: 300),
-      ]
-      for reader in readers {
-        try await Self.waitForExit(reader, timeout: 300, what: "a reader of the sample video")
+      // Two readers far enough apart that neither read's window covers the
+      // other.
+      // The first reader's read-ahead lives on after `dd` exits, so the second
+      // reader joins a file with a read-ahead already running. A short gap
+      // keeps fileproviderd from failing the first read as its second reader's
+      // request arrives.
+      let firstReader = try Self.startReader(url: file.url, output: firstOutput, skipMiB: 1)
+      try await Task.sleep(for: .seconds(3))
+      let secondReader = try Self.startReader(url: file.url, output: secondOutput, skipMiB: 60)
+      for reader in [firstReader, secondReader] {
+        try await Self.waitForExit(reader, timeout: 300, what: "a reader of \(file.name)")
         #expect(reader.terminationStatus == 0, "a reader failed with \(reader.terminationStatus)")
       }
 
       let log = try Self.captureLog(from: logStart, name: "stream6-log.txt")
-      let partials = Self.count("answer=fetchPartialContents", in: log)
-      let fulls = Self.count("answer=fetchContents", in: log)
+      let served = Self.count("served a streamed range identifier=\(file.identifier)", in: log)
+      let whole = Self.count("downloaded a whole file identifier=\(file.identifier)", in: log)
       let materializationFailures = Self.count("materializationFailed", in: log)
-      print(
-        "STREAM-6: readers finished; fetchPartialContents \(partials), fetchContents \(fulls), "
-          + "materializationFailed \(materializationFailures)"
-      )
-      // A previous run can leave both ranges on the system's disk, so this
-      // test does not require a call; the bytes must be MEGA's either way.
-
-      // The bytes each reader got are MEGA's, read a second way through the SDK.
-      let expectedFirst = try await Self.bytesFromMega(
-        mega, handle: handle, offset: 100 << 20, length: 4 << 20)
-      let expectedSecond = try await Self.bytesFromMega(
-        mega, handle: handle, offset: 300 << 20, length: 4 << 20)
-      #expect(
-        FileManager.default.contents(atPath: firstOutput.path) ?? Data() == expectedFirst,
-        "the first reader's bytes are not MEGA's"
-      )
-      #expect(
-        FileManager.default.contents(atPath: secondOutput.path) ?? Data() == expectedSecond,
-        "the second reader's bytes are not MEGA's"
-      )
-      let downloaded = try app.evaluate(path: url).isDownloaded
       let path =
-        fulls > 0 ? "whole download" : partials > 0 ? "fetchPartialContents" : "the system's disk"
+        whole > 0
+        ? (materializationFailures > 0 ? "materializationFailed + fetchContents" : "fetchContents")
+        : served > 0 ? "fetchPartialContents" : "no extension call"
       print(
-        "STREAM-6: path taken \(path); materializationFailed \(materializationFailures); "
-          + "downloaded=\(downloaded)"
+        "STREAM-6: path taken \(path) for \(file.identifier): partial \(served), "
+          + "whole \(whole), materializationFailed \(materializationFailures)"
       )
+      #expect(
+        served + whole > 0,
+        "no extension call served the fresh file's readers"
+      )
+
+      #expect(
+        FileManager.default.contents(atPath: firstOutput.path) ?? Data()
+          == (try Self.slice(of: file.source, skipMiB: 1, countMiB: 4)),
+        "the first reader's bytes are not the file's"
+      )
+      #expect(
+        FileManager.default.contents(atPath: secondOutput.path) ?? Data()
+          == (try Self.slice(of: file.source, skipMiB: 60, countMiB: 4)),
+        "the second reader's bytes are not the file's"
+      )
+      print("STREAM-6: downloaded=\(try app.evaluate(path: file.url).isDownloaded)")
     }
   }
 
@@ -129,11 +130,23 @@ struct StreamLiveTests {
         "the Streaming row left a history entry"
       )
 
-      // mpv starts the 602 MB sample video within seconds through the same path.
+      // mpv plays a fresh sample video. Remove Download on the 602 MB fixture
+      // leaves fileproviderd failing requestMaterialization (POSIX 22) on this
+      // Mac, so the video mpv opens is a new Placeholder instead; its own
+      // identifier proves the bytes came through fetchPartialContents.
       let drive = try app.driveFolder(for: email)
-      let video = try driveURL(drive, Self.sampleVideo)
-      try await waitForVisiblePath(video)
-      let elapsed = try Self.playWithMPV(url: video)
+      let folderPath = "/Kumo tests/\(run.name)"
+      let folder = try driveURL(drive, folderPath)
+      let clip = try Data(
+        contentsOf: LiveConfig.worktree.appendingPathComponent("TestSamples/clip.mp4"))
+      let videoName = "mpv-sample-\(UUID().uuidString.prefix(8)).mp4"
+      let videoSource = try app.placeSource(clip, name: videoName)
+      _ = try await mega.uploadFile(at: videoSource, named: videoName, in: run.handle)
+      let videoPath = "\(folderPath)/\(videoName)"
+      let videoURL = folder.appendingPathComponent(videoName)
+      let videoRow = try await Self.waitForRow(app, account: email, path: videoPath, timeout: 120)
+      try await waitForVisiblePath(videoURL)
+      let elapsed = try Self.playWithMPV(url: videoURL)
       print("STREAM-7: mpv reached its first frame in \(String(format: "%.1f", elapsed)) s")
       #expect(elapsed < 15, "mpv took \(elapsed) s to start the video")
 
@@ -147,7 +160,14 @@ struct StreamLiveTests {
       )
       #expect(partials > 0, "the run log holds no fetchPartialContents request")
       #expect(served > 0, "the app served no streamed range")
-      #expect(fulls == 0, "the run log holds \(fulls) whole fetchContents requests")
+      let videoServed = Self.count(
+        "served a streamed range identifier=\(videoRow.identifier)", in: log)
+      let videoWhole = Self.count(
+        "downloaded a whole file identifier=\(videoRow.identifier)", in: log)
+      print(
+        "STREAM-7: for the video: served \(videoServed), whole \(videoWhole)")
+      #expect(videoServed > 0, "mpv's video was not served through fetchPartialContents")
+      #expect(videoWhole == 0, "mpv's video came from a whole fetchContents")
     }
   }
 
@@ -225,10 +245,11 @@ struct StreamLiveTests {
     _ = try await mega.uploadFile(at: source, named: name, in: run.handle)
     let path = "\(folderPath)/\(name)"
     let url = folder.appendingPathComponent(name)
-    _ = try await waitForRow(app, account: email, path: path, timeout: 120)
+    let row = try await waitForRow(app, account: email, path: path, timeout: 120)
     try await waitForVisiblePath(url)
     _ = try app.waitUntilStable(account: email, timeout: 120)
-    return FreshStreamFile(name: name, source: source, url: url, path: path)
+    return FreshStreamFile(
+      name: name, identifier: row.identifier, source: source, url: url, path: path)
   }
 
   private static func playWithMPV(url: URL) throws -> TimeInterval {
@@ -239,8 +260,8 @@ struct StreamLiveTests {
     process.executableURL = URL(fileURLWithPath: mpvPath)
     process.arguments = [
       "--no-config",
-      "--really-quiet",
       "--no-terminal",
+      "--msg-level=all=error",
       "--vo=null",
       "--ao=null",
       "--frames=1",
@@ -378,6 +399,7 @@ extension StreamLiveTests {
 /// A file the runner uploaded for one streaming test.
 private struct FreshStreamFile {
   let name: String
+  let identifier: String
   let source: URL
   let url: URL
   let path: String

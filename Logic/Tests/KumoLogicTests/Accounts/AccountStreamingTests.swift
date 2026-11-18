@@ -26,6 +26,9 @@ struct AccountStreamingTests {
     defer { try? FileManager.default.removeItem(at: harness.directory) }
     let row = try await signIn(harness, path: ["Streams", "big.bin"])
     let streams = harness.server.streams
+    // A buffer size that is not a multiple of the call's alignment, as the
+    // SDK's own buffers need not be.
+    streams.setChunkBytes(100_000)
     streams.hold(row.handle)
 
     let first = Task {
@@ -46,6 +49,10 @@ struct AccountStreamingTests {
     #expect(
       answer.length <= (16 << 20) + Self.alignment,
       "the read-ahead went more than 16 MiB past the last range")
+    #expect(answer.offset % Self.alignment == 0, "the answer's start is not aligned")
+    #expect(
+      answer.length % Self.alignment == 0 || answer.offset + answer.length == StreamFixture.bigSize,
+      "the answer's end is neither aligned nor the file's end")
     #expect(
       StreamFixture.bytes(inFileAt: answer.path, at: answer.offset, length: answer.length)
         == StreamFixture.bytes(at: answer.offset, length: answer.length),
@@ -74,6 +81,7 @@ struct AccountStreamingTests {
       second.length == window - (1 << 20),
       "the call returned \(second.length) bytes instead of everything fetched from its start"
     )
+    #expect(second.length % Self.alignment == 0, "the second answer's end is not aligned")
     #expect(
       StreamFixture.bytes(inFileAt: second.path, at: second.offset, length: second.length)
         == StreamFixture.bytes(at: second.offset, length: second.length)

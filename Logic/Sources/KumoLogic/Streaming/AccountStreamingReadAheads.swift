@@ -24,8 +24,20 @@ extension AccountStreaming {
       return lastBlockStart(size: size, alignment: alignment)..<size
     }
     let start = max(0, (offset / alignment) * alignment)
-    let end = min(max(offset + length, start + 1), size)
-    return start..<end
+    let requested = max(offset + length, start + 1)
+    // The system asks for a range whose length is a multiple of the
+    // alignment, except at the end of the file
+    // (`NSFileProviderReplicatedExtension.h`, the fetchPartialContents doc).
+    let aligned = ((requested + alignment - 1) / alignment) * alignment
+    return start..<min(aligned, size)
+  }
+
+  /// The end the system accepts for a fetched range: a multiple of the call's
+  /// alignment, or the file's size at EOF.
+  static func alignedEnd(_ fetched: Int64, alignment: Int64, size: Int64) -> Int64 {
+    let value = min(fetched, size)
+    guard value < size, alignment > 1 else { return value }
+    return (value / alignment) * alignment
   }
 
   static func lastBlockStart(size: Int64, alignment: Int64) -> Int64 {
@@ -58,6 +70,7 @@ extension AccountStreaming {
     handle: MegaHandle,
     size: Int64,
     range: Range<Int64>,
+    alignment: Int64,
     mega: any MegaProtocol
   ) throws -> UUID {
     let cache = try cache(for: item, handle: handle, size: size)
@@ -77,7 +90,8 @@ extension AccountStreaming {
       token: token,
       mega: mega,
       lastCallAt: clock.now,
-      lastReturnedEnd: regionStart
+      lastReturnedEnd: regionStart,
+      alignment: alignment
     )
     let plan = StreamPumpPlan(
       id: id,
@@ -100,6 +114,7 @@ extension AccountStreaming {
   /// hold eight stream reads of the SDK's sixteen
   /// (`docs/research/mega-streaming.md`).
   func pump(_ plan: StreamPumpPlan, mega: any MegaProtocol) async {
+    var attempts = 0
     while !plan.window.isStopped {
       let fetched = plan.cache.contiguousEnd(from: plan.regionStart)
       let target = min(plan.window.target, plan.size)
@@ -115,8 +130,23 @@ extension AccountStreaming {
           guard !plan.window.isStopped else { return false }
           return plan.cache.append(chunk)
         }
+        attempts = 0
       } catch {
         guard !plan.window.isStopped else { return }
+        // The SDK can end one read with API_EINCOMPLETE while MEGA is busy;
+        // MEGA's URLs stay cached for minutes, so the same range is read
+        // again before the reader is given up on.
+        if attempts < Self.streamRetries {
+          attempts += 1
+          logger?.info(
+            "retrying a streamed read",
+            .identifier(plan.handle.hex),
+            .count(Int(fetched)),
+            .count(attempts)
+          )
+          try? await Task.sleep(for: .milliseconds(300))
+          continue
+        }
         logger?.error(
           "a streamed read failed",
           .identifier(plan.handle.hex),
@@ -126,6 +156,75 @@ extension AccountStreaming {
         return
       }
     }
+  }
+
+  /// Registers a call on its read-ahead, waits for its range and answers the
+  /// clone. A range the call has not received after 30 seconds fails while the
+  /// read-ahead carries on (ADR-0018).
+  func answerFromReadAhead(_ plan: StreamAnswerPlan) async throws -> StreamedContents {
+    let id = plan.id
+    let call = plan.call
+    let range = plan.range
+    let size = plan.size
+    let alignment = plan.alignment
+    readAheads[id]?.lastCallAt = clock.now
+    readAheads[id]?.alignment = alignment
+    readAheads[id]?.activeCalls.insert(call)
+    readAheads[id]?.window.extend(to: min(range.upperBound + Self.windowBytes, size))
+    scheduleWatchdog(id)
+    defer { readAheads[id]?.activeCalls.remove(call) }
+
+    do {
+      try await CompletionRace.wait(timeout: Self.callTimeout, clock: clock) {
+        try await plan.cache.wait(until: range, call: call)
+      }
+    } catch {
+      if readAheads[id] != nil {
+        // The call did reach the read-ahead, so its idle clock starts again.
+        readAheads[id]?.lastCallAt = clock.now
+        scheduleWatchdog(id)
+      }
+      if let failure = error as? StreamCache.Failure {
+        switch failure {
+        case .cancelled: throw StreamFailure.cancelled
+        case .versionChanged:
+          // A cache closes for a new Version, and for a stopped read-ahead's
+          // last cache. Only the first is a Version change.
+          throw readAheads[id] == nil ? StreamFailure.stopped : StreamFailure.versionChanged
+        case .readFailed: throw StreamFailure.readFailed
+        case .stopped: throw StreamFailure.stopped
+        }
+      }
+      throw StreamFailure.noProgress
+    }
+
+    let returnedEnd = max(
+      Self.alignedEnd(
+        plan.cache.contiguousEnd(from: range.lowerBound),
+        alignment: alignment,
+        size: size
+      ),
+      range.upperBound
+    )
+    let path = try clone(cache: plan.cache, range: range.lowerBound..<returnedEnd)
+    // Only a range the system received counts as returned, so a failed clone
+    // leaves its bytes for the landing.
+    if var updated = readAheads[id] {
+      updated.lastReturnedEnd = max(updated.lastReturnedEnd, returnedEnd)
+      readAheads[id] = updated
+    }
+    logger?.info(
+      "served a streamed range",
+      .identifier(plan.item.hex),
+      .count(Int(range.lowerBound)),
+      .count(Int(returnedEnd - range.lowerBound))
+    )
+    return StreamedContents(
+      path: path,
+      offset: range.lowerBound,
+      length: returnedEnd - range.lowerBound,
+      handle: plan.handle
+    )
   }
 
   func scheduleWatchdog(_ id: UUID, after delay: TimeInterval? = nil) {
@@ -179,13 +278,20 @@ extension AccountStreaming {
       readAhead.cache.fail(.versionChanged, calls: readAhead.activeCalls)
     }
     if land {
-      let fetched = readAhead.cache.contiguousEnd(from: readAhead.regionStart)
-      if fetched > readAhead.lastReturnedEnd {
+      // The system rounds its follow-up fetch out to the alignment, so the
+      // landing names the aligned range: its end rounds down, and nothing
+      // lands when that leaves no bytes.
+      let end = Self.alignedEnd(
+        readAhead.cache.contiguousEnd(from: readAhead.regionStart),
+        alignment: readAhead.alignment,
+        size: readAhead.size
+      )
+      if end > readAhead.lastReturnedEnd {
         await requestLanding(
           item: readAhead.item,
           handle: readAhead.handle,
           offset: readAhead.lastReturnedEnd,
-          length: fetched - readAhead.lastReturnedEnd
+          length: end - readAhead.lastReturnedEnd
         )
       }
     }
