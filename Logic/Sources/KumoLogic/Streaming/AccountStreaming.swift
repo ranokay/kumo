@@ -223,7 +223,11 @@ public actor AccountStreaming {
       if let failure = error as? StreamCache.Failure {
         switch failure {
         case .cancelled: throw StreamFailure.cancelled
-        case .versionChanged: throw StreamFailure.versionChanged
+        case .versionChanged:
+          // A cache closes for a new Version, and for a stopped read-ahead's
+          // last cache. Only the first is a Version change; a call that
+          // registers its waiter after an eviction must still retry.
+          throw readAheads[id] == nil ? StreamFailure.stopped : StreamFailure.versionChanged
         case .readFailed: throw StreamFailure.readFailed
         case .stopped: throw StreamFailure.stopped
         }
