@@ -309,11 +309,11 @@ struct StreamLiveTests {
       }
       let statuses = readers.map(\.terminationStatus)
       let errors = readers.map(Self.readerError)
-      // ADR-0018 expects a two-reader file to fall back to one whole download.
-      // macOS 27.2 fails one reader with ETIMEDOUT before calling the
-      // extension for the failed request; the other reader still gets its
-      // bytes. A future macOS that fixes this or changes the error shows up
-      // here.
+      // macOS 27.2 serves both readers' first ranges, then fileproviderd's
+      // update-item ends cannotMaterialize and one or both readers fail with
+      // ETIMEDOUT. The whole-file fallback is asked for only sometimes and has
+      // failed with errno 2 (#157). A future macOS that fixes this or changes
+      // the error shows up here.
       let readersThatSucceeded = statuses.count { $0 == 0 }
       for index in 0..<readers.count where statuses[index] != 0 {
         #expect(
@@ -330,7 +330,8 @@ struct StreamLiveTests {
           + "whole \(summary.whole), materializationFailed \(summary.materializationFailures)"
       )
       // Each reader's own range reached the extension, even when fileproviderd
-      // fails their reads; the run prints how many finished.
+      // fails their reads; the run prints how many finished. STREAM-6 tightens
+      // to both readers' bytes, or the served fallback, once #157 lands.
       let readerOneServed = summary.served(at: 1 << 20)
       let readerTwoServed = summary.served(at: 60 << 20)
       #expect(
