@@ -45,7 +45,7 @@ struct PartialContentsTests {
     #expect(request.alignment == 16384)
   }
 
-  @Test("STREAM-1: a partial answer presents the version the system asked for")
+  @Test("STREAM-8: a partial answer presents the version the system asked for")
   func aPartialAnswerPresentsTheRequestedVersion() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -58,9 +58,11 @@ struct PartialContentsTests {
     )
     defer { server.stop() }
     let presented = ItemPresentation.present(fixture.file)
+    // A metadata version the row does not carry now: the answer must still
+    // present the one the system asked for, or fileproviderd sees a change.
     let requested = NSFileProviderItemVersion(
       contentVersion: presented.contentVersion,
-      metadataVersion: presented.metadataVersion
+      metadataVersion: Data("an-older-metadata-version".utf8)
     )
 
     let expectation = PartialExpectation()
@@ -77,10 +79,14 @@ struct PartialContentsTests {
     #expect(expectation.wait())
     #expect(expectation.error == nil)
     let item = try #require(expectation.item)
-    #expect(item.itemVersion == requested, "the answer presented another version")
+    let version = try #require(item.itemVersion)
+    #expect(version == requested, "the answer presented another version")
+    #expect(
+      version.metadataVersion != presented.metadataVersion,
+      "the test asked for the version the row already carries")
   }
 
-  @Test("STREAM-1: a partial answer refuses a content version the store no longer holds")
+  @Test("STREAM-8: a partial answer refuses a content version the store no longer holds")
   func aPartialAnswerRefusesAnotherVersion() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -113,9 +119,10 @@ struct PartialContentsTests {
     let error = try #require(expectation.error as NSError?)
     #expect(error.domain == NSFileProviderErrorDomain)
     #expect(error.code == NSFileProviderError.versionNoLongerAvailable.rawValue)
+    #expect(server.partialRequests.isEmpty, "a refused version still reached the app")
   }
 
-  @Test("STREAM-1: a cancelled partial call ends with NSUserCancelledError and tells the app")
+  @Test("STREAM-8: a cancelled partial call ends with NSUserCancelledError and tells the app")
   func aCancelledPartialCallEndsCancelled() async throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }

@@ -52,6 +52,8 @@ struct StreamLiveTests {
         "STREAM-7: Streaming row account=\(streaming.account ?? "nil") name=\(live.name) "
           + "bytes=\(live.transferred) cancel=\(model.showsCancel)"
       )
+      // Evict right after the read-ahead's idle stop asks for its landing.
+      try await Self.assertReReadAfterRemoveDownload(app, account: email, file: file)
       let rowGone = try await Self.waitForRowToGo(
         app, account: email, name: name, timeout: 90)
       #expect(rowGone, "the Streaming row stayed 90 seconds after the last call")
@@ -60,9 +62,6 @@ struct StreamLiveTests {
         after.history.contains { $0.direction == .stream } == false,
         "the Streaming row left a history entry"
       )
-
-      // F5: stream, Remove Download, open it again.
-      try await Self.assertReReadAfterRemoveDownload(app, account: email, file: file)
 
       // mpv starts the 602 MB sample video within seconds through its own
       // identifier. Remove Download clears whatever an earlier run left.
@@ -384,7 +383,7 @@ extension StreamLiveTests {
   ) async throws {
     // The read-ahead stops 30 seconds after the last call and asks for its
     // landing; Remove Download right after that competes with the landing.
-    try await Task.sleep(for: .seconds(31))
+    try await Task.sleep(for: .seconds(30.2))
     try app.evict(account: account, path: file.path)
     try await waitForMaterialized(app, url: file.url, downloaded: false)
     let output = FileManager.default.temporaryDirectory

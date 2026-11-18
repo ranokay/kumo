@@ -56,6 +56,21 @@ extension KumoFileProviderExtension {
       completionHandler(nil, nil, NSRange(), [], NSFileProviderError(.serverUnreachable))
       return Progress()
     }
+    // The system asks for one content version so extents of two versions never
+    // meet in one file (`NSFileProviderReplicatedExtension.h:1298-1305`). A
+    // store that no longer holds it must say so before any bytes are cloned.
+    let presented = ItemPresentation.present(row)
+    if let requestedVersion, requestedVersion.contentVersion != presented.contentVersion {
+      logger.info(
+        "fetchPartialContents refused another version",
+        .identifier(item.hex),
+        .answer(Self.describe(requestedVersion)),
+        .answer(Self.describe(presented))
+      )
+      completionHandler(
+        nil, nil, NSRange(), [], NSFileProviderError(.versionNoLongerAvailable))
+      return Progress()
+    }
     return forwardPartialContents(
       row: row,
       item: item,
@@ -102,6 +117,22 @@ extension KumoFileProviderExtension {
         // content version the system holds (CONF-9).
         let presented = ItemPresentation.present(
           row, contentVersion: handle == row.handle ? nil : handle)
+        // The answer carries the version the system asked for, so it never
+        // sees the item as remotely changed between two extents
+        // (`NSFileProviderReplicatedExtension.h:1298-1305`). The row can move
+        // between the check above and this answer; then the clone is dropped
+        // and the version reported.
+        if let version, version.contentVersion != presented.contentVersion {
+          try? FileManager.default.removeItem(at: contents.path)
+          logger.info(
+            "fetchPartialContents refused a version that moved",
+            .identifier(item.hex),
+            .answer(Self.describe(version))
+          )
+          completion.call(
+            nil, nil, NSRange(), [], NSFileProviderError(.versionNoLongerAvailable))
+          return
+        }
         logger.info(
           "fetchPartialContents answered",
           .identifier(item.hex),
@@ -110,19 +141,6 @@ extension KumoFileProviderExtension {
           .answer(Self.describe(version)),
           .answer(Self.describe(presented))
         )
-        // The answer carries the version the system asked for. If the store
-        // no longer holds its content, the system must learn that rather than
-        // see the item as remotely changed (`NSFileProviderReplicatedExtension.h`).
-        if let version, version.contentVersion != presented.contentVersion {
-          logger.info(
-            "fetchPartialContents refused another version",
-            .identifier(item.hex),
-            .answer(Self.describe(version))
-          )
-          completion.call(
-            nil, nil, NSRange(), [], NSFileProviderError(.versionNoLongerAvailable))
-          return
-        }
         completion.call(
           contents.path,
           FileProviderItem(presented, version: version),
