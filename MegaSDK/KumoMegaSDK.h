@@ -206,14 +206,20 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
     NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
-/// MEGA's `login`. The session string is the value for `resumeWithSession:`.
+/// MEGA's `login`, or `multiFactorAuthLogin` when `code` is not empty. A
+/// two-factor Account answers a sign-in without a code with
+/// `API_EMFAREQUIRED` (-26), and MEGA's clients read `API_EMFAREQUIRED`,
+/// `API_EFAILED` (-5) and `API_EEXPIRED` (-8) after a two-factor login as a
+/// refused code (`docs/research/mega-two-factor.md`). The layer sends the code
+/// as given and decides nothing; the adapter maps the answer.
 - (void)signInWithEmail:(NSString *)email
                password:(NSString *)password
+                   code:(nullable NSString *)code
              completion:(void (^)(NSString *_Nullable session,
                                   KumoMegaAccount *_Nullable account,
                                   KumoMegaFailure *_Nullable failure))completion;
 
-/// MEGA's `fastLogin` with a session from `signInWithEmail:password:completion:`.
+/// MEGA's `fastLogin` with a session from `signInWithEmail:password:code:completion:`.
 /// Returns the Account's user handle; MEGA's email arrives with `fetchNodes`.
 - (void)resumeWithSession:(NSString *)session
                completion:(void (^)(uint64_t userHandle,

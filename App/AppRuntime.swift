@@ -12,11 +12,15 @@ final class AppRuntime: ObservableObject {
 
   @Published var status = "Starting"
   @Published var accounts: [AccountRecord] = []
-  @Published var signInEmail = ""
-  @Published var signInPassword = ""
-  @Published var signInError: String?
-  @Published var isSigningIn = false
-  @Published var progressText: String?
+  /// The sign-in window's fields and step. It is the only place the window's
+  /// password lives; a sign-in call in flight keeps its own copy until it
+  /// returns, and the form keeps the password only while an attempt still
+  /// needs it (see `SignInForm`).
+  @Published var signInForm = SignInForm()
+  /// True while a sign-in call runs. The window closes on success and the user
+  /// may open it again, so this is what stops a second attempt for the same
+  /// Account while the first is still on its way to MEGA.
+  @Published var isSignInInFlight = false
 
   /// One panel value per Account, keyed by its domain identifier.
   @Published var panelAccounts: [String: PanelAccount] = [:]
@@ -247,14 +251,20 @@ final class AppRuntime: ObservableObject {
     ).save(to: .standard)
   }
 
-  func progressHandler() -> @Sendable (MegaFetchProgress) -> Void {
+  func progressHandler(
+    attemptNumber: UInt64? = nil
+  ) -> @Sendable (MegaFetchProgress) -> Void {
     { [weak self] progress in
       Task { @MainActor in
         guard let self else { return }
-        self.progressText =
-          progress.total > 0
-          ? "Loading \(progress.loaded) of \(progress.total)…"
-          : "Loading…"
+        if let attemptNumber {
+          self.signInForm.applyProgress(
+            progress.total > 0
+              ? "Loading \(progress.loaded) of \(progress.total)…"
+              : "Loading…",
+            attemptNumber: attemptNumber
+          )
+        }
         if progress.isComplete {
           self.logger.info(
             "app fetch complete",
@@ -313,6 +323,10 @@ final class AppRuntime: ObservableObject {
     switch mega {
     case .invalidCredentials:
       return "MEGA didn't accept that email and password."
+    case .twoFactorRequired:
+      return "MEGA asked for the code from your authenticator app."
+    case .twoFactorCodeIncorrect:
+      return "MEGA didn't accept that code. Try again."
     case .sessionExpired:
       return "MEGA ended this Session. Sign in again."
     default:

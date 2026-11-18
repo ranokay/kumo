@@ -37,24 +37,43 @@ extension MegaSDKAdapter {
     )
   }
 
-  static func signInError(_ failure: KumoMegaFailure) -> MegaError {
-    switch failure.code {
-    case MegaAPIError.key, MegaAPIError.notFound: return .invalidCredentials
-    case MegaAPIError.session: return .sessionExpired
-    default: return generalError(failure)
+  /// What MEGA's answer means for a sign-in, reading the two-factor codes by
+  /// whether the call carried one. `API_EMFAREQUIRED` is "the Account needs a
+  /// code" only when none was sent; with a code, MEGA refusing it is the same
+  /// answer, and its clients also read `API_EFAILED` and `API_EEXPIRED` after a
+  /// two-factor login as a refused code (`docs/research/mega-two-factor.md`).
+  /// No test account has two-factor on, so that half is untested against MEGA.
+  /// `API_ENOENT` is the wrong email or password the `multiFactorAuthLogin`
+  /// doc names (`include/megaapi.h:12997-13014`), code or not.
+  static func signInError(code: Int, message: String, sentCode: Bool) -> MegaError {
+    switch code {
+    case MegaAPIError.multiFactorRequired:
+      return sentCode ? .twoFactorCodeIncorrect : .twoFactorRequired
+    case MegaAPIError.failed, MegaAPIError.expired:
+      return sentCode ? .twoFactorCodeIncorrect : generalError(code: code, message: message)
+    case MegaAPIError.key, MegaAPIError.notFound:
+      return .invalidCredentials
+    case MegaAPIError.session:
+      return .sessionExpired
+    default:
+      return generalError(code: code, message: message)
     }
   }
 
   static func generalError(_ failure: KumoMegaFailure, node: MegaHandle? = nil) -> MegaError {
-    if failure.code == MegaAPIError.session {
+    generalError(code: failure.code, message: failure.message, node: node)
+  }
+
+  static func generalError(code: Int, message: String, node: MegaHandle? = nil) -> MegaError {
+    if code == MegaAPIError.session {
       return .sessionExpired
     }
-    if let code = KumoMegaClientCode(rawValue: failure.code),
-      let error = localError(code, node: node)
+    if let clientCode = KumoMegaClientCode(rawValue: code),
+      let error = localError(clientCode, node: node)
     {
       return error
     }
-    return .mega(code: failure.code, message: failure.message)
+    return .mega(code: code, message: message)
   }
 
   static func localError(_ code: KumoMegaClientCode, node: MegaHandle?) -> MegaError? {

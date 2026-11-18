@@ -59,8 +59,8 @@ public final class FakeMega: MegaProtocol, @unchecked Sendable {
     server.removeUploadResumptionStream(resumptionStreamID)
   }
 
-  public func signIn(email: String, password: String) async throws -> MegaSession {
-    let session = try server.signIn(email: email, password: password)
+  public func signIn(email: String, password: String, code: String?) async throws -> MegaSession {
+    let session = try server.signIn(email: email, password: password, code: code)
     state.withLock { state in
       state.session = session
       state.fetchedNodes = false

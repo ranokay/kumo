@@ -239,10 +239,6 @@ final class GatedMega: ForwardingMega, @unchecked Sendable {
     self.gate = gate
   }
 
-  func signIn(email: String, password: String) async throws -> MegaSession {
-    try await inner.signIn(email: email, password: password)
-  }
-
   func resume(_ session: MegaSession) async throws -> MegaHandle {
     try await inner.resume(session)
   }

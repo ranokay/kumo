@@ -91,6 +91,11 @@
     /// Opens the Transfers window the gear menu opens, so a GUI check can drive
     /// its real Cancel and Retry buttons.
     case showTransfersWindow(id: UUID)
+    /// Opens the sign-in window the panel's Sign In item opens, so a GUI check
+    /// can read it. `step` is "credentials", "code" or "wrong-code": the code
+    /// states are the ones a two-factor Account reaches, which no test Account
+    /// can, so the check reads the window rather than signing in.
+    case showSignInWindow(id: UUID, step: String)
     /// Asks the app to quit through the same `NSApplication.terminate` path the
     /// panel's Quit item uses. UPLOAD-18 restarts it from the extension.
     case quit(id: UUID)
@@ -132,6 +137,7 @@
       case .retryFailedUploads: return "retryFailedUploads"
       case .refuseUploads: return "refuseUploads"
       case .showTransfersWindow: return "showTransfersWindow"
+      case .showSignInWindow: return "showSignInWindow"
       case .quit: return "quit"
       case .showQuitPrompt: return "showQuitPrompt"
       }
@@ -168,6 +174,7 @@
         .retryFailedUploads(let id, _),
         .refuseUploads(let id, _, _),
         .showTransfersWindow(let id),
+        .showSignInWindow(let id, _),
         .quit(let id),
         .showQuitPrompt(let id):
         return id
@@ -246,6 +253,8 @@
         return "refuseUploads(id: \(id.uuidString), account: \(account), code: \(code ?? "-"))"
       case .showTransfersWindow(let id):
         return "showTransfersWindow(id: \(id.uuidString))"
+      case .showSignInWindow(let id, let step):
+        return "showSignInWindow(id: \(id.uuidString), step: \(step))"
       case .quit(let id):
         return "quit(id: \(id.uuidString))"
       case .showQuitPrompt(let id):
@@ -295,6 +304,7 @@
     case uploadsRetried(id: UUID, count: Int)
     case uploadRefusalSet(id: UUID, code: String?)
     case transfersWindowShown(id: UUID)
+    case signInWindowShown(id: UUID)
     case quitting(id: UUID)
     case quitPromptShown(id: UUID)
     case failure(id: UUID, reason: String)

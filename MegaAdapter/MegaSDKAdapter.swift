@@ -16,6 +16,12 @@ nonisolated enum MegaAPIError {
   static let key = -14
   /// API_ESID: bad session ID.
   static let session = -15
+  /// API_EFAILED: request failed permanently.
+  static let failed = -5
+  /// API_EEXPIRED: resource expired.
+  static let expired = -8
+  /// API_EMFAREQUIRED: the Account needs its two-factor code.
+  static let multiFactorRequired = -26
 }
 
 /// One row of MEGA's session list, for the SDK suite and the test CLI. It is
@@ -185,12 +191,21 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
     client.clientUserAgent()
   }
 
-  public func signIn(email: String, password: String) async throws -> MegaSession {
-    try await withCheckedThrowingContinuation {
+  public func signIn(email: String, password: String, code: String?) async throws -> MegaSession {
+    // The layer and the mapping must agree on what counts as a code: a blank
+    // string is no code, as the Objective-C++ layer sends `login` for it
+    // (`MegaSDK/KumoMegaSDK.mm:953-957`).
+    let trimmedCode = code?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let sentCode = !(trimmedCode ?? "").isEmpty
+    let codeToSend = sentCode ? trimmedCode : nil
+    return try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<MegaSession, Error>) in
-      client.signIn(withEmail: email, password: password) { session, account, failure in
+      client.signIn(withEmail: email, password: password, code: codeToSend) {
+        session, account, failure in
         if let failure {
-          continuation.resume(throwing: Self.signInError(failure))
+          continuation.resume(
+            throwing: Self.signInError(
+              code: failure.code, message: failure.message, sentCode: sentCode))
           return
         }
         guard let session else {

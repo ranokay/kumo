@@ -100,6 +100,7 @@ final class AccountService {
   func signIn(
     email: String,
     password: String,
+    code: String?,
     progress: @escaping @Sendable (MegaFetchProgress) -> Void
   ) async throws -> AccountRecord {
     let engine = makeEngine()
@@ -108,7 +109,8 @@ final class AccountService {
     // than starting a second one that nothing will sign in.
     engines[engine.domainIdentifier] = engine
     do {
-      let record = try await engine.signIn(email: email, password: password, progress: progress)
+      let record = try await engine.signIn(
+        email: email, password: password, code: code, progress: progress)
       driveDidBecomeKnown(record.domainIdentifier)
       return record
     } catch {

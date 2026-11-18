@@ -31,6 +31,7 @@ struct DebugProtocolTests {
         id: id, account: "kumo@example.com", point: "upload-commit", timeout: 30),
       .releaseStopPoint(id: id, account: "kumo@example.com", point: "upload-commit"),
       .readLocalName(id: id, account: "kumo@example.com", identifier: "0123456789abcdef"),
+      .showSignInWindow(id: id, step: "wrong-code"),
     ]
     for request in requests {
       let envelope = DebugRequestEnvelope(token: "test-token", request: request)
@@ -86,6 +87,7 @@ struct DebugProtocolTests {
       .stopReleased(id: id),
       .localName(id: id, name: "budget (Conflicted copy 2026-10-20 14.32).csv"),
       .localName(id: id, name: nil),
+      .signInWindowShown(id: id),
       .failure(id: id, reason: "no row"),
     ]
     for answer in answers {

@@ -3,14 +3,18 @@ import KumoLogic
 import Synchronization
 
 /// One Account the fake MEGA knows: its tree, its user handle and the password
-/// its sign-in checks. Test data only; no app or extension links this target.
+/// its sign-in checks. `twoFactorCode` is the code its two-factor login wants,
+/// or nil for an Account without two-factor. Test data only; no app or
+/// extension links this target.
 public struct FakeMegaAccount: Sendable {
   public let fixture: MegaFixture
   public let password: String
+  public let twoFactorCode: String?
 
-  public init(fixture: MegaFixture, password: String) {
+  public init(fixture: MegaFixture, password: String, twoFactorCode: String? = nil) {
     self.fixture = fixture
     self.password = password
+    self.twoFactorCode = twoFactorCode
   }
 }
 
@@ -21,6 +25,9 @@ public struct FakeMegaAccount: Sendable {
 public final class FakeMegaServer: Sendable {
   struct Account {
     let password: String
+    /// The code its two-factor login wants, or nil for an Account without
+    /// two-factor.
+    let twoFactorCode: String?
     let userHandle: MegaHandle
     /// The Cloud Drive root and the Rubbish Bin root; neither is a row's parent
     /// handle in the change feed.
@@ -120,6 +127,7 @@ public final class FakeMegaServer: Sendable {
       )
       accountsByEmail[fixture.account.email] = Account(
         password: account.password,
+        twoFactorCode: account.twoFactorCode,
         userHandle: fixture.account.userHandle,
         rootHandle: fixture.rootHandle,
         rubbishHandle: fixture.rubbishNode.handle,
@@ -283,43 +291,6 @@ public final class FakeMegaServer: Sendable {
     }
     for batch in batches {
       emitToAll(batch)
-    }
-  }
-
-  func signIn(email: String, password: String) throws -> MegaSession {
-    try state.withLock { state in
-      guard let account = state.accounts[email], account.password == password else {
-        throw MegaError.invalidCredentials
-      }
-      let token = UUID().uuidString
-      state.sessions[token] = email
-      return MegaSession(token: token, account: Self.account(email: email, account: account))
-    }
-  }
-
-  func resume(token: String) throws -> MegaAccount {
-    try state.withLock { state in
-      guard let email = state.sessions[token], let account = state.accounts[email] else {
-        throw MegaError.sessionExpired
-      }
-      return Self.account(email: email, account: account)
-    }
-  }
-
-  @discardableResult
-  func logout(token: String) -> Bool {
-    state.withLock { state in
-      state.sessions.removeValue(forKey: token) != nil
-    }
-  }
-
-  /// A server read of the whole tree, authorized by the Session token.
-  func nodes(token: String) throws -> [MegaNode] {
-    try state.withLock { state in
-      guard let email = state.sessions[token], let account = state.accounts[email] else {
-        throw MegaError.sessionExpired
-      }
-      return Array(account.nodes.values)
     }
   }
 

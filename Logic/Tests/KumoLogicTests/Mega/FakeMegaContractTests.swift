@@ -16,6 +16,28 @@ struct FakeMegaContractTests {
     await MegaContract.signInRefusesWrongPassword(context(for: fixture))
   }
 
+  /// MEGA-23: the fake's two-factor Account needs its code. The SDK suite has
+  /// no row for it: both test accounts have two-factor off, and turning it on
+  /// is a change to the accounts, not the repository
+  /// (`docs/research/mega-two-factor.md`).
+  @Test func aTwoFactorAccountNeedsItsCode() async {
+    let fixture = MegaFixtures.firstAccount
+    let code = "481516"
+    let server = FakeMegaServer(
+      accounts: [
+        FakeMegaAccount(
+          fixture: fixture,
+          password: MegaFixtures.fakePassword,
+          twoFactorCode: code
+        )
+      ])
+    await MegaContract.twoFactorSignIn(
+      context(for: fixture, server: server),
+      code: code,
+      wrongCode: "000000"
+    )
+  }
+
   @Test(arguments: MegaFixtures.all)
   func sessionResumesUntilLogout(fixture: MegaFixture) async {
     await MegaContract.sessionResumesUntilLogout(context(for: fixture))
@@ -142,10 +164,16 @@ struct FakeMegaContractTests {
   }
 
   private func context(for fixture: MegaFixture) -> MegaContractContext {
-    let server = FakeMegaServer(
-      accounts: [FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)]
+    context(
+      for: fixture,
+      server: FakeMegaServer(
+        accounts: [FakeMegaAccount(fixture: fixture, password: MegaFixtures.fakePassword)]
+      )
     )
-    return MegaContractContext(
+  }
+
+  private func context(for fixture: MegaFixture, server: FakeMegaServer) -> MegaContractContext {
+    MegaContractContext(
       fixture: fixture,
       credentials: MegaCredentials(
         email: fixture.account.email, password: MegaFixtures.fakePassword),

@@ -6,7 +6,7 @@ import KumoMega
 func signIn(_ client: KumoMegaClient, _ credentials: MegaCredentials) async throws -> String {
   try await withCheckedThrowingContinuation { continuation in
     client.signIn(
-      withEmail: credentials.email, password: credentials.password
+      withEmail: credentials.email, password: credentials.password, code: nil
     ) { session, _, failure in
       if let failure {
         continuation.resume(throwing: GfxTestError.failed(failure.message))

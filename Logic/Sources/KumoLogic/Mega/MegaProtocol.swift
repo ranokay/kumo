@@ -257,7 +257,12 @@ extension MegaProtocol {
 /// Every call Kumo makes to MEGA goes through this protocol (ADR-0007). The SDK
 /// adapter and the fake implement it, and one contract suite runs against both.
 public protocol MegaProtocol: Sendable {
-  func signIn(email: String, password: String) async throws -> MegaSession
+  /// Signs in. A `code` is MEGA's two-factor code, sent only after a sign-in
+  /// without one answered `.twoFactorRequired`. MEGA's two-factor login takes
+  /// the email, the password and the code again
+  /// (`include/megaapi.h:13014`), so the caller keeps the password until the
+  /// attempt ends.
+  func signIn(email: String, password: String, code: String?) async throws -> MegaSession
   /// Resumes a Session and returns its user handle. `account()` supplies the
   /// email and handle once `fetchNodes` has loaded the Account.
   func resume(_ session: MegaSession) async throws -> MegaHandle
@@ -381,6 +386,11 @@ public protocol MegaProtocol: Sendable {
 }
 
 extension MegaProtocol {
+  /// A sign-in for an Account without two-factor.
+  public func signIn(email: String, password: String) async throws -> MegaSession {
+    try await signIn(email: email, password: password, code: nil)
+  }
+
   /// An upload whose caller does not need its byte counts, such as the test
   /// CLI's second-writer writes.
   public func uploadFile(at url: URL, named name: String, in parent: MegaHandle) async throws
