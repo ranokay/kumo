@@ -356,7 +356,8 @@ struct StreamLiveTests {
       if readersThatSucceeded == 0 {
         try await Self.assertSingleReaderAfterBothFailed(file)
       }
-      print("STREAM-6: downloaded=\(try app.evaluate(path: file.url).isDownloaded)")
+      let downloaded = try app.evaluate(path: file.url).isDownloaded
+      print("STREAM-6: downloaded=\(downloaded.map { String($0) } ?? "nil")")
     }
   }
 
