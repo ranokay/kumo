@@ -79,7 +79,7 @@ struct TransferCancelTests {
             identifier: harness.engine.domainIdentifier, error: .cannotSynchronize)
         ]
     )
-    #expect(try harness.engine.failureRecord(pending.identifier) == nil)
+    #expect(harness.engine.failureRecord(pending.identifier) == nil)
 
     let restarted = await router.handle(
       Self.uploadRequest(
@@ -134,7 +134,7 @@ struct TransferCancelTests {
       Issue.record("a later save stayed cancelled: \(saved)")
       return
     }
-    #expect(try harness.engine.failureRecord(pending.identifier) == nil)
+    #expect(harness.engine.failureRecord(pending.identifier) == nil)
   }
 
   @Test(

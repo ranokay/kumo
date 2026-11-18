@@ -1,0 +1,26 @@
+# ryl lints and formats the YAML. The rules are yamllint's default set,
+# without the two that fight these files: document-start (no file opens with
+# `---`) and line-length (CodeRabbit's instructions are prose).
+
+[lint.rules]
+anchors = "enable"
+braces = "enable"
+brackets = "enable"
+colons = "enable"
+commas = "enable"
+comments = { level = "error", min-spaces-from-content = 1 }
+comments-indentation = "enable"
+empty-lines = "enable"
+hyphens = "enable"
+indentation = "enable"
+key-duplicates = "enable"
+new-line-at-end-of-file = "enable"
+new-lines = "enable"
+trailing-spaces = "enable"
+# Xcode build settings in project.yml are YES and NO.
+truthy = { level = "error", check-keys = false, allowed-values = ["true", "false", "YES", "NO"] }
+
+[format]
+quote-style = "double"
+keep-quotes = true
+comment-spacing = 1

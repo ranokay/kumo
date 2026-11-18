@@ -44,7 +44,7 @@ extension AccountEngine {
       {
         return true
       }
-      try? writer?.recordFailure(
+      _ = try? writer?.recordFailure(
         identifier: item,
         name: cancelled.name,
         reason: TransferFailure.uploadCancelledReason,
@@ -67,7 +67,7 @@ extension AccountEngine {
     let kind = pending?.kind ?? row?.kind ?? .file
     let stamp: UploadStamp? =
       kind == .file ? (pending?.stamp ?? failure.stamp ?? .unknown) : .folder
-    try? writer?.recordFailure(
+    _ = try? writer?.recordFailure(
       identifier: item,
       name: failure.name,
       reason: TransferFailure.uploadCancelledReason,

@@ -73,7 +73,7 @@ struct GfxSDKConcurrencyTests {
           let preview = try #require(try await second.previewSize(of: node.handle))
           #expect(preview.width == 1000 && preview.height == 1000, "the second Account's preview")
         }()
-        try await (firstUpload, secondUpload)
+        _ = try await (firstUpload, secondUpload)
         #expect(!barrier.didTimeOut, "the Accounts rendered one after the other")
         print("GFX-8: both Accounts' renders met at the barrier and both uploads got both images")
       }
@@ -147,6 +147,17 @@ struct GfxSDKConcurrencyTests {
     }
   }
 
+  /// Starts an upload and never waits for it, because GFX-9 releases the client
+  /// while the upload renders. The async form would hold the client until the
+  /// upload ends.
+  private func startUploadWithoutWaiting(
+    _ client: KumoMegaClient, path: String, name: String, parent: UInt64
+  ) {
+    client.uploadFile(atPath: path, name: name, parent: parent, cancelToken: 0, progress: nil) {
+      _, _ in
+    }
+  }
+
   @Test("GFX-9: a client released during a render keeps its renderer alive")
   func teardownDuringRender() async throws {
     let credentials = try TestAccount.all[0].credentials()
@@ -176,13 +187,8 @@ struct GfxSDKConcurrencyTests {
     let large = try makeTIFF(width: 16_000, height: 12_000, in: directory.url)
     let clone = try TestSamples.stage(
       fileAt: large, as: "large.tiff", into: staging, domain: "domain")
-    client.uploadFile(
-      atPath: clone.path.path,
-      name: clone.cloudName,
-      parent: run.handle,
-      cancelToken: 0,
-      progress: nil
-    ) { _, _ in }
+    startUploadWithoutWaiting(
+      client, path: clone.path.path, name: clone.cloudName, parent: run.handle)
 
     #expect(await waitFor(started, timeout: 20), "the render never started")
     // The only strong reference goes away while the render is in progress. The

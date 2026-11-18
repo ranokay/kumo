@@ -36,7 +36,7 @@ struct MegaSDKConflictTests {
       ),
       clock: SystemKumoClock()
     )
-    let writer = try factory.makeMega(for: "second-writer")
+    let writer = factory.makeMega(for: "second-writer")
 
     do {
       let record = try await engine.signIn(
@@ -65,7 +65,7 @@ struct MegaSDKConflictTests {
       let staged = stagedDirectory.appendingPathComponent(item.identifier.hex)
       try Data("the Mac's second version".utf8).write(to: staged)
 
-      try await engine.armStopPoint(DebugStopPoints.uploadCommit)
+      await engine.armStopPoint(DebugStopPoints.uploadCommit)
       let call = Task {
         try await engine.upload(
           item: item.identifier,

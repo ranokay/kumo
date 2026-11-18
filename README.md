@@ -16,7 +16,7 @@ Kumo needs macOS 26 or later, Xcode, and mise. On a new clone:
 2. `mise run mega-sdk` builds the pinned MEGA SDK into a cache shared by every clone and worktree, then links it into `vendor/megasdk`. The first build takes a while; later clones and worktrees only link the cached copy.
 3. `mise run build` generates `Kumo.xcodeproj` from `project.yml` and builds Kumo and Kumo Dev. Every build signs with the Personal Team identity named in `AGENTS.md`.
 
-`docs/testing.md` covers the test layers, the two test accounts, and the gates that run before a push and before a merge. `mise tasks` lists every task.
+`docs/testing.md` covers the test layers, the two test accounts, and the gates that run before a push and before a merge. `mise run check` lints every file as CI does, `mise run fmt` formats every file in place, and a compiler warning fails every build. `mise tasks` lists every task.
 
 | Folder | What it holds | Target |
 |---|---|---|

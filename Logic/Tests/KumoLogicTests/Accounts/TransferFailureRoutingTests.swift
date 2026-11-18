@@ -54,7 +54,7 @@ struct TransferFailureRoutingTests {
       }
       #expect(code == expected, "call \(index + 1) answered \(code)")
       #expect(reason == "MEGA error -5: rate limited")
-      let record = try #require(try harness.engine.failureRecord(pending.identifier))
+      let record = try #require(harness.engine.failureRecord(pending.identifier))
       #expect(record.code == code, "call \(index + 1) stored \(record.code) for \(code)")
       #expect(record.consecutiveUnknown == index + 1)
     }

@@ -24,22 +24,22 @@ struct TransfersModelTests {
   }
 
   @Test("TRANSFER-2: a Waiting record with no live transfer still shows a row")
-  func aWaitingRecordWithoutATransferShowsARow() {
+  func aWaitingRecordWithoutATransferShowsARow() throws {
     let failure = FailedTransferInput(
       account: "one@example.com", item: "0000000000000001", name: "budget.csv",
       reason: "Storage full", code: .insufficientQuota, date: now)
     let snapshot = TransfersModel.snapshot(
       TransfersInput(live: [], failed: [failure], history: [], now: now))
-    let row = try? #require(snapshot.live.first)
+    let row = try #require(snapshot.live.first)
     #expect(snapshot.live.count == 1)
-    #expect(row?.state == .waiting(reason: "Storage full"))
-    #expect(row?.showsCancel == true)
+    #expect(row.state == .waiting(reason: "Storage full"))
+    #expect(row.showsCancel)
     #expect(snapshot.failed.isEmpty, "a Waiting row became a Failed group")
-    #expect(row?.reason == "Storage full")
+    #expect(row.reason == "Storage full")
   }
 
   @Test("TRANSFER-2: a known failure is Waiting with its reason and no Retry")
-  func aKnownFailureIsWaitingWithItsReason() {
+  func aKnownFailureIsWaitingWithItsReason() throws {
     let live = upload(name: "budget.csv")
     let failure = FailedTransferInput(
       account: "one@example.com",
@@ -51,9 +51,9 @@ struct TransfersModelTests {
     )
     let snapshot = TransfersModel.snapshot(
       TransfersInput(live: [live], failed: [failure], history: [], now: now))
-    let row = try? #require(snapshot.live.first)
-    #expect(row?.state == .waiting(reason: "MEGA did not answer the change"))
-    #expect(row?.showsCancel == true)
+    let row = try #require(snapshot.live.first)
+    #expect(row.state == .waiting(reason: "MEGA did not answer the change"))
+    #expect(row.showsCancel)
     #expect(snapshot.failed.isEmpty, "a waiting row became a Failed group")
   }
 
@@ -95,7 +95,7 @@ struct TransfersModelTests {
   }
 
   @Test("TRANSFER-2: failed uploads group by Drive with one Retry each")
-  func failedUploadsGroupByDrive() {
+  func failedUploadsGroupByDrive() throws {
     let first = FailedTransferInput(
       account: "one@example.com", item: "0000000000000001", name: "budget.csv",
       reason: "Upload cancelled", code: .cannotSynchronize, date: now)
@@ -109,13 +109,13 @@ struct TransfersModelTests {
     let snapshot = TransfersModel.snapshot(
       TransfersInput(live: [], failed: [first, second, other], history: [], now: now))
     #expect(snapshot.failed.count == 2)
-    let one = try? #require(snapshot.failed.first)
-    #expect(one?.account == "one@example.com")
-    #expect(one?.rows.map(\.name) == ["budget.csv", "notes.txt"])
-    #expect(one?.rows.allSatisfy { $0.showsCancel == false } == true)
-    let two = try? #require(snapshot.failed.last)
-    #expect(two?.account == "two@example.com")
-    #expect(two?.rows.count == 1)
+    let one = try #require(snapshot.failed.first)
+    #expect(one.account == "one@example.com")
+    #expect(one.rows.map(\.name) == ["budget.csv", "notes.txt"])
+    #expect(one.rows.allSatisfy { !$0.showsCancel })
+    let two = try #require(snapshot.failed.last)
+    #expect(two.account == "two@example.com")
+    #expect(two.rows.count == 1)
   }
 
   @Test("TRANSFER-2: an unresolved Failed row outlives the 24-hour history")

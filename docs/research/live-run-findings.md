@@ -92,6 +92,7 @@ print as `café-…`. MEGA-20 records which node each Version replaces. Every up
 its own bytes, so the SDK cannot take it for a duplicate. The `sdk-tests` run on
 `4dcc268` (gate log `20261107T060620Z-98deb7b861ec`) gave, for each row, two
 Versions per account, one per member:
+
 - case: the named member in all four.
 - normalization: the named member in three of four. The first account's
   member 0 replaced the other member.
@@ -208,7 +209,6 @@ UPLOAD-5 measured 2026-11-01: with `NSExtensionFileProviderUploadPipelineDepth` 
 UPLOAD-3, UPLOAD-4 and UPLOAD-18 ran live on 2026-11-04. Kumo Dev's `setUploadSpeed` command caps the SDK with `setMaxUploadSpeed`; the pinned SDK's native transfer ignored that cap in these runs, so the debug command also pauses and resumes uploads on a 10-second duty cycle, compiled out of release builds. The upload still reported progress inside Kumo's 30-second stall rule.
 
 - UPLOAD-4 (`build/live/2026-11-04T11-12-30Z-live`): a 256 MB file at 128 KB/s ran for 2724.7 s without an interruption. The system neither failed the call nor fetched the file again, so a slow upload that keeps reporting progress is fine.
-
 - UPLOAD-3 (`build/live/2026-11-04T17-03-46Z-live`): a 64 MB file at the 1 MB/s throttle kept its create call open. Saving the file again blocked the write until the first call ended (130.6 s after the first observation), then the second, smaller content became the current Version. The row and `kumo-mega list` held the second bytes; the first save was never replaced while its call was open.
 - UPLOAD-18 (`build/live/2026-11-04T17-03-46Z-live`): a 128 MB upload was throttled until `uploadStates` last saw 1,310,720 bytes, then Kumo Dev was quit through its own quit path. The extension started it again (a new pid answered within 0.6 s; the extension logged `app relaunched for an open upload`). `uploadStates` reported the SDK resumed at the same 1,310,720 of 134,217,728 bytes, and the upload committed at handle `000003bc59563c72` without starting from zero.
 

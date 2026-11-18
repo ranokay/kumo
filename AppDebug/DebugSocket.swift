@@ -401,7 +401,7 @@
           return .row(id: id, row: DebugRow(row))
         }
         if ItemIdentifier(hex: path) != nil,
-          let row = try await service.readRow(email: account, identifier: path)
+          let row = try service.readRow(email: account, identifier: path)
         {
           return .row(id: id, row: DebugRow(row))
         }

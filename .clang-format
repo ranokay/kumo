@@ -1,0 +1,6 @@
+# The Objective-C++ bridge to the MEGA SDK and the C++ regex shim. Google
+# style was the closest to the code as written; 100 columns matches
+# swift-format.
+BasedOnStyle: Google
+ColumnLimit: 100
+ObjCSpaceAfterProperty: true

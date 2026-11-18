@@ -81,7 +81,7 @@ struct TransferCancelGateTests {
     )
 
     #expect(await harness.engine.cancelUpload(item: item.identifier))
-    let record = try #require(try harness.engine.failureRecord(item.identifier))
+    let record = try #require(harness.engine.failureRecord(item.identifier))
     #expect(record.cancelled)
     #expect(record.reason == "Upload cancelled")
     // The system still holds the Waiting row's error, so the Retry signals
@@ -146,7 +146,7 @@ struct TransferCancelGateTests {
     #expect(await harness.server.uploads.waitUntilUploadHeldBeforeNode())
 
     // A newer save wrote its own pending stamp while the cancel was in flight.
-    try ItemStoreWriter(
+    _ = try ItemStoreWriter(
       url: harness.engine.storeURL(for: harness.engine.domainIdentifier)
     ).beginUpload(
       identifier: pending.identifier,
@@ -159,7 +159,7 @@ struct TransferCancelGateTests {
     )
     #expect(await harness.engine.cancelUpload(item: pending.identifier))
     _ = try? await call.value
-    #expect(try harness.engine.failureRecord(pending.identifier) == nil)
+    #expect(harness.engine.failureRecord(pending.identifier) == nil)
     #expect(await harness.engine.transfers().failed.isEmpty)
   }
 

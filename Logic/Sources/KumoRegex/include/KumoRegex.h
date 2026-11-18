@@ -13,12 +13,12 @@ extern "C" {
 typedef struct kumo_regex kumo_regex;
 
 // Compiles pattern bytes. Returns NULL when the pattern is malformed.
-kumo_regex *kumo_regex_create(const char *pattern, size_t length, bool case_insensitive);
+kumo_regex* kumo_regex_create(const char* pattern, size_t length, bool case_insensitive);
 
 // True when the whole text matches, as std::regex_match requires.
-bool kumo_regex_matches(const kumo_regex *expression, const char *text, size_t length);
+bool kumo_regex_matches(const kumo_regex* expression, const char* text, size_t length);
 
-void kumo_regex_destroy(kumo_regex *expression);
+void kumo_regex_destroy(kumo_regex* expression);
 
 #ifdef __cplusplus
 }

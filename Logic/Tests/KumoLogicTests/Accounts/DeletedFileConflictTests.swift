@@ -54,8 +54,7 @@ struct DeletedFileConflictTests {
     let context = try await signInForUploads(harness)
     let budget = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
     let client = try await uploadSecondClient(harness)
-    let stopPoints = await harness.engine.debugStopPoints
-    try await harness.engine.armStopPoint(DebugStopPoints.uploadCommit)
+    await harness.engine.armStopPoint(DebugStopPoints.uploadCommit)
 
     let staged = try stageUpload(Data("the Mac's edit".utf8), for: budget.identifier, in: harness)
     let call = Task {
@@ -77,7 +76,6 @@ struct DeletedFileConflictTests {
     let stagedHandle = try #require(record.stagedHandle)
     harness.server.forgetNode(budget.handle, for: harness.fixture.account.email)
     await harness.engine.releaseStopPoint(DebugStopPoints.uploadCommit)
-    _ = stopPoints
 
     let error = await failure { try await call.value }
 
@@ -349,7 +347,7 @@ func deleteForever(
   try await client.remove(handle)
   let deadline = Date().addingTimeInterval(5)
   while Date() < deadline {
-    let gone = try removed.allSatisfy {
+    let gone = removed.allSatisfy {
       (try? reader.item(handle: $0.handle)) == nil
     }
     if gone { return }

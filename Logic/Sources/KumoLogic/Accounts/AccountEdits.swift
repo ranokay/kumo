@@ -320,7 +320,7 @@ extension AccountEdits {
       }
       if let run = running[item] {
         if MacName.bytesEqual(run.name, name), run.destination == requestedDestination {
-          return try await Self.stored(from: await run.task.value)
+          return try Self.stored(from: await run.task.value)
         }
         queuedChanges[item, default: 0] += 1
         logger?.debug(
@@ -355,7 +355,7 @@ extension AccountEdits {
       let run = start(
         item: item, row: fresh, name: name, destination: destination, mega: mega)
       running[item] = run
-      return try await Self.stored(from: await run.task.value)
+      return try Self.stored(from: await run.task.value)
     }
   }
 
@@ -499,7 +499,7 @@ extension AccountEdits {
           sourceExists = false
         }
         guard !sourceExists else { throw UploadFailure.trashUnavailable }
-        try? ItemStoreWriter(url: storeURL).deleteItemRows(
+        _ = try? ItemStoreWriter(url: storeURL).deleteItemRows(
           identifier: item, now: clock.now)
         try? ItemStoreWriter(url: storeURL).deleteUnclaimedUpload(identifier: item)
         await callbacks.storeDidChange()

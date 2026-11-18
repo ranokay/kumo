@@ -77,7 +77,7 @@ extension MegaSDKAdapter {
         }
         let cancelled = failure?.code == KumoMegaClientCode.cancelled.rawValue
         self.resolveJoins(handle: handle, cancelled: cancelled, failure: failure)
-        _ = self.downloadState.withLock {
+        self.downloadState.withLock {
           $0.pendingStart.remove(token)
           $0.cancelled.remove(token)
         }

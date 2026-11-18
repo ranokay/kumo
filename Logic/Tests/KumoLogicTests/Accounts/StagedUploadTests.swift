@@ -173,7 +173,7 @@ struct StagedUploadTests {
         StagedEdit(
           identifier: original.identifier, name: stagedName, stamp: stamp,
           createdAt: harness.clock.now))
-    try ItemStoreWriter(url: harness.engine.storeURL(for: context.record.domainIdentifier))
+    _ = try ItemStoreWriter(url: harness.engine.storeURL(for: context.record.domainIdentifier))
       .beginUpload(
         identifier: original.identifier, templateIdentifier: nil,
         parent: original.parent, name: original.name, kind: .file,

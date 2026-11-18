@@ -166,7 +166,7 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
                                     py:(NSInteger)py
                                     rw:(NSInteger)rw
                                     rh:(NSInteger)rh
-                              allowsPNG:(BOOL)allowsPNG;
+                             allowsPNG:(BOOL)allowsPNG;
 /// Releases the current image.
 - (void)freeImage;
 /// The extension list the SDK's `supportedImageFormats` reads: `.jpg.png.`.
@@ -202,8 +202,7 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// thread, so a render in progress at teardown finishes before `gfx` dies.
 - (instancetype)initWithBasePath:(NSString *)basePath
                     accountLabel:(nullable NSString *)accountLabel
-                             gfx:(nullable id<KumoMegaGfxRenderer>)gfx
-    NS_DESIGNATED_INITIALIZER;
+                             gfx:(nullable id<KumoMegaGfxRenderer>)gfx NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 /// MEGA's `login`, or `multiFactorAuthLogin` when `code` is not empty. A
@@ -215,15 +214,14 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 - (void)signInWithEmail:(NSString *)email
                password:(NSString *)password
                    code:(nullable NSString *)code
-             completion:(void (^)(NSString *_Nullable session,
-                                  KumoMegaAccount *_Nullable account,
+             completion:(void (^)(NSString *_Nullable session, KumoMegaAccount *_Nullable account,
                                   KumoMegaFailure *_Nullable failure))completion;
 
 /// MEGA's `fastLogin` with a session from `signInWithEmail:password:code:completion:`.
 /// Returns the Account's user handle; MEGA's email arrives with `fetchNodes`.
 - (void)resumeWithSession:(NSString *)session
-               completion:(void (^)(uint64_t userHandle,
-                                    KumoMegaFailure *_Nullable failure))completion;
+               completion:
+                   (void (^)(uint64_t userHandle, KumoMegaFailure *_Nullable failure))completion;
 
 /// MEGA's `fetchNodes`. `progress` receives the SDK's response counts.
 - (void)fetchNodesWithProgress:(void (^)(KumoMegaFetchProgress *progress))progress
@@ -234,7 +232,7 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// MEGA's `getRubbishNode`: the Account's Rubbish Bin, the root Finder shows as
 /// the Drive's Trash.
 - (void)rubbishNodeWithCompletion:(void (^)(KumoMegaNode *_Nullable node,
-                                           KumoMegaFailure *_Nullable failure))completion;
+                                            KumoMegaFailure *_Nullable failure))completion;
 - (void)childrenOfFolderWithHandle:(uint64_t)handle
                         completion:(void (^)(NSArray<KumoMegaNode *> *_Nullable children,
                                              KumoMegaFailure *_Nullable failure))completion;
@@ -245,22 +243,21 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
                                         KumoMegaFailure *_Nullable failure))completion;
 
 /// MEGA's storage figures for the Account, requested from MEGA.
-- (void)accountDetailsWithCompletion:
-    (void (^)(KumoMegaAccountDetails *_Nullable details,
-              KumoMegaFailure *_Nullable failure))completion;
+- (void)accountDetailsWithCompletion:(void (^)(KumoMegaAccountDetails *_Nullable details,
+                                               KumoMegaFailure *_Nullable failure))completion;
 
 /// MEGA's storage state for the Account, read from the `STORAGE_STATE` user
 /// attribute MEGA keeps for it.
 - (void)storageStateWithCompletion:(void (^)(KumoMegaStorageState state,
-                                            KumoMegaFailure *_Nullable failure))completion;
+                                             KumoMegaFailure *_Nullable failure))completion;
 
 /// Receives MEGA's `EVENT_STORAGE` state changes on the SDK thread.
 - (void)setStorageStateHandler:(void (^)(KumoMegaStorageState state))handler;
 
 /// MEGA's account-wide file versioning option. Enabled when MEGA has never
 /// stored it, which the SDK reports as API_ENOENT (`include/megaapi.h:22236`).
-- (void)fileVersionsOptionWithCompletion:
-    (void (^)(BOOL enabled, KumoMegaFailure *_Nullable failure))completion;
+- (void)fileVersionsOptionWithCompletion:(void (^)(BOOL enabled,
+                                                   KumoMegaFailure *_Nullable failure))completion;
 
 /// Sets the account-wide file versioning option.
 - (void)setFileVersionsOption:(BOOL)enabled
@@ -297,8 +294,8 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 
 /// Drops a pending image fetch for the node and kind. It does nothing when none
 /// runs.
-- (void)cancelImageOfKind:(KumoMegaImageKind)kind node:(uint64_t)handle
-    NS_SWIFT_NAME(cancelImage(ofKind:node:));
+- (void)cancelImageOfKind:(KumoMegaImageKind)kind
+                     node:(uint64_t)handle NS_SWIFT_NAME(cancelImage(ofKind:node:));
 
 /// All Versions of a file, current first, as MEGA's `getVersions` reports them.
 - (void)versionsOfNodeWithHandle:(uint64_t)handle
@@ -372,12 +369,11 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// still active from one): their byte progress and their finish. A new call
 /// joins an active one instead of starting a duplicate, which the SDK refuses
 /// with API_EEXIST.
-- (void)setResumedDownloadHandler:
-            (void (^)(NSString *path, uint64_t handle, long long size, BOOL cancelled,
-                      KumoMegaFailure *_Nullable failure))finish
-                         progress:
-                             (void (^)(uint64_t handle, long long transferred,
-                                       long long total))progress;
+- (void)setResumedDownloadHandler:(void (^)(NSString *path, uint64_t handle, long long size,
+                                            BOOL cancelled,
+                                            KumoMegaFailure *_Nullable failure))finish
+                         progress:(void (^)(uint64_t handle, long long transferred,
+                                            long long total))progress;
 
 /// Whether the SDK is already downloading the node outside this run's calls.
 - (BOOL)hasActiveDownloadOfNode:(uint64_t)handle;
@@ -385,16 +381,13 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
 /// Reports uploads the SDK resumed from its cache after a restart: their start
 /// with the bytes already sent, their progress, and their finish. They have no
 /// per-transfer listener, so the app learns of them here.
-- (void)setResumedUploadHandler:
-            (void (^)(NSString *path, NSString *name, uint64_t parent,
-                      long long transferred, long long total))start
-                         progress:
-                             (void (^)(NSString *path, long long transferred,
-                                       long long total))progress
-                           finish:
-                               (void (^)(NSString *path, uint64_t node,
-                                         long long total, BOOL cancelled,
-                                         KumoMegaFailure *_Nullable failure))finish;
+- (void)setResumedUploadHandler:(void (^)(NSString *path, NSString *name, uint64_t parent,
+                                          long long transferred, long long total))start
+                       progress:(void (^)(NSString *path, long long transferred,
+                                          long long total))progress
+                         finish:(void (^)(NSString *path, uint64_t node, long long total,
+                                          BOOL cancelled,
+                                          KumoMegaFailure *_Nullable failure))finish;
 
 /// Whether the SDK is uploading `path` outside a call in this process.
 - (BOOL)hasActiveUploadAtPath:(NSString *)path;
@@ -427,8 +420,8 @@ typedef void (^KumoMegaLogHandler)(NSString *time, NSInteger level, NSString *so
     (void (^)(KumoMegaFailure *_Nullable failure))completion;
 
 /// The user agent of the current session, as MEGA's session list reports it.
-- (void)currentSessionUserAgentWithCompletion:(void (^)(NSString *_Nullable userAgent,
-                                                        KumoMegaFailure *_Nullable failure))completion;
+- (void)currentSessionUserAgentWithCompletion:
+    (void (^)(NSString *_Nullable userAgent, KumoMegaFailure *_Nullable failure))completion;
 
 /// MEGA's session list, including this client's session.
 - (void)sessionsWithCompletion:(void (^)(NSArray<KumoMegaSession *> *_Nullable sessions,

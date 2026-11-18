@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import KumoLogic
+import Synchronization
 import Testing
 
 /// The upload scenarios only Kumo Dev's real, sandboxed processor decides: a
@@ -163,19 +164,20 @@ private final class OpenedPreview {
   func open(_ url: URL) throws {
     let preview = URL(fileURLWithPath: "/System/Applications/Preview.app")
     let semaphore = DispatchSemaphore(value: 0)
-    var failure: (any Error)?
+    // The handler runs on another thread, and may still run after a timeout.
+    let answer = Mutex<String?>(nil)
     NSWorkspace.shared.open(
       [url],
       withApplicationAt: preview,
       configuration: NSWorkspace.OpenConfiguration()
     ) { _, error in
-      failure = error
+      answer.withLock { $0 = error.map { "\($0)" } }
       semaphore.signal()
     }
     guard semaphore.wait(timeout: .now() + 30) == .success else {
       throw LiveFailure.unexpected("Preview did not answer for \(url.path)")
     }
-    if let failure {
+    if let failure = answer.withLock({ $0 }) {
       throw LiveFailure.unexpected("Preview failed to open \(url.path): \(failure)")
     }
   }

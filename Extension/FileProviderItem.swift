@@ -36,10 +36,12 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
     value.contentModificationDate
   }
 
+  @diagnose(DeprecatedDeclaration, as: ignored)
   var capabilities: NSFileProviderItemCapabilities {
     // AllowsEvicting is deprecated in favour of `contentPolicy`, but the header
     // still says an item without it "will never be evicted", so it stays for
     // Finder's Remove Download and eviction under disk pressure (ADR-0013).
+    // The attribute above keeps that one deprecation from failing the build.
     // Adding sub-items is what makes a folder writable in Finder, so the
     // system can hand Kumo a createItem (ADR-0012). A file must allow writing
     // so a saved edit reaches modifyItem. Renaming, reparenting and trashing

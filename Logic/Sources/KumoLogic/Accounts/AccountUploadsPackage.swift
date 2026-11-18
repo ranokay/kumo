@@ -208,7 +208,7 @@ extension AccountUploads {
     try? ItemStoreWriter(url: storeURL).recordPackageCopy(
       identifier: package.identifier,
       node: PackageCopyNode(handle: root.handle, depth: 0))
-    let built = try await buildCopy(
+    try await buildCopy(
       entries: entries, package: package, root: root, edited: edited.nodes, mega: mega)
     let write = try await packageRows(
       entries: entries, package: package, root: root, mega: mega)
