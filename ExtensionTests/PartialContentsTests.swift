@@ -122,7 +122,7 @@ struct PartialContentsTests {
     #expect(server.partialRequests.isEmpty, "a refused version still reached the app")
   }
 
-  @Test("STREAM-8: a cancelled partial call ends with NSUserCancelledError and tells the app")
+  @Test("STREAM-1: a cancelled partial call ends with NSUserCancelledError and tells the app")
   func aCancelledPartialCallEndsCancelled() async throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }

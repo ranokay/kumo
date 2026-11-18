@@ -57,18 +57,17 @@ extension KumoFileProviderExtension {
       return Progress()
     }
     // The system asks for one content version so extents of two versions never
-    // meet in one file (`NSFileProviderReplicatedExtension.h:1298-1305`). A
+    // meet in one file (`NSFileProviderReplicatedExtension.h:1224-1226`). A
     // store that no longer holds it must say so before any bytes are cloned.
     let presented = ItemPresentation.present(row)
-    if let requestedVersion, requestedVersion.contentVersion != presented.contentVersion {
-      logger.info(
-        "fetchPartialContents refused another version",
-        .identifier(item.hex),
-        .answer(Self.describe(requestedVersion)),
-        .answer(Self.describe(presented))
-      )
-      completionHandler(
-        nil, nil, NSRange(), [], NSFileProviderError(.versionNoLongerAvailable))
+    if let refusal = Self.refusal(
+      requested: requestedVersion,
+      presented: presented,
+      item: item,
+      message: "fetchPartialContents refused another version",
+      logger: logger
+    ) {
+      completionHandler(nil, nil, NSRange(), [], refusal)
       return Progress()
     }
     return forwardPartialContents(
@@ -119,18 +118,23 @@ extension KumoFileProviderExtension {
           row, contentVersion: handle == row.handle ? nil : handle)
         // The answer carries the version the system asked for, so it never
         // sees the item as remotely changed between two extents
-        // (`NSFileProviderReplicatedExtension.h:1298-1305`). The row can move
+        // (`NSFileProviderReplicatedExtension.h:1296-1301`). The row can move
         // between the check above and this answer; then the clone is dropped
         // and the version reported.
-        if let version, version.contentVersion != presented.contentVersion {
-          try? FileManager.default.removeItem(at: contents.path)
-          logger.info(
-            "fetchPartialContents refused a version that moved",
-            .identifier(item.hex),
-            .answer(Self.describe(version))
-          )
-          completion.call(
-            nil, nil, NSRange(), [], NSFileProviderError(.versionNoLongerAvailable))
+        if let refusal = Self.refusal(
+          requested: version,
+          presented: presented,
+          item: item,
+          message: "fetchPartialContents refused a version that moved",
+          logger: logger
+        ) {
+          do {
+            try FileManager.default.removeItem(at: contents.path)
+          } catch {
+            logger.info(
+              "could not drop a refused clone", .identifier(item.hex), .error(error))
+          }
+          completion.call(nil, nil, NSRange(), [], refusal)
           return
         }
         logger.info(
@@ -138,8 +142,8 @@ extension KumoFileProviderExtension {
           .identifier(item.hex),
           .count(Int(contents.offset)),
           .count(Int(contents.length)),
-          .answer(Self.describe(version)),
-          .answer(Self.describe(presented))
+          .answer(Self.describeVersion(version)),
+          .answer(Self.describeItem(presented))
         )
         completion.call(
           contents.path,
@@ -172,13 +176,35 @@ extension KumoFileProviderExtension {
     return progress
   }
 
-  /// A version or item in a few hex characters, for the run log.
-  static func describe(_ version: NSFileProviderItemVersion?) -> String {
+  /// The error a partial answer returns when the store no longer holds the
+  /// content version the system asked for, or nil when it does. Logs both
+  /// versions so successive answers can be compared in the run log.
+  private static func refusal(
+    requested: NSFileProviderItemVersion?,
+    presented: FinderItemValue,
+    item: ItemIdentifier,
+    message: LogMessage,
+    logger: KumoLogger
+  ) -> NSFileProviderError? {
+    guard let requested, requested.contentVersion != presented.contentVersion else {
+      return nil
+    }
+    logger.info(
+      message,
+      .identifier(item.hex),
+      .answer(describeVersion(requested)),
+      .answer(describeItem(presented))
+    )
+    return NSFileProviderError(.versionNoLongerAvailable)
+  }
+
+  /// A version in a few hex characters, for the run log.
+  static func describeVersion(_ version: NSFileProviderItemVersion?) -> String {
     guard let version else { return "version none" }
     return "version \(hex(version.contentVersion))/\(hex(version.metadataVersion))"
   }
 
-  static func describe(_ item: FinderItemValue) -> String {
+  static func describeItem(_ item: FinderItemValue) -> String {
     "presented \(item.identifier) \(hex(item.contentVersion))/\(hex(item.metadataVersion)) "
       + "size \(item.documentSize.map(String.init) ?? "nil") kind \(item.kind)"
   }
