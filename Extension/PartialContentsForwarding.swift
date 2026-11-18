@@ -60,7 +60,7 @@ extension KumoFileProviderExtension {
     // meet in one file (`NSFileProviderReplicatedExtension.h:1225-1227`). With
     // `.strictVersioning` a store that no longer holds it must say so before
     // any bytes are cloned; otherwise the current version may be served and
-    // the system handles it as a remote update (`:1296-1301`).
+    // the system handles it as a remote update (`:1298-1302`).
     let presented = ItemPresentation.present(row)
     if options.contains(.strictVersioning), let requestedVersion,
       requestedVersion.contentVersion != presented.contentVersion
@@ -126,7 +126,7 @@ extension KumoFileProviderExtension {
           length: Int64(call.range.length),
           alignment: Int64(call.alignment)
         )
-        Self.finish(call, contents, completion, logger)
+        Self.answer(call: call, contents: contents, completion: completion, logger: logger)
       } catch AppConnection.Failure.cancelled {
         let cancelled = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
         completion.call(nil, nil, NSRange(), [], cancelled)
@@ -151,11 +151,11 @@ extension KumoFileProviderExtension {
 
   /// The answer for the app's clone: the requested version while it matches,
   /// the current one otherwise unless `.strictVersioning` asks to refuse.
-  private static func finish(
-    _ call: PartialCall,
-    _ contents: PartialContentsAnswer,
-    _ completion: PartialCompletionBox,
-    _ logger: KumoLogger
+  private static func answer(
+    call: PartialCall,
+    contents: PartialContentsAnswer,
+    completion: PartialCompletionBox,
+    logger: KumoLogger
   ) {
     let handle = MegaHandle(hex: contents.handle)
     // As with a whole fetch, only a stream of another node advances the
