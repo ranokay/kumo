@@ -192,7 +192,7 @@ struct PackageConflictEditTests {
     // to fall back to the file of that name rather than drop it.
     try await client.setFileVersioning(false)
     harness.server.pauseChangeDelivery(for: harness.fixture.account.email)
-    let replacement = try await uploadVersion(
+    _ = try await uploadVersion(
       client, name: "form.txt", in: seeded.attachments.handle,
       contents: "MEGA's replacement")
     #expect(

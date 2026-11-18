@@ -173,7 +173,8 @@ struct DeletionLiveTests {
       // Nothing was deleted for good: both nodes still answer under the trash.
       let hiddenHandle = try #require(MegaHandle(hex: hidden.handle))
       let childNode = try await mega.node(hiddenHandle)
-      #expect(childNode.parent == (try #require(MegaHandle(hex: trashed.handle))))
+      let trashedHandle = try #require(MegaHandle(hex: trashed.handle))
+      #expect(childNode.parent == trashedHandle)
       let hiddenRow = try app.readRow(account: email, identifier: hidden.identifier)
       #expect(hiddenRow.parent == folder.identifier, "the unseen file's row was removed")
       print(
@@ -205,7 +206,7 @@ func waitForPlaceholder(
       if item.identifier == identifier {
         return item
       }
-      last = "identifier \(item.identifier)"
+      last = "identifier \(String(describing: item.identifier))"
     } catch {
       last = "\(error)"
     }

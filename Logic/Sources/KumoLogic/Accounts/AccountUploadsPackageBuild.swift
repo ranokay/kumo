@@ -42,7 +42,7 @@ extension AccountUploads {
     root: MegaNode,
     edited: [ItemIdentifier: MegaNode],
     mega: any MegaProtocol
-  ) async throws -> [ItemIdentifier: MegaNode] {
+  ) async throws {
     var built: [ItemIdentifier: MegaNode] = [package.identifier: root]
     var sources: [ItemIdentifier: MegaHandle] = [package.identifier: package.handle]
     for entry in entries.sorted(by: { $0.depth < $1.depth }) {
@@ -72,7 +72,6 @@ extension AccountUploads {
         identifier: package.identifier,
         node: PackageCopyNode(handle: node.handle, depth: entry.depth))
     }
-    return built
   }
 
   /// The node whose content the Mac's row holds. A node MEGA deleted is

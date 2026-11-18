@@ -251,8 +251,7 @@ struct ConflictedCopyTests {
     let context = try await signInForUploads(harness)
     let original = try #require(try context.reader.item(at: ["Documents", "budget.csv"]))
     let client = try await uploadSecondClient(harness)
-    let stopPoints = await harness.engine.debugStopPoints
-    try await harness.engine.armStopPoint(DebugStopPoints.uploadCommit)
+    await harness.engine.armStopPoint(DebugStopPoints.uploadCommit)
 
     let staged = try stageUpload(
       Data("the Mac's long edit".utf8), for: original.identifier, in: harness)
@@ -275,7 +274,6 @@ struct ConflictedCopyTests {
       client, name: "budget.csv", in: context.documents.handle, contents: "MEGA's edit")
     try await waitForHandle(context.reader, original.identifier, cloud.handle)
     await harness.engine.releaseStopPoint(DebugStopPoints.uploadCommit)
-    _ = stopPoints
 
     let row = try await call.value
     #expect(row.conflictedCopy, "the edit made while held was not a conflict")

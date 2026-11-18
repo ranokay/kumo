@@ -19,3 +19,9 @@ ENABLE_HARDENED_RUNTIME = YES
 // Info.plist is preprocessed so Kumo Dev can add OSLogPreferences to the
 // same source plist as Kumo (ADR-0011). Release has no KUMO_DEV define.
 INFOPLIST_PREPROCESS = YES
+
+// A warning fails the build, in every target and configuration. The logic
+// package does the same in Logic/Package.swift. A deliberate exception names
+// its warning group at the declaration, as FileProviderItem.capabilities does.
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+GCC_TREAT_WARNINGS_AS_ERRORS = YES

@@ -334,7 +334,7 @@ extension AccountReimportTests {
     defer { try? FileManager.default.removeItem(at: harness.directory) }
     let session = try await signedIn(harness)
     let folderBefore = try #require(try session.reader.item(at: ["Documents"]))
-    let (row, local) = try await downloadInFakeAndKeepOnDisk(
+    let (_, local) = try await downloadInFakeAndKeepOnDisk(
       harness, folder: folderBefore, name: "notes.txt", contents: Data("the cloud bytes".utf8))
     _ = try await harness.engine.rebuildItemStore()
     let rebuilt = try #require(try session.reader.item(at: ["Documents", "notes.txt"]))

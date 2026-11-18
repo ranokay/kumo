@@ -1,6 +1,11 @@
 #import "KumoMegaSDK.h"
 
+// MEGA's header warns under Kumo's flags (mostly doc comments). Those are
+// MEGA's to fix, so they never fail Kumo's build.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Weverything"
 #include "megaapi.h"
+#pragma clang diagnostic pop
 
 #include <cstring>
 #include <map>
@@ -1359,9 +1364,11 @@ NSString *KumoUserAgent() {
   mega::MegaApi *listenerApi = api.get();
   auto *listener = new KumoTransferListener(
       nil, progress, ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
+        // The block keeps the client, and so its uploads map, until the
+        // transfer finishes.
         {
-          std::lock_guard<std::mutex> lock(_state->uploadsMutex);
-          _state->uploads.erase(cancelToken);
+          std::lock_guard<std::mutex> lock(self->_state->uploadsMutex);
+          self->_state->uploads.erase(cancelToken);
         }
         KumoMegaFailure *failure = KumoFailureFromError(error);
         if (failure) {
@@ -1377,8 +1384,12 @@ NSString *KumoUserAgent() {
         }
         completion(KumoNode(node.get()), nil);
       });
-  api->startUpload(path.UTF8String, parent.get(), name.UTF8String, -1, _state->runID.UTF8String,
-                   false, false, token.get(), listener);
+  // The options carry what the deprecated overload took as arguments; both end
+  // in the same MegaApiImpl::startUpload (src/megaapi.cpp:3838-3901).
+  mega::MegaUploadOptions options;
+  options.fileName = name.UTF8String;
+  options.appData = _state->runID.UTF8String;
+  api->startUpload(path.UTF8String, parent.get(), token.get(), &options, listener);
 }
 
 - (void)cancelUploadWithToken:(uint64_t)cancelToken {

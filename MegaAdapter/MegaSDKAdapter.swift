@@ -143,7 +143,7 @@ public nonisolated final class MegaSDKAdapter: MegaProtocol, @unchecked Sendable
           handle: MegaHandle(handle),
           size: size,
           cancelled: cancelled,
-          failure: failure as? KumoMegaFailure
+          failure: failure
         )
       },
       progress: { [weak self] handle, transferred, total in

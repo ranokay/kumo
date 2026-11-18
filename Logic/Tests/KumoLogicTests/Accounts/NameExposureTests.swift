@@ -112,7 +112,6 @@ struct NameExposureTests {
     let exposed = try await saveExposedMember(
       harness, client, context, decomposed: decomposed, composed: composed)
     let composedNode = exposed.composedNode
-    let row = exposed.row
     let edited = exposed.edited
 
     // Without the rename the save replaces the twin when versioning is off, so the
@@ -350,9 +349,8 @@ extension NameExposureTests {
       client, name: "temporary-\(UUID().uuidString.prefix(6)).txt",
       contents: Data("twin".utf8), in: context.documents)
     let twin = try await client.rename(temporary.handle, to: composed)
-    let row = try #require(
-      await rowWaiting(context.reader, handle: cloud.handle),
-      "the store never applied MEGA's Version")
+    // Throws when the store never applies MEGA's Version.
+    let row = try await rowWaiting(context.reader, handle: cloud.handle)
     _ = try await rowWaiting(context.reader, handle: twin.handle)
 
     let edited = try await harness.engine.upload(

@@ -100,7 +100,6 @@ extension AccountEngine {
       let panelAccount = await loadPanelAccount(mega, email: record.email)
 
       let root = try await mega.rootNode()
-      let rubbish = try await mega.rubbishNode()
       let reader = ItemStoreReader(url: storeFileURL)
       guard handle == record.userHandle else {
         throw Failure.userMismatch(expected: record.userHandle, found: handle)

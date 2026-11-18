@@ -370,7 +370,7 @@ extension MegaSDKAdapter {
   /// Awaits an SDK request whose only result is a failure. `catchup` and
   /// `reload` share that shape.
   private func awaitRequest(
-    _ start: (@escaping (KumoMegaFailure?) -> Void) -> Void
+    _ start: (@escaping @Sendable (KumoMegaFailure?) -> Void) -> Void
   ) async throws {
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, Error>) in
