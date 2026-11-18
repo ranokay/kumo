@@ -86,8 +86,44 @@ struct PartialContentsTests {
       "the test asked for the version the row already carries")
   }
 
-  @Test("STREAM-8: a partial answer refuses a content version the store no longer holds")
+  @Test("STREAM-8: strict versioning refuses a content version the store no longer holds")
   func aPartialAnswerRefusesAnotherVersion() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: staged,
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { server.stop() }
+    let presented = ItemPresentation.present(fixture.file)
+    let other = NSFileProviderItemVersion(
+      contentVersion: Data("000000000000dead".utf8),
+      metadataVersion: presented.metadataVersion
+    )
+
+    let expectation = PartialExpectation()
+    _ = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      version: other,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 0, length: 16384),
+      aligningTo: 16384,
+      options: .strictVersioning
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(expectation.wait())
+    let error = try #require(expectation.error as NSError?)
+    #expect(error.domain == NSFileProviderErrorDomain)
+    #expect(error.code == NSFileProviderError.versionNoLongerAvailable.rawValue)
+    #expect(server.partialRequests.isEmpty, "a refused version still reached the app")
+  }
+
+  @Test("STREAM-8: without strict versioning a partial answer serves the current version")
+  func aPartialAnswerServesTheCurrentVersion() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
     let staged = try fixture.stagedFile()
@@ -116,10 +152,15 @@ struct PartialContentsTests {
       expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
     }
     #expect(expectation.wait())
-    let error = try #require(expectation.error as NSError?)
-    #expect(error.domain == NSFileProviderErrorDomain)
-    #expect(error.code == NSFileProviderError.versionNoLongerAvailable.rawValue)
-    #expect(server.partialRequests.isEmpty, "a refused version still reached the app")
+    #expect(expectation.error == nil, "a non-strict mismatch was refused")
+    let item = try #require(expectation.item)
+    let version = try #require(item.itemVersion)
+    let current = NSFileProviderItemVersion(
+      contentVersion: presented.contentVersion,
+      metadataVersion: presented.metadataVersion
+    )
+    #expect(version == current, "the answer did not present the current version")
+    #expect(server.partialRequests.count == 1)
   }
 
   @Test("STREAM-1: a cancelled partial call ends with NSUserCancelledError and tells the app")
@@ -167,7 +208,7 @@ struct PartialContentsTests {
       request: NSFileProviderRequest(),
       minimalRange: NSRange(location: 0, length: 16384),
       aligningTo: 16384,
-      options: []
+      options: .strictVersioning
     ) { url, item, range, flags, error in
       expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
     }
@@ -197,7 +238,7 @@ struct PartialContentsTests {
       request: NSFileProviderRequest(),
       minimalRange: NSRange(location: 0, length: 16384),
       aligningTo: 16384,
-      options: []
+      options: .strictVersioning
     ) { url, item, range, flags, error in
       expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
     }

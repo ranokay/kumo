@@ -57,39 +57,53 @@ extension KumoFileProviderExtension {
       return Progress()
     }
     // The system asks for one content version so extents of two versions never
-    // meet in one file (`NSFileProviderReplicatedExtension.h:1225-1227`). A
-    // store that no longer holds it must say so before any bytes are cloned.
+    // meet in one file (`NSFileProviderReplicatedExtension.h:1225-1227`). With
+    // `.strictVersioning` a store that no longer holds it must say so before
+    // any bytes are cloned; otherwise the current version may be served and
+    // the system handles it as a remote update (`:1296-1301`).
     let presented = ItemPresentation.present(row)
-    if let refusal = Self.refusal(
-      requested: requestedVersion,
-      presented: presented,
-      item: item,
-      message: "fetchPartialContents refused another version",
-      logger: logger
-    ) {
-      completionHandler(nil, nil, NSRange(), [], refusal)
-      return Progress()
+    if options.contains(.strictVersioning) {
+      if let refusal = Self.refusal(
+        requested: requestedVersion,
+        presented: presented,
+        item: item,
+        message: "fetchPartialContents refused another version",
+        logger: logger
+      ) {
+        completionHandler(nil, nil, NSRange(), [], refusal)
+        return Progress()
+      }
     }
     return forwardPartialContents(
-      row: row,
-      item: item,
-      version: requestedVersion,
-      connection: connection,
-      minimalRange: minimalRange,
-      alignment: alignment,
+      PartialCall(
+        row: row,
+        item: item,
+        version: requestedVersion,
+        options: options,
+        connection: connection,
+        range: minimalRange,
+        alignment: alignment
+      ),
       completionHandler: completionHandler
     )
   }
 }
 
+/// One forwarded partial call, so the async answer keeps its context without
+/// a long parameter list.
+struct PartialCall {
+  let row: StoredItem
+  let item: ItemIdentifier
+  let version: NSFileProviderItemVersion?
+  let options: NSFileProviderFetchContentsOptions
+  let connection: AppConnection
+  let range: NSRange
+  let alignment: Int
+}
+
 extension KumoFileProviderExtension {
   func forwardPartialContents(
-    row: StoredItem,
-    item: ItemIdentifier,
-    version: NSFileProviderItemVersion?,
-    connection: AppConnection,
-    minimalRange: NSRange,
-    alignment: Int,
+    _ call: PartialCall,
     completionHandler:
       @escaping (
         URL?, (any NSFileProviderItem)?, NSRange, NSFileProviderMaterializationFlags,
@@ -97,83 +111,102 @@ extension KumoFileProviderExtension {
       ) -> Void
   ) -> Progress {
     let callID = UUID()
-    let progress = Progress(totalUnitCount: Int64(max(minimalRange.length, 1)))
+    let progress = Progress(totalUnitCount: Int64(max(call.range.length, 1)))
     let completion = PartialCompletionBox(completionHandler)
     let domainIdentifier = domain.identifier.rawValue
     let logger = self.logger
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        let contents = try connection.fetchPartialContents(
+        let contents = try call.connection.fetchPartialContents(
           id: callID,
           domain: domainIdentifier,
-          item: item.hex,
-          offset: Int64(minimalRange.location),
-          length: Int64(minimalRange.length),
-          alignment: Int64(alignment)
+          item: call.item.hex,
+          offset: Int64(call.range.location),
+          length: Int64(call.range.length),
+          alignment: Int64(call.alignment)
         )
-        let handle = MegaHandle(hex: contents.handle)
-        // As with a whole fetch, only a stream of another node advances the
-        // content version the system holds (CONF-9).
-        let presented = ItemPresentation.present(
-          row, contentVersion: handle == row.handle ? nil : handle)
-        // The answer carries the version the system asked for, so it never
-        // sees the item as remotely changed between two extents
-        // (`NSFileProviderReplicatedExtension.h:1296-1301`). The row can move
-        // between the check above and this answer; then the clone is dropped
-        // and the version reported.
-        if let refusal = Self.refusal(
-          requested: version,
-          presented: presented,
-          item: item,
-          message: "fetchPartialContents refused a version that moved",
-          logger: logger
-        ) {
-          do {
-            try FileManager.default.removeItem(at: contents.path)
-          } catch {
-            logger.info(
-              "could not drop a refused clone", .identifier(item.hex), .error(error))
-          }
-          completion.call(nil, nil, NSRange(), [], refusal)
-          return
-        }
-        logger.info(
-          "fetchPartialContents answered",
-          .identifier(item.hex),
-          .count(Int(contents.offset)),
-          .count(Int(contents.length)),
-          .answer(Self.describeVersion(version)),
-          .answer(Self.describeItem(presented))
-        )
-        completion.call(
-          contents.path,
-          FileProviderItem(presented, version: version),
-          NSRange(location: Int(contents.offset), length: Int(contents.length)),
-          [],
-          nil
-        )
+        Self.finish(call, contents, completion, logger)
       } catch AppConnection.Failure.cancelled {
         let cancelled = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
         completion.call(nil, nil, NSRange(), [], cancelled)
       } catch AppConnection.Failure.fetchFailed(let reason) {
         completion.call(
-          nil, nil, NSRange(), [], Self.streamFailure(reason, item: item, logger: logger))
+          nil, nil, NSRange(), [],
+          Self.streamFailure(reason, item: call.item, logger: logger))
       } catch {
         logger.error(
-          "fetchPartialContents failed",
-          .identifier(item.hex),
-          .error(error)
-        )
-        completion.call(
-          nil, nil, NSRange(), [], NSFileProviderError(.serverUnreachable))
+          "fetchPartialContents failed", .identifier(call.item.hex), .error(error))
+        completion.call(nil, nil, NSRange(), [], NSFileProviderError(.serverUnreachable))
       }
     }
     progress.cancellationHandler = {
       DispatchQueue.global(qos: .userInitiated).async {
-        connection.cancelPartial(id: callID, domain: domainIdentifier, item: item.hex)
+        call.connection.cancelPartial(
+          id: callID, domain: domainIdentifier, item: call.item.hex)
       }
     }
     return progress
+  }
+
+  /// The answer for the app's clone: the requested version while it matches,
+  /// the current one otherwise unless `.strictVersioning` asks to refuse.
+  private static func finish(
+    _ call: PartialCall,
+    _ contents: PartialContentsAnswer,
+    _ completion: PartialCompletionBox,
+    _ logger: KumoLogger
+  ) {
+    let handle = MegaHandle(hex: contents.handle)
+    // As with a whole fetch, only a stream of another node advances the
+    // content version the system holds (CONF-9).
+    let presented = ItemPresentation.present(
+      call.row, contentVersion: handle == call.row.handle ? nil : handle)
+    // The row can move between the check in the caller and this answer. With
+    // `.strictVersioning` the clone is dropped and the version reported;
+    // otherwise the answer carries the current version, which the system
+    // handles as a remote update (`NSFileProviderReplicatedExtension.h:1296-1301`).
+    let matches = call.version.map { $0.contentVersion == presented.contentVersion } ?? true
+    if !matches, call.options.contains(.strictVersioning),
+      let refusal = refusal(
+        requested: call.version,
+        presented: presented,
+        item: call.item,
+        message: "fetchPartialContents refused a version that moved",
+        logger: logger
+      )
+    {
+      do {
+        try FileManager.default.removeItem(at: contents.path)
+      } catch {
+        logger.info(
+          "could not drop a refused clone", .identifier(call.item.hex), .error(error))
+      }
+      completion.call(nil, nil, NSRange(), [], refusal)
+      return
+    }
+    if !matches {
+      logger.info(
+        "fetchPartialContents served the current version",
+        .identifier(call.item.hex),
+        .answer(describeVersion(call.version)),
+        .answer(describeItem(presented))
+      )
+    }
+    logger.info(
+      "fetchPartialContents answered",
+      .identifier(call.item.hex),
+      .count(Int(contents.offset)),
+      .count(Int(contents.length)),
+      .answer(describeVersion(call.version)),
+      .answer(describeItem(presented))
+    )
+    completion.call(
+      contents.path,
+      FileProviderItem(presented, version: matches ? call.version : nil),
+      NSRange(location: Int(contents.offset), length: Int(contents.length)),
+      [],
+      nil
+    )
   }
 
   /// The error a partial answer returns when the store no longer holds the
