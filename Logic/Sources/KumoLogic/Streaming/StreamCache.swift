@@ -14,7 +14,8 @@ final class StreamCache: @unchecked Sendable {
     case cancelled
     /// A MEGA read failed.
     case readFailed(String)
-    /// The engine stopped the read-ahead, as a ninth read-ahead's limit does.
+    /// The engine stopped the read-ahead: a file or Account limit, or a
+    /// system cancel.
     case stopped
 
     var description: String {

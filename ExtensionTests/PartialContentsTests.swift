@@ -78,6 +78,28 @@ struct PartialContentsTests {
     #expect(await poll { server.partialCancels == 1 })
   }
 
+  @Test("STREAM-1: a row the store cannot see is retryable, not noSuchItem")
+  func aMissingRowAnswersServerUnreachable() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+
+    let expectation = PartialExpectation()
+    _ = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier("ffff0000000000ff"),
+      version: nil,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 0, length: 16384),
+      aligningTo: 16384,
+      options: []
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(expectation.wait())
+    let error = try #require(expectation.error as NSError?)
+    #expect(error.domain == NSFileProviderErrorDomain)
+    #expect(error.code == NSFileProviderError.serverUnreachable.rawValue)
+  }
+
   @Test("STREAM-1: the app's failure answers serverUnreachable with Kumo's reason")
   func aFailedPartialCallAnswersServerUnreachable() throws {
     let fixture = try ExtensionFixture()

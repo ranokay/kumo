@@ -39,7 +39,14 @@ extension KumoFileProviderExtension {
     }
     let row: StoredItem
     do {
-      guard let found = try account.reader.item(item), found.kind == .file else {
+      // A row the store cannot see for a moment (the feed re-keying a new
+      // file) is retryable; deleting the item would drop what the reader
+      // already has.
+      guard let found = try account.reader.item(item) else {
+        completionHandler(nil, nil, NSRange(), [], NSFileProviderError(.serverUnreachable))
+        return Progress()
+      }
+      guard found.kind == .file else {
         completionHandler(nil, nil, NSRange(), [], NSFileProviderError(.noSuchItem))
         return Progress()
       }

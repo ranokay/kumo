@@ -260,7 +260,7 @@ public actor AccountStreaming {
     for (id, readAhead) in readAheads where readAhead.item == item {
       readAhead.cache.cancel(call: call)
       if readAhead.activeCalls.contains(call) {
-        await stop(id, land: true, reason: .cancelled)
+        await stop(id, land: true, reason: .interrupted)
         return
       }
     }

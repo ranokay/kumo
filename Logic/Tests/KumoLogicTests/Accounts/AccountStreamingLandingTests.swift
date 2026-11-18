@@ -196,6 +196,48 @@ struct AccountStreamingLandingTests {
     #expect(harness.manager.rangedDownloadRequests.count == 1)
   }
 
+  @Test("STREAM-4: a row gone for a moment leaves its read-ahead running")
+  func aMissingRowLeavesTheReadAheadRunning() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "big.bin"])
+    _ = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: 0,
+      length: 16 << 10,
+      alignment: Self.alignment
+    )
+
+    // Another device deletes the node. The store loses the row, but a read
+    // that was running must not lose its bytes to the missing row.
+    let writer = FakeMega(server: harness.server)
+    _ = try await writer.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    try await writer.fetchNodes { _ in
+      // The second writer needs the tree.
+    }
+    try await writer.remove(row.handle)
+    try? await writer.logout()
+
+    let reader = ItemStoreReader(url: harness.engine.storeURL(for: harness.engine.domainIdentifier))
+    _ = await waitUntil {
+      (try? reader.item(row.identifier)) == nil
+    }
+    let stored = try? reader.item(row.identifier)
+    #expect(
+      await harness.engine.streaming.readAheadCount(for: row.identifier) == 1,
+      "a missing row stopped the read-ahead; store row: \(String(describing: stored))"
+    )
+    harness.clock.advance(by: 31)
+    #expect(
+      await waitUntil { await harness.engine.streaming.readAheadCount(for: row.identifier) == 0 },
+      "the read-ahead of a deleted item never stopped"
+    )
+  }
+
   @Test("STREAM-4: a call the system cancelled before it reached the engine answers cancelled")
   func aCancelBeforeRegistrationAnswersCancelled() async throws {
     let harness = try makeHarness(fixture: StreamFixture.fixture())

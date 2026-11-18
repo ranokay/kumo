@@ -4,8 +4,8 @@ import Foundation
 /// reason that fits.
 enum StreamStopReason {
   case idle
-  case evicted
-  case cancelled
+  /// The file or Account limit, or a system cancel, stopped it.
+  case interrupted
   case versionChanged
 }
 
@@ -173,7 +173,7 @@ extension AccountStreaming {
     case .idle:
       // No call is waiting: the idle rule checked before stopping.
       break
-    case .evicted, .cancelled:
+    case .interrupted:
       readAhead.cache.fail(.stopped, calls: readAhead.activeCalls)
     case .versionChanged:
       readAhead.cache.fail(.versionChanged, calls: readAhead.activeCalls)
@@ -220,10 +220,10 @@ extension AccountStreaming {
   func makeRoom(item: ItemIdentifier) async {
     let perFile = order.filter { readAheads[$0]?.item == item }
     if perFile.count >= Self.perFileLimit, let victim = perFile.first {
-      await stop(victim, land: true, reason: .evicted)
+      await stop(victim, land: true, reason: .interrupted)
     }
     if readAheads.count >= Self.perAccountLimit, let victim = order.first {
-      await stop(victim, land: true, reason: .evicted)
+      await stop(victim, land: true, reason: .interrupted)
     }
   }
 }

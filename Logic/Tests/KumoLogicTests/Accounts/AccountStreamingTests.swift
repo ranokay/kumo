@@ -260,8 +260,8 @@ struct AccountStreamingTests {
     }
     #expect(readAheads == 8, "the Account kept \(readAheads) read-aheads")
 
-    // The ninth call stopped the first reader's read-ahead while its call
-    // waited, so that call fails as stopped, not as a Version change.
+    // The Account's ninth read-ahead stopped the first reader's while its
+    // call waited, so that call fails as stopped, not as a Version change.
     var evicted: StreamFailure?
     do {
       _ = try await calls[0].task.value
@@ -278,8 +278,9 @@ struct AccountStreamingTests {
     await harness.engine.streaming.deleteAllCaches()
   }
 
-  @Test("STREAM-2: the ninth stops the least recently used one even while it has a waiting call")
-  func theNinthStopsTheOldestReaderWithACallWaiting() async throws {
+  @Test(
+    "STREAM-2: the file limit stops the least recently used one even while it has a waiting call")
+  func theFileLimitStopsTheOldestReaderWithACallWaiting() async throws {
     let harness = try makeHarness(fixture: StreamFixture.fixture())
     defer { try? FileManager.default.removeItem(at: harness.directory) }
     let row = try await signIn(harness, path: ["Streams", "big.bin"])
@@ -324,7 +325,8 @@ struct AccountStreamingTests {
       _ = try await first.value
       Issue.record("the evicted reader's call answered a range")
     } catch StreamFailure.stopped {
-      // The ninth read-ahead stopped this reader, as ADR-0018's limit says.
+      // The file's fifth read-ahead stopped this reader, as ADR-0018's
+      // limit says.
     }
     await harness.engine.streaming.deleteAllCaches()
   }
