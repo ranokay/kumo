@@ -273,17 +273,14 @@ extension AccountStreaming {
     readAhead.pump?.cancel()
     await readAhead.mega.cancelStreaming(readAhead.handle, as: readAhead.token)
     await readAhead.pump?.value
-    let closeReason: StreamCache.Failure
     switch reason {
     case .idle:
       // No call is waiting: the idle rule checked before stopping.
-      closeReason = .versionChanged
+      break
     case .interrupted:
       readAhead.cache.fail(.stopped, calls: readAhead.activeCalls)
-      closeReason = .stopped
     case .versionChanged:
       readAhead.cache.fail(.versionChanged, calls: readAhead.activeCalls)
-      closeReason = .versionChanged
     }
     if land {
       // The system rounds its follow-up fetch out to the alignment, so the
