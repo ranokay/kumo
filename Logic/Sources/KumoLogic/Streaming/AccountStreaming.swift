@@ -327,6 +327,8 @@ public actor AccountStreaming {
 
   // MARK: - Tests
 
+  // The logic tests call these through @testable.
+  // swiftlint:disable unused_declaration
   /// The read-aheads of one file, for the logic tests.
   func readAheadCount(for item: ItemIdentifier) -> Int {
     readAheads.values.count { $0.item == item }
@@ -341,4 +343,5 @@ public actor AccountStreaming {
   func pendingLandingCount(for item: ItemIdentifier) -> Int {
     landings.count { $0.item == item }
   }
+  // swiftlint:enable unused_declaration
 }

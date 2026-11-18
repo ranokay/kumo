@@ -44,10 +44,4 @@ extension AccountEngine {
     await streaming.pruneVersions(
       reader: ItemStoreReader(url: storeURL(for: domainIdentifier)))
   }
-
-  /// A stream never survives a sign-in, a resume or a quit, so their sweeps
-  /// delete every cache (ADR-0018).
-  func sweepStreamCaches() async {
-    await streaming.deleteAllCaches()
-  }
 }
