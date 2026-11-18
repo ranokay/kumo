@@ -1,5 +1,14 @@
 import Foundation
 
+/// Why a read-ahead stopped, so a call still waiting on it fails with the
+/// reason that fits.
+enum StreamStopReason {
+  case idle
+  case evicted
+  case cancelled
+  case versionChanged
+}
+
 extension AccountStreaming {
   /// The range a call answers, clamped to the file. A range that starts past
   /// the last byte gets the file's last block aligned to the call's own
@@ -152,7 +161,7 @@ extension AccountStreaming {
 
   /// Stops a read-ahead and, unless its content version went, lands the bytes
   /// it fetched beyond the last range it returned (ADR-0018).
-  func stop(_ id: UUID, land: Bool) async {
+  func stop(_ id: UUID, land: Bool, reason: StreamStopReason = .idle) async {
     guard let readAhead = readAheads.removeValue(forKey: id) else { return }
     order.removeAll { $0 == id }
     readAhead.window.stop()
@@ -160,6 +169,15 @@ extension AccountStreaming {
     readAhead.pump?.cancel()
     await readAhead.mega.cancelStreaming(readAhead.handle, as: readAhead.token)
     await readAhead.pump?.value
+    switch reason {
+    case .idle:
+      // No call is waiting: the idle rule checked before stopping.
+      break
+    case .evicted, .cancelled:
+      readAhead.cache.fail(.stopped, calls: readAhead.activeCalls)
+    case .versionChanged:
+      readAhead.cache.fail(.versionChanged, calls: readAhead.activeCalls)
+    }
     if land {
       let fetched = readAhead.cache.contiguousEnd(from: readAhead.regionStart)
       if fetched > readAhead.lastReturnedEnd {
@@ -202,10 +220,10 @@ extension AccountStreaming {
   func makeRoom(item: ItemIdentifier) async {
     let perFile = order.filter { readAheads[$0]?.item == item }
     if perFile.count >= Self.perFileLimit, let victim = perFile.first {
-      await stop(victim, land: true)
+      await stop(victim, land: true, reason: .evicted)
     }
     if readAheads.count >= Self.perAccountLimit, let victim = order.first {
-      await stop(victim, land: true)
+      await stop(victim, land: true, reason: .evicted)
     }
   }
 }

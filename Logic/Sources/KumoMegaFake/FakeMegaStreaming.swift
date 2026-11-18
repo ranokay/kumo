@@ -19,7 +19,7 @@ extension FakeMega {
     guard offset >= 0, length >= 0, offset + length <= size else {
       throw MegaError.mega(code: -4, message: "API_EARGS")
     }
-    server.streams.startedRead(handle)
+    server.streams.startedRead(handle, token: token)
     defer { server.streams.finishedRead(handle) }
     if server.streams.consumeFailure(handle: handle, offset: offset) {
       throw MegaError.mega(code: -13, message: "Incomplete")

@@ -70,9 +70,10 @@ struct StreamLiveTests {
         "the second reader's bytes are not MEGA's"
       )
       let downloaded = try app.evaluate(path: url).isDownloaded
+      let path =
+        fulls > 0 ? "whole download" : partials > 0 ? "fetchPartialContents" : "the system's disk"
       print(
-        "STREAM-6: path taken "
-          + "\(materializationFailures > 0 ? "materializationFailed" : "partial"); "
+        "STREAM-6: path taken \(path); materializationFailed \(materializationFailures); "
           + "downloaded=\(downloaded)"
       )
     }
@@ -226,10 +227,6 @@ struct StreamLiveTests {
     let url = folder.appendingPathComponent(name)
     _ = try await waitForRow(app, account: email, path: path, timeout: 120)
     try await waitForVisiblePath(url)
-    // A new node's own feed change can re-key its row a few seconds after the
-    // upload; a read started in that window loses its item. Let it settle.
-    try await Task.sleep(for: .seconds(30))
-    _ = try await waitForRow(app, account: email, path: path, timeout: 60)
     _ = try app.waitUntilStable(account: email, timeout: 120)
     return FreshStreamFile(name: name, source: source, url: url, path: path)
   }

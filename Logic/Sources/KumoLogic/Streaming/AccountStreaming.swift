@@ -165,8 +165,9 @@ public actor AccountStreaming {
       size: size,
       alignment: max(alignment, 1)
     )
-    // A file of 16 MiB or less comes back whole on its first call, even when
-    // that call starts past the first byte (ADR-0018).
+    // ADR-0018's whole-file rule covers the file, not the call's offset: a
+    // file of 16 MiB or less comes back whole on its first call, even when
+    // that call starts past the first byte.
     if size > 0, size <= Self.windowBytes {
       range = 0..<size
     }
@@ -183,6 +184,10 @@ public actor AccountStreaming {
       // Make room before the new read-ahead starts a stream, so the Account
       // never holds more SDK stream reads than its limit allows (ADR-0018).
       await makeRoom(item: item)
+      // A cancel can land while the engine makes room. There is no suspension
+      // between here and the call's registration below, so a later cancel
+      // finds it in `activeCalls`.
+      if cancelledCalls.remove(call) != nil { throw StreamFailure.cancelled }
       id = try startReadAhead(
         item: item,
         name: row.name,
@@ -193,8 +198,6 @@ public actor AccountStreaming {
       )
     }
     guard readAheads[id] != nil else { throw StreamFailure.stopped }
-    // A cancel can land while the engine makes room for the new read-ahead.
-    if cancelledCalls.remove(call) != nil { throw StreamFailure.cancelled }
     order.removeAll { $0 == id }
     order.append(id)
     readAheads[id]?.lastCallAt = clock.now
@@ -202,10 +205,9 @@ public actor AccountStreaming {
     readAheads[id]?.window.extend(to: min(range.upperBound + Self.windowBytes, size))
     scheduleWatchdog(id)
     defer { readAheads[id]?.activeCalls.remove(call) }
-    // A file of 16 MiB or less comes back whole on its first call, so the
-    // call waits for the whole file rather than its own range.
-    let waitEnd = size <= Self.windowBytes ? size : range.upperBound
-    let waitRange = range.lowerBound..<waitEnd
+    // A small file's range is already 0..<size, so its call waits for the
+    // whole file; a larger one waits for its own range.
+    let waitRange = range
 
     do {
       try await CompletionRace.wait(timeout: Self.callTimeout, clock: clock) {
@@ -223,6 +225,7 @@ public actor AccountStreaming {
         case .cancelled: throw StreamFailure.cancelled
         case .versionChanged: throw StreamFailure.versionChanged
         case .readFailed: throw StreamFailure.readFailed
+        case .stopped: throw StreamFailure.stopped
         }
       }
       throw StreamFailure.noProgress
@@ -257,7 +260,7 @@ public actor AccountStreaming {
     for (id, readAhead) in readAheads where readAhead.item == item {
       readAhead.cache.cancel(call: call)
       if readAhead.activeCalls.contains(call) {
-        await stop(id, land: true)
+        await stop(id, land: true, reason: .cancelled)
         return
       }
     }
@@ -288,9 +291,10 @@ public actor AccountStreaming {
       .sorted { $0.item < $1.item }
   }
 
-  /// A new Version drops its read-aheads, its cache and its landing. A deleted
-  /// or moved-away row is the same: nothing can answer for it. A read error
-  /// says nothing about the version, so the read-ahead stays.
+  /// A new Version drops its read-aheads, its cache and its landing. A row a
+  /// read cannot see right now (the feed re-keys it, or a write is in flight)
+  /// says nothing about the version, so its read-ahead stays until the idle
+  /// stop or its call's own retry settles it.
   public func pruneVersions(reader: ItemStoreReader) async {
     for id in Array(readAheads.keys) {
       guard let readAhead = readAheads[id] else { continue }
@@ -300,22 +304,23 @@ public actor AccountStreaming {
       } catch {
         continue
       }
-      guard let row, row.handle == readAhead.handle else {
+      guard let row else { continue }
+      guard row.handle == readAhead.handle else {
         let moved = (try? reader.item(handle: readAhead.handle))?.identifier.hex ?? "none"
         logger?.info(
           "dropped a read-ahead for another version",
           .identifier(readAhead.item.hex),
           .identifier(readAhead.handle.hex),
-          .identifier(row?.handle.hex ?? "none"),
+          .identifier(row.handle.hex),
           .identifier(moved)
         )
-        await stop(id, land: false)
+        await stop(id, land: false, reason: .versionChanged)
         continue
       }
     }
     for landing in landings {
-      let row = try? reader.item(landing.item)
-      guard let row, row.handle == landing.handle else {
+      guard let row = try? reader.item(landing.item) else { continue }
+      guard row.handle == landing.handle else {
         completeLanding(landing.id)
         releaseCacheIfIdle(item: landing.item, handle: landing.handle)
         continue

@@ -14,12 +14,15 @@ final class StreamCache: @unchecked Sendable {
     case cancelled
     /// A MEGA read failed.
     case readFailed(String)
+    /// The engine stopped the read-ahead, as a ninth read-ahead's limit does.
+    case stopped
 
     var description: String {
       switch self {
       case .versionChanged: return "the file has a new version"
       case .cancelled: return "cancelled"
       case .readFailed(let reason): return "the stream failed: \(reason)"
+      case .stopped: return "the streamed read stopped"
       }
     }
   }

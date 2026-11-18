@@ -260,9 +260,71 @@ struct AccountStreamingTests {
     }
     #expect(readAheads == 8, "the Account kept \(readAheads) read-aheads")
 
-    for entry in calls {
+    // The ninth call stopped the first reader's read-ahead while its call
+    // waited, so that call fails as stopped, not as a Version change.
+    var evicted: StreamFailure?
+    do {
+      _ = try await calls[0].task.value
+    } catch let failure as StreamFailure {
+      evicted = failure
+    }
+    #expect(
+      evicted == .stopped,
+      "the evicted reader's call failed with \(String(describing: evicted))")
+    for entry in calls.dropFirst() {
       await harness.engine.cancelPartialContents(item: entry.item, call: entry.call)
       _ = try? await entry.task.value
+    }
+    await harness.engine.streaming.deleteAllCaches()
+  }
+
+  @Test("STREAM-2: the ninth stops the least recently used one even while it has a waiting call")
+  func theNinthStopsTheOldestReaderWithACallWaiting() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "big.bin"])
+    let streams = harness.server.streams
+
+    // The first reader is the least recently used and its call keeps waiting,
+    // so only a strict LRU choice may stop it.
+    streams.holdNextRead(row.handle)
+    let first = Task {
+      try await harness.engine.partialContents(
+        item: row.identifier,
+        call: UUID(),
+        offset: 0,
+        length: 16 << 10,
+        alignment: Self.alignment
+      )
+    }
+    #expect(await streams.waitUntilHeld(row.handle))
+
+    for index in 1...3 {
+      let answer = try await harness.engine.partialContents(
+        item: row.identifier,
+        call: UUID(),
+        offset: Int64(index) * (20 << 20),
+        length: 16 << 10,
+        alignment: Self.alignment
+      )
+      #expect(answer.offset == Int64(index) * (20 << 20))
+    }
+
+    let fifth = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: 80 << 20,
+      length: 16 << 10,
+      alignment: Self.alignment
+    )
+    #expect(fifth.offset == 80 << 20)
+    // Only the strict least recently used choice stops the reader whose call
+    // is still waiting; skipping busy read-aheads would stop an idle one.
+    do {
+      _ = try await first.value
+      Issue.record("the evicted reader's call answered a range")
+    } catch StreamFailure.stopped {
+      // The ninth read-ahead stopped this reader, as ADR-0018's limit says.
     }
     await harness.engine.streaming.deleteAllCaches()
   }

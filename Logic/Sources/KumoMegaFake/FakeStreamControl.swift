@@ -14,6 +14,9 @@ public final class FakeStreamControl: Sendable {
 
   private struct State {
     var held: Set<MegaHandle> = []
+    /// Reads a test held one at a time by `holdNextRead`.
+    var heldNext: [MegaHandle: Int] = [:]
+    var heldTokens: [MegaStreamToken: MegaHandle] = [:]
     var waiters: [MegaStreamToken: Waiter] = [:]
     var cancelled: Set<MegaStreamToken> = []
     var current = 0
@@ -34,9 +37,19 @@ public final class FakeStreamControl: Sendable {
     state.withLock { _ = $0.held.insert(handle) }
   }
 
+  /// Parks only the next read of `handle`, so a test can keep one reader
+  /// waiting while another reader of the same file reads normally.
+  public func holdNextRead(_ handle: MegaHandle) {
+    state.withLock { $0.heldNext[handle, default: 0] += 1 }
+  }
+
   public func release(_ handle: MegaHandle) {
     let waiters = state.withLock { state -> [CheckedContinuation<Bool, Never>] in
       state.held.remove(handle)
+      let tokens = state.heldTokens.filter { $0.value == handle }.map(\.key)
+      for token in tokens {
+        state.heldTokens.removeValue(forKey: token)
+      }
       let ready = state.waiters.filter { $0.value.handle == handle }
       for token in ready.keys {
         state.waiters.removeValue(forKey: token)
@@ -68,7 +81,7 @@ public final class FakeStreamControl: Sendable {
       state.withLock { state in
         if state.cancelled.contains(token) {
           immediate = true
-        } else if state.held.contains(handle) {
+        } else if state.held.contains(handle) || state.heldTokens[token] != nil {
           state.waiters[token] = Waiter(handle: handle, continuation: continuation)
         } else {
           immediate = false
@@ -101,8 +114,12 @@ public final class FakeStreamControl: Sendable {
     }
   }
 
-  func startedRead(_ handle: MegaHandle) {
+  func startedRead(_ handle: MegaHandle, token: MegaStreamToken) {
     state.withLock { state in
+      if let count = state.heldNext[handle], count > 0 {
+        state.heldNext[handle] = count - 1
+        state.heldTokens[token] = handle
+      }
       state.started += 1
       state.current += 1
       state.maximum = max(state.maximum, state.current)
