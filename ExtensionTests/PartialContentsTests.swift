@@ -24,7 +24,10 @@ struct PartialContentsTests {
     let expectation = PartialExpectation()
     _ = fixture.extensionInstance().fetchPartialContents(
       for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
-      version: nil,
+      version: NSFileProviderItemVersion(
+        contentVersion: ItemPresentation.present(fixture.file).contentVersion,
+        metadataVersion: ItemPresentation.present(fixture.file).metadataVersion
+      ),
       request: NSFileProviderRequest(),
       minimalRange: NSRange(location: 16384, length: 16384),
       aligningTo: 16384,
@@ -215,7 +218,10 @@ struct PartialContentsTests {
     let expectation = PartialExpectation()
     let progress = fixture.extensionInstance().fetchPartialContents(
       for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
-      version: nil,
+      version: NSFileProviderItemVersion(
+        contentVersion: ItemPresentation.present(fixture.file).contentVersion,
+        metadataVersion: ItemPresentation.present(fixture.file).metadataVersion
+      ),
       request: NSFileProviderRequest(),
       minimalRange: NSRange(location: 0, length: 16384),
       aligningTo: 16384,
@@ -240,7 +246,10 @@ struct PartialContentsTests {
     let expectation = PartialExpectation()
     _ = fixture.extensionInstance().fetchPartialContents(
       for: NSFileProviderItemIdentifier("ffff0000000000ff"),
-      version: nil,
+      version: NSFileProviderItemVersion(
+        contentVersion: Data("no-row".utf8),
+        metadataVersion: Data("no-row".utf8)
+      ),
       request: NSFileProviderRequest(),
       minimalRange: NSRange(location: 0, length: 16384),
       aligningTo: 16384,
@@ -270,7 +279,10 @@ struct PartialContentsTests {
     let expectation = PartialExpectation()
     _ = fixture.extensionInstance().fetchPartialContents(
       for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
-      version: nil,
+      version: NSFileProviderItemVersion(
+        contentVersion: ItemPresentation.present(fixture.file).contentVersion,
+        metadataVersion: ItemPresentation.present(fixture.file).metadataVersion
+      ),
       request: NSFileProviderRequest(),
       minimalRange: NSRange(location: 0, length: 16384),
       aligningTo: 16384,

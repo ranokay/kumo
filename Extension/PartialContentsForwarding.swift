@@ -10,7 +10,7 @@ import KumoLogic
 extension KumoFileProviderExtension {
   func fetchPartialContents(
     for itemIdentifier: NSFileProviderItemIdentifier,
-    version requestedVersion: NSFileProviderItemVersion?,
+    version requestedVersion: NSFileProviderItemVersion,
     request: NSFileProviderRequest,
     minimalRange: NSRange,
     aligningTo alignment: Int,
@@ -62,7 +62,7 @@ extension KumoFileProviderExtension {
     // any bytes are cloned; otherwise the current version may be served and
     // the system handles it as a remote update (`:1298-1302`).
     let presented = ItemPresentation.present(row)
-    if options.contains(.strictVersioning), let requestedVersion,
+    if options.contains(.strictVersioning),
       requestedVersion.contentVersion != presented.contentVersion
     {
       let refusal = Self.refusal(
@@ -95,7 +95,7 @@ extension KumoFileProviderExtension {
 struct PartialCall {
   let row: StoredItem
   let item: ItemIdentifier
-  let version: NSFileProviderItemVersion?
+  let version: NSFileProviderItemVersion
   let options: NSFileProviderFetchContentsOptions
   let connection: AppConnection
   let range: NSRange
@@ -168,7 +168,7 @@ extension KumoFileProviderExtension {
     // otherwise the answer carries the current version, which the system
     // handles as a remote update (`NSFileProviderReplicatedExtension.h:1298-1302`).
     let presentsRequestedVersion =
-      call.version.map { $0.contentVersion == presented.contentVersion } ?? true
+      call.version.contentVersion == presented.contentVersion
     if !presentsRequestedVersion, call.options.contains(.strictVersioning) {
       let refusal = refusal(
         requested: call.version,
@@ -211,7 +211,7 @@ extension KumoFileProviderExtension {
   /// content version the system asked for (`NSFileProviderReplicatedExtension.h:1298-1302`).
   /// Logs both versions so successive answers can be compared in the run log.
   private static func refusal(
-    requested: NSFileProviderItemVersion?,
+    requested: NSFileProviderItemVersion,
     presented: FinderItemValue,
     item: ItemIdentifier,
     message: LogMessage,
