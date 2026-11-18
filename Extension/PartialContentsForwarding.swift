@@ -62,17 +62,18 @@ extension KumoFileProviderExtension {
     // any bytes are cloned; otherwise the current version may be served and
     // the system handles it as a remote update (`:1296-1301`).
     let presented = ItemPresentation.present(row)
-    if options.contains(.strictVersioning) {
-      if let refusal = Self.refusal(
+    if options.contains(.strictVersioning), let requestedVersion,
+      requestedVersion.contentVersion != presented.contentVersion
+    {
+      let refusal = Self.refusal(
         requested: requestedVersion,
         presented: presented,
         item: item,
         message: "fetchPartialContents refused another version",
         logger: logger
-      ) {
-        completionHandler(nil, nil, NSRange(), [], refusal)
-        return Progress()
-      }
+      )
+      completionHandler(nil, nil, NSRange(), [], refusal)
+      return Progress()
     }
     return forwardPartialContents(
       PartialCall(
@@ -161,20 +162,21 @@ extension KumoFileProviderExtension {
     // content version the system holds (CONF-9).
     let presented = ItemPresentation.present(
       call.row, contentVersion: handle == call.row.handle ? nil : handle)
-    // The row can move between the check in the caller and this answer. With
+    // The app can stream another node between the check in the caller and this
+    // answer, so the presented content version can differ. With
     // `.strictVersioning` the clone is dropped and the version reported;
     // otherwise the answer carries the current version, which the system
-    // handles as a remote update (`NSFileProviderReplicatedExtension.h:1296-1301`).
-    let matches = call.version.map { $0.contentVersion == presented.contentVersion } ?? true
-    if !matches, call.options.contains(.strictVersioning),
+    // handles as a remote update (`NSFileProviderReplicatedExtension.h:1298-1302`).
+    let presentsRequestedVersion =
+      call.version.map { $0.contentVersion == presented.contentVersion } ?? true
+    if !presentsRequestedVersion, call.options.contains(.strictVersioning) {
       let refusal = refusal(
         requested: call.version,
         presented: presented,
         item: call.item,
-        message: "fetchPartialContents refused a version that moved",
+        message: "fetchPartialContents refused the streamed node's version",
         logger: logger
       )
-    {
       do {
         try FileManager.default.removeItem(at: contents.path)
       } catch {
@@ -184,16 +186,12 @@ extension KumoFileProviderExtension {
       completion.call(nil, nil, NSRange(), [], refusal)
       return
     }
-    if !matches {
-      logger.info(
-        "fetchPartialContents served the current version",
-        .identifier(call.item.hex),
-        .answer(describeVersion(call.version)),
-        .answer(describeItem(presented))
-      )
-    }
+    let answered: LogMessage =
+      presentsRequestedVersion
+      ? "fetchPartialContents answered"
+      : "fetchPartialContents answered the current version"
     logger.info(
-      "fetchPartialContents answered",
+      answered,
       .identifier(call.item.hex),
       .count(Int(contents.offset)),
       .count(Int(contents.length)),
@@ -202,26 +200,23 @@ extension KumoFileProviderExtension {
     )
     completion.call(
       contents.path,
-      FileProviderItem(presented, version: matches ? call.version : nil),
+      FileProviderItem(presented, version: presentsRequestedVersion ? call.version : nil),
       NSRange(location: Int(contents.offset), length: Int(contents.length)),
       [],
       nil
     )
   }
 
-  /// The error a partial answer returns when the store no longer holds the
-  /// content version the system asked for, or nil when it does. Logs both
-  /// versions so successive answers can be compared in the run log.
+  /// The error a strict partial answer returns when the app cannot serve the
+  /// content version the system asked for (`NSFileProviderReplicatedExtension.h:1298-1302`).
+  /// Logs both versions so successive answers can be compared in the run log.
   private static func refusal(
     requested: NSFileProviderItemVersion?,
     presented: FinderItemValue,
     item: ItemIdentifier,
     message: LogMessage,
     logger: KumoLogger
-  ) -> NSFileProviderError? {
-    guard let requested, requested.contentVersion != presented.contentVersion else {
-      return nil
-    }
+  ) -> NSFileProviderError {
     logger.info(
       message,
       .identifier(item.hex),
@@ -232,12 +227,12 @@ extension KumoFileProviderExtension {
   }
 
   /// A version in a few hex characters, for the run log.
-  static func describeVersion(_ version: NSFileProviderItemVersion?) -> String {
+  private static func describeVersion(_ version: NSFileProviderItemVersion?) -> String {
     guard let version else { return "version none" }
     return "version \(hex(version.contentVersion))/\(hex(version.metadataVersion))"
   }
 
-  static func describeItem(_ item: FinderItemValue) -> String {
+  private static func describeItem(_ item: FinderItemValue) -> String {
     "presented \(item.identifier) \(hex(item.contentVersion))/\(hex(item.metadataVersion)) "
       + "size \(item.documentSize.map(String.init) ?? "nil") kind \(item.kind)"
   }

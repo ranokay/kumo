@@ -86,6 +86,40 @@ struct PartialContentsTests {
       "the test asked for the version the row already carries")
   }
 
+  @Test("STREAM-8: a matching version is presented unchanged")
+  func aMatchingVersionIsPresented() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: staged,
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { server.stop() }
+    let presented = ItemPresentation.present(fixture.file)
+    let requested = NSFileProviderItemVersion(
+      contentVersion: presented.contentVersion,
+      metadataVersion: presented.metadataVersion
+    )
+
+    let expectation = PartialExpectation()
+    _ = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      version: requested,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 0, length: 16384),
+      aligningTo: 16384,
+      options: []
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(expectation.wait())
+    #expect(expectation.error == nil)
+    #expect(expectation.item?.itemVersion == requested)
+  }
+
   @Test("STREAM-8: strict versioning refuses a content version the store no longer holds")
   func aPartialAnswerRefusesAnotherVersion() throws {
     let fixture = try ExtensionFixture()
@@ -137,7 +171,7 @@ struct PartialContentsTests {
     let presented = ItemPresentation.present(fixture.file)
     let other = NSFileProviderItemVersion(
       contentVersion: Data("000000000000dead".utf8),
-      metadataVersion: presented.metadataVersion
+      metadataVersion: Data("another-version".utf8)
     )
 
     let expectation = PartialExpectation()
