@@ -6,9 +6,7 @@ import Testing
 /// ADR-0018 on a real Drive: two readers of one file, a POSIX reader and mpv
 /// streaming the sample video through `fetchPartialContents`, and the Streaming
 /// row. Each test uploads the file it streams into its `/Kumo tests/<run id>/`
-/// folder, so Remove Download can clear every range and the read has to call
-/// the extension; the sample video is a fixture previous runs have partly
-/// cached.
+/// folder; the sample video is evicted before mpv opens it.
 @Suite("Streams live", .serialized)
 struct StreamLiveTests {
   private static let sampleVideo = "Videos/large-test-pattern.mp4"
@@ -21,8 +19,7 @@ struct StreamLiveTests {
   func twoReadersReadOneFile() async throws {
     try await withLiveApp { app, email, run, mega in
       // A fresh Placeholder has no ranges on disk, so the readers have to
-      // reach the extension; Remove Download on the 602 MB fixture leaves
-      // fileproviderd failing requestMaterialization (POSIX 22) on this Mac.
+      // reach the extension.
       let file = try await Self.uploadFreshFile(
         app, mega: mega, run: run, email: email, megabytes: 80)
       let logStart = Date()
@@ -65,12 +62,13 @@ struct StreamLiveTests {
       let log = try Self.captureLog(from: logStart, name: "stream6-log.txt")
       let summary = Self.pathSummary(log, identifier: file.identifier)
       print(
-        "STREAM-6: path taken \(summary.path) for \(file.identifier): partial \(summary.served), "
+        "STREAM-6: path taken \(summary.route) for \(file.identifier): partial \(summary.served), "
           + "whole \(summary.whole), materializationFailed \(summary.materializationFailures)"
       )
+      let readersThatSucceeded = statuses.count { $0 == 0 }
       #expect(
-        summary.served + summary.whole > 0,
-        "no extension call served the fresh file's readers"
+        summary.served + summary.whole >= readersThatSucceeded,
+        "the fresh file's readers did not each reach the extension"
       )
 
       if statuses[0] == 0 {
@@ -203,7 +201,7 @@ struct StreamLiveTests {
     account: String,
     file: FreshStreamFile
   ) async throws {
-    try await Task.sleep(for: .seconds(35))
+    _ = try await waitForRowToGo(app, account: account, name: file.name, timeout: 90)
     _ = try app.waitUntilStable(account: account, timeout: 120)
     try app.evict(account: account, path: file.path)
     try await waitForMaterialized(app, url: file.url, downloaded: false)
@@ -352,7 +350,7 @@ struct StreamLiveTests {
 
   /// Which path served one item, from the run's log window.
   struct PathSummary {
-    let path: String
+    let route: String
     let served: Int
     let whole: Int
     let materializationFailures: Int
@@ -362,12 +360,10 @@ struct StreamLiveTests {
     let served = count("served a streamed range identifier=\(identifier)", in: log)
     let whole = count("downloaded a whole file identifier=\(identifier)", in: log)
     let failures = count("materializationFailed", in: log)
-    let path =
-      whole > 0
-      ? (failures > 0 ? "materializationFailed + fetchContents" : "fetchContents")
-      : served > 0 ? "fetchPartialContents" : "no extension call"
+    let route =
+      whole > 0 ? "fetchContents" : served > 0 ? "fetchPartialContents" : "no extension call"
     return PathSummary(
-      path: path, served: served, whole: whole, materializationFailures: failures)
+      route: route, served: served, whole: whole, materializationFailures: failures)
   }
 }
 
