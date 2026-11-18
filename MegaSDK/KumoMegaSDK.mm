@@ -449,10 +449,7 @@ class KumoStreamListener : public mega::MegaTransferListener {
   using Finish = void (^)(mega::MegaTransfer *transfer, mega::MegaError *error);
 
   KumoStreamListener(long long position, Start start, Data data, Finish finish)
-      : position_(position),
-        start_([start copy]),
-        data_([data copy]),
-        finish_([finish copy]) {}
+      : position_(position), start_([start copy]), data_([data copy]), finish_([finish copy]) {}
 
   void onTransferStart(mega::MegaApi *, mega::MegaTransfer *transfer) override {
     Start start = start_;
@@ -463,8 +460,7 @@ class KumoStreamListener : public mega::MegaTransferListener {
     }
   }
 
-  bool onTransferData(
-      mega::MegaApi *, mega::MegaTransfer *, char *buffer, size_t size) override {
+  bool onTransferData(mega::MegaApi *, mega::MegaTransfer *, char *buffer, size_t size) override {
     Data data = data_;
     if (!data) {
       return false;
