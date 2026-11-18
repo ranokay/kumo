@@ -57,7 +57,7 @@ extension KumoFileProviderExtension {
       return Progress()
     }
     // The system asks for one content version so extents of two versions never
-    // meet in one file (`NSFileProviderReplicatedExtension.h:1224-1226`). A
+    // meet in one file (`NSFileProviderReplicatedExtension.h:1225-1227`). A
     // store that no longer holds it must say so before any bytes are cloned.
     let presented = ItemPresentation.present(row)
     if let refusal = Self.refusal(

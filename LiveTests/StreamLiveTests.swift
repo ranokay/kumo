@@ -9,9 +9,12 @@ import Testing
 @Suite("Streams live", .serialized)
 struct StreamLiveTests {
   private static let sampleVideo = "Videos/large-test-pattern.mp4"
-  /// `AccountStreaming.idleTimeout` (30 s) plus the command's trip: the
-  /// read-ahead asks for its landing at the stop, and Remove Download follows.
-  private static let evictAfterIdleStop: Duration = .milliseconds(30_200)
+  /// Remove Download a couple of seconds before `AccountStreaming.idleTimeout`
+  /// (30 s), so the read-ahead's landing request then lands on an evicted item.
+  private static let evictBeforeIdleStop: Duration = .milliseconds(27_500)
+  /// The read-ahead stops about two seconds after the eviction and asks for
+  /// its landing; this covers that request and its fetch.
+  private static let landingArrival: Duration = .seconds(3)
   private static let mpvPath = "/opt/homebrew/bin/mpv"
 
   @Test(
@@ -386,9 +389,10 @@ extension StreamLiveTests {
   ) async throws {
     // The read-ahead stops 30 seconds after the last call and asks for its
     // landing; Remove Download right after that competes with the landing.
-    try await Task.sleep(for: Self.evictAfterIdleStop)
+    try await Task.sleep(for: Self.evictBeforeIdleStop)
     try app.evict(account: account, path: file.path)
     try await waitForMaterialized(app, url: file.url, downloaded: false)
+    try await Task.sleep(for: Self.landingArrival)
     let output = FileManager.default.temporaryDirectory
       .appendingPathComponent("stream7-again-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: output) }
