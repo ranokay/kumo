@@ -324,22 +324,4 @@ public actor AccountStreaming {
     caches.removeAll()
     try? FileManager.default.removeItem(at: cacheDirectory)
   }
-
-  // MARK: - Tests
-
-  // The logic tests call these through @testable.
-  /// The read-aheads of one file, for the logic tests.
-  func readAheadCount(for item: ItemIdentifier) -> Int {
-    readAheads.values.count { $0.item == item }
-  }
-
-  /// How far one file's cache holds contiguous bytes from `start`.
-  func fetchedThrough(for item: ItemIdentifier, handle: MegaHandle, from start: Int64) -> Int64? {
-    caches[StreamCacheKey(item: item, handle: handle)]?.contiguousEnd(from: start)
-  }
-
-  /// The landing requests still waiting for the system's fetch.
-  func pendingLandingCount(for item: ItemIdentifier) -> Int {
-    landings.count { $0.item == item }
-  }
 }
