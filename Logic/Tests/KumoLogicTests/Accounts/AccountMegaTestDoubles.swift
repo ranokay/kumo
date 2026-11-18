@@ -1,4 +1,3 @@
-import Foundation
 import KumoLogic
 import KumoMegaFake
 import Synchronization
