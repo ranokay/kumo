@@ -24,9 +24,11 @@ local linters = new Mapping<String, Step> {
   ["tombi"] = Builtins.tombi
   ["tombi-format"] = Builtins.tombi_format
   ["json"] {
-    // Validity only: Xcode writes its asset catalogs in its own layout.
+    // Each file holds exactly one JSON document; an empty file or two
+    // documents fail. No layout check: Xcode writes its asset catalogs in its
+    // own layout.
     glob = "**/*.json"
-    check = "jq empty {{files}}"
+    check = #"for f in {{files}}; do jq -e -s 'length == 1' "$f" > /dev/null || { echo "$f is not one JSON document" >&2; exit 1; }; done"#
   }
   ["jactionlint"] = Builtins.jactionlint
   ["zizmor"] = Builtins.zizmor
