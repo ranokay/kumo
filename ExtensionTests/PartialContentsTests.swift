@@ -148,7 +148,6 @@ nonisolated final class PartialExpectation: @unchecked Sendable {
   private var storedURL: URL?
   private var storedItem: (any NSFileProviderItem)?
   private var storedRange = NSRange()
-  private var storedFlags: NSFileProviderMaterializationFlags = []
   private var storedError: (any Error)?
 
   var url: URL? {
@@ -169,12 +168,6 @@ nonisolated final class PartialExpectation: @unchecked Sendable {
     return storedRange
   }
 
-  var flags: NSFileProviderMaterializationFlags {
-    lock.lock()
-    defer { lock.unlock() }
-    return storedFlags
-  }
-
   var error: (any Error)? {
     lock.lock()
     defer { lock.unlock() }
@@ -192,7 +185,6 @@ nonisolated final class PartialExpectation: @unchecked Sendable {
     storedURL = url
     storedItem = item
     storedRange = range
-    storedFlags = flags
     storedError = error
     lock.unlock()
     semaphore.signal()
