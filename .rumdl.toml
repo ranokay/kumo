@@ -1,0 +1,15 @@
+# rumdl lints and formats the Markdown, with the rules markdownlint uses.
+
+[global]
+disable = [
+  # Docs keep each paragraph on one line, so length is the reader's to wrap.
+  "MD013",
+  # GitHub links bare URLs, and research notes cite many.
+  "MD034",
+  # CLAUDE.md is a one-line include, and the README opens with the logo.
+  "MD041",
+]
+
+[MD033]
+# The README's logo needs a width, which Markdown image syntax lacks.
+allowed-elements = ["img"]

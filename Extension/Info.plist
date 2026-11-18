@@ -44,9 +44,10 @@
 #ifdef KUMO_DEV
 	<key>OSLogPreferences</key>
 	<dict>
-		<!-- Kumo Dev's app bundle ID, which is also the logging subsystem. It
-		     is literal because build-setting expansion does not reach a
-		     preprocessed plist key. -->
+		<!-- The bundle ID of Kumo Dev is also its logging subsystem. It is
+		literal because build-setting expansion does not reach a preprocessed
+		plist key. The comment has no apostrophe: the plist preprocessor
+		reads one as an unterminated character literal. -->
 		<key>dev.ranokay.kumo.dev</key>
 		<dict>
 			<key>DEFAULT-OPTIONS</key>

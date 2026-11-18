@@ -5,17 +5,27 @@
 # job never installs them; its `swift` job on macOS does.
 
 [tools]
-cmake = { version = "4.4.5", os = ["macos"] }
-ninja = { version = "1.13.2", os = ["macos"] }
+# The gates in hk.pkl, on every platform.
+"pipx:clang-format" = "23.1.5"
+"aqua:owenlamont/ryl" = "0.29.0"
+editorconfig-checker = "4.0.2"
 gitleaks = "8.30.1"
 hk = "2.12.0"
 jactionlint = "2.5.0"
+jq = "1.8.2"
 pkl = "0.33.0"
+rumdl = "0.3.4"
 shellcheck = "0.11.0"
+shfmt = "3.14.1"
+tombi = "1.11.3"
 typos = "1.52.2"
-xcodegen = { version = "2.46.0", os = ["macos"] }
-swiftlint = { version = "0.65.1", os = ["macos"] }
+zizmor = "1.32.0"
+# Building, testing and the Swift linters.
+cmake = { version = "4.4.5", os = ["macos"] }
+ninja = { version = "1.13.2", os = ["macos"] }
 periphery = { version = "3.8.0", os = ["macos"] }
+swiftlint = { version = "0.65.1", os = ["macos"] }
+xcodegen = { version = "2.46.0", os = ["macos"] }
 
 [tasks.setup]
 description = "Install the pinned tools and the git hooks in this clone"
@@ -29,6 +39,27 @@ hk install
 [tasks.check]
 description = "Run every platform-independent check over the whole tree, as CI does"
 run = "hk check --all"
+
+[tasks.fmt]
+description = "Format and fix every file type in place: Swift, Objective-C++, shell, Markdown, YAML and TOML"
+run = "hk fix --all"
+
+[tasks.analyze]
+description = "Run Clang's static analyzer over the Objective-C++ layer and the C++ regex shim; any finding fails"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+scripts/build-mega-sdk.sh
+mkdir -p build/logs
+xcodegen generate
+# The CLI's scheme builds both C-family targets: KumoMega and KumoRegex.
+xcodebuild -project Kumo.xcodeproj -scheme kumo-mega -configuration Debug \
+  -derivedDataPath build/DerivedData/Analyze analyze 2>&1 | tee build/logs/xcodebuild-analyze.log
+if grep -E '\\.(mm|cpp|h):[0-9]+:[0-9]+: warning:' build/logs/xcodebuild-analyze.log; then
+  echo "the static analyzer reported the findings above" >&2
+  exit 1
+fi
+"""
 
 [tasks.lint-swift]
 description = "Lint every tracked Swift file with swift-format and SwiftLint"
@@ -168,7 +199,7 @@ description = "Quit Kumo Dev, remove its Drives, and relaunch it for the next li
 run = "scripts/live-reset.sh"
 
 [tasks.gate-full]
-description = "The clean build matrix in Debug and Release, both test bundles, the logic suite and swiftlint analyze"
+description = "The clean build matrix in Debug and Release, both test bundles, the logic suite, swiftlint analyze and the static analyzer"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
@@ -217,6 +248,7 @@ swiftlint analyze --compiler-log-path build/logs/xcodebuild-extension-tests.log 
 swiftlint analyze --compiler-log-path build/logs/xcodebuild-live-tests.log --strict
 swiftlint analyze --compiler-log-path build/logs/swiftpm.log --strict
 mise run lint-swift
+mise run analyze
 """
 
 [tasks.pre-push]

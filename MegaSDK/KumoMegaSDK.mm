@@ -34,16 +34,16 @@ class KumoGfxProcessor : public mega::MegaGfxProcessor {
 
   int getHeight() override { return static_cast<int>([renderer_ imageHeight]); }
 
-  int getBitmapDataSize(int width, int height, int px, int py, int rw, int rh, int hint)
-      override {
+  int getBitmapDataSize(int width, int height, int px, int py, int rw, int rh, int hint) override {
     @autoreleasepool {
-      data_ = [renderer_ imageDataForWidth:width
-                                    height:height
-                                        px:px
-                                        py:py
-                                        rw:rw
-                                        rh:rh
-                                  allowsPNG:(hint & mega::MegaGfxProcessor::GFX_HINT_FORMAT_PNG) != 0];
+      data_ =
+          [renderer_ imageDataForWidth:width
+                                height:height
+                                    px:px
+                                    py:py
+                                    rw:rw
+                                    rh:rh
+                             allowsPNG:(hint & mega::MegaGfxProcessor::GFX_HINT_FORMAT_PNG) != 0];
       return data_ ? static_cast<int>(data_.length) : 0;
     }
   }
@@ -343,15 +343,14 @@ class KumoRequestListener : public mega::MegaRequestListener {
   using Update = void (^)(mega::MegaRequest *request);
 
   KumoRequestListener(Finish finish, Update update = nil, std::string accountLabel = "")
-      : finish_([finish copy]),
-        update_([update copy]),
-        accountLabel_(std::move(accountLabel)) {}
+      : finish_([finish copy]), update_([update copy]), accountLabel_(std::move(accountLabel)) {}
 
   void onRequestStart(mega::MegaApi *, mega::MegaRequest *) override {
     KumoRegisterLogThread(accountLabel_);
   }
 
-  void onRequestFinish(mega::MegaApi *, mega::MegaRequest *request, mega::MegaError *error) override {
+  void onRequestFinish(mega::MegaApi *, mega::MegaRequest *request,
+                       mega::MegaError *error) override {
     KumoRegisterLogThread(accountLabel_);
     Finish finish = finish_;
     finish_ = nil;
@@ -531,12 +530,10 @@ class KumoResumedDownloadListener : public mega::MegaListener {
     }
     const char *path = transfer->getPath();
     NSString *localPath = path ? @(path) : @"";
-    BOOL cancelled =
-        transfer->getState() == mega::MegaTransfer::STATE_CANCELLED;
+    BOOL cancelled = transfer->getState() == mega::MegaTransfer::STATE_CANCELLED;
     KumoMegaFailure *failure = KumoFailureFromError(error);
     @autoreleasepool {
-      finish(localPath, transfer->getNodeHandle(), transfer->getTotalBytes(),
-             cancelled, failure);
+      finish(localPath, transfer->getNodeHandle(), transfer->getTotalBytes(), cancelled, failure);
     }
   }
 
@@ -546,8 +543,7 @@ class KumoResumedDownloadListener : public mega::MegaListener {
       return false;
     }
     const char *appData = transfer->getAppData();
-    return !(appData && state_->runID &&
-             [@(appData) isEqualToString:state_->runID]);
+    return !(appData && state_->runID && [@(appData) isEqualToString:state_->runID]);
   }
 
   void (^KumoActiveProgress())(uint64_t, long long, long long) {
@@ -555,8 +551,7 @@ class KumoResumedDownloadListener : public mega::MegaListener {
     return state_->activeProgress;
   }
 
-  void (^KumoActiveFinish())(NSString *, uint64_t, long long, BOOL,
-                             KumoMegaFailure *) {
+  void (^KumoActiveFinish())(NSString *, uint64_t, long long, BOOL, KumoMegaFailure *) {
     std::lock_guard<std::mutex> lock(state_->activeMutex);
     return state_->activeFinish;
   }
@@ -615,8 +610,8 @@ class KumoResumedUploadListener : public mega::MegaListener {
       return;
     }
     @autoreleasepool {
-      start(localPath, name, transfer->getParentHandle(),
-            transfer->getTransferredBytes(), transfer->getTotalBytes());
+      start(localPath, name, transfer->getParentHandle(), transfer->getTransferredBytes(),
+            transfer->getTotalBytes());
     }
   }
 
@@ -656,12 +651,10 @@ class KumoResumedUploadListener : public mega::MegaListener {
     if (!finish) {
       return;
     }
-    BOOL cancelled =
-        transfer->getState() == mega::MegaTransfer::STATE_CANCELLED;
+    BOOL cancelled = transfer->getState() == mega::MegaTransfer::STATE_CANCELLED;
     KumoMegaFailure *failure = KumoFailureFromError(error);
     @autoreleasepool {
-      finish(@(path), transfer->getNodeHandle(), transfer->getTotalBytes(),
-             cancelled, failure);
+      finish(@(path), transfer->getNodeHandle(), transfer->getTotalBytes(), cancelled, failure);
     }
   }
 
@@ -671,8 +664,7 @@ class KumoResumedUploadListener : public mega::MegaListener {
       return false;
     }
     const char *appData = transfer->getAppData();
-    return !(appData && state_->runID &&
-             [@(appData) isEqualToString:state_->runID]);
+    return !(appData && state_->runID && [@(appData) isEqualToString:state_->runID]);
   }
 
   void (^KumoStart())(NSString *, NSString *, uint64_t, long long, long long) {
@@ -796,15 +788,17 @@ KumoMegaNode *KumoNode(mega::MegaNode *node) {
   const char *name = node->getName();
   const char *fingerprint = node->getFingerprint();
   return [[KumoMegaNode alloc]
-      initWithHandle:node->getHandle()
-        parentHandle:node->getParentHandle()
-                name:name ? @(name) : @""
-                kind:node->isFolder() ? KumoMegaNodeKindFolder : KumoMegaNodeKindFile
-                size:node->getSize()
-        creationDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)node->getCreationTime()]
-    modificationDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)node->getModificationTime()]
-         fingerprint:fingerprint ? @(fingerprint) : nil
-             removed:node->isRemoved()];
+        initWithHandle:node->getHandle()
+          parentHandle:node->getParentHandle()
+                  name:name ? @(name) : @""
+                  kind:node->isFolder() ? KumoMegaNodeKindFolder : KumoMegaNodeKindFile
+                  size:node->getSize()
+          creationDate:[NSDate
+                           dateWithTimeIntervalSince1970:(NSTimeInterval)node->getCreationTime()]
+      modificationDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)
+                                                                 node->getModificationTime()]
+           fingerprint:fingerprint ? @(fingerprint) : nil
+               removed:node->isRemoved()];
 }
 
 KumoMegaAccount *KumoAccount(mega::MegaApi *api) {
@@ -851,8 +845,7 @@ NSString *KumoUserAgent() {
   return [self initWithBasePath:basePath accountLabel:nil gfx:nil];
 }
 
-- (instancetype)initWithBasePath:(NSString *)basePath
-                    accountLabel:(NSString *)accountLabel {
+- (instancetype)initWithBasePath:(NSString *)basePath accountLabel:(NSString *)accountLabel {
   return [self initWithBasePath:basePath accountLabel:accountLabel gfx:nil];
 }
 
@@ -870,8 +863,7 @@ NSString *KumoUserAgent() {
       _state->gfx = std::make_unique<KumoGfxProcessor>(gfx);
       mega::MegaGfxProvider *provider =
           mega::MegaGfxProvider::createExternalInstance(_state->gfx.get());
-      _state->api = std::make_unique<mega::MegaApi>("", provider, basePath.UTF8String,
-                                                    userAgent);
+      _state->api = std::make_unique<mega::MegaApi>("", provider, basePath.UTF8String, userAgent);
       // The SDK took the provider's implementation. The wrapper is the caller's
       // to free once the constructor returns (`include/megaapi.h:12450-12464`).
       delete provider;
@@ -916,40 +908,45 @@ NSString *KumoUserAgent() {
     return;
   }
   mega::MegaApi *listenerApi = api.get();
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    KumoMegaFailure *failure = KumoFailureFromError(error);
-    if (failure) {
-      completion(nil, nil, failure);
-      return;
-    }
-    char *dumped = listenerApi->dumpSession();
-    NSString *session = nil;
-    if (dumped) {
-      session = @(dumped);
-      delete[] dumped;
-    }
-    KumoMegaAccount *account = KumoAccount(listenerApi);
-    if (!account && session) {
-      account = [[KumoMegaAccount alloc] initWithUserHandle:listenerApi->getMyUserHandleBinary()
-                                                      email:email];
-    }
-    if (!session) {
-      completion(nil, nil, KumoFailure(KumoMegaClientCodeMissingSessionKey,
-                                       @"MEGA returned no Session string"));
-      return;
-    }
-    if (!account || account.userHandle == mega::INVALID_HANDLE || account.userHandle == 0) {
-      completion(nil, nil, KumoFailure(KumoMegaClientCodeMissingUserHandle,
-                                       @"MEGA returned no user handle for the Session"));
-      return;
-    }
-    if (account.email.length == 0) {
-      completion(nil, nil, KumoFailure(KumoMegaClientCodeMissingAccountEmail,
-                                       @"MEGA returned no email for the Account"));
-      return;
-    }
-    completion(session, account, nil);
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(nil, nil, failure);
+          return;
+        }
+        char *dumped = listenerApi->dumpSession();
+        NSString *session = nil;
+        if (dumped) {
+          session = @(dumped);
+          delete[] dumped;
+        }
+        KumoMegaAccount *account = KumoAccount(listenerApi);
+        if (!account && session) {
+          account = [[KumoMegaAccount alloc] initWithUserHandle:listenerApi->getMyUserHandleBinary()
+                                                          email:email];
+        }
+        if (!session) {
+          completion(
+              nil, nil,
+              KumoFailure(KumoMegaClientCodeMissingSessionKey, @"MEGA returned no Session string"));
+          return;
+        }
+        if (!account || account.userHandle == mega::INVALID_HANDLE || account.userHandle == 0) {
+          completion(nil, nil,
+                     KumoFailure(KumoMegaClientCodeMissingUserHandle,
+                                 @"MEGA returned no user handle for the Session"));
+          return;
+        }
+        if (account.email.length == 0) {
+          completion(nil, nil,
+                     KumoFailure(KumoMegaClientCodeMissingAccountEmail,
+                                 @"MEGA returned no email for the Account"));
+          return;
+        }
+        completion(session, account, nil);
+      },
+      nil, _state->accountLabel);
   if (code.length > 0) {
     api->multiFactorAuthLogin(email.UTF8String, password.UTF8String, code.UTF8String, listener);
   } else {
@@ -965,20 +962,22 @@ NSString *KumoUserAgent() {
     return;
   }
   mega::MegaApi *listenerApi = api.get();
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    KumoMegaFailure *failure = KumoFailureFromError(error);
-    if (failure) {
-      completion(0, failure);
-      return;
-    }
-    mega::MegaHandle handle = listenerApi->getMyUserHandleBinary();
-    if (handle == mega::INVALID_HANDLE || handle == 0) {
-      completion(0, KumoFailure(KumoMegaClientCodeMissingUserHandle,
-                                @"MEGA returned no user handle for the Session"));
-      return;
-    }
-    completion(handle, nil);
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(0, failure);
+          return;
+        }
+        mega::MegaHandle handle = listenerApi->getMyUserHandleBinary();
+        if (handle == mega::INVALID_HANDLE || handle == 0) {
+          completion(0, KumoFailure(KumoMegaClientCodeMissingUserHandle,
+                                    @"MEGA returned no user handle for the Session"));
+          return;
+        }
+        completion(handle, nil);
+      },
+      nil, _state->accountLabel);
   api->fastLogin(session.UTF8String, listener);
 }
 
@@ -1039,7 +1038,8 @@ NSString *KumoUserAgent() {
   }
   std::unique_ptr<mega::MegaNode> node(api->getRootNode());
   if (!node) {
-    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The Cloud Drive root is missing"));
+    completion(nil,
+               KumoFailure(KumoMegaClientCodeNodeNotFound, @"The Cloud Drive root is missing"));
     return;
   }
   completion(KumoNode(node.get()), nil);
@@ -1120,9 +1120,11 @@ NSString *KumoUserAgent() {
     completion(KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    completion(KumoFailureFromError(error));
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        completion(KumoFailureFromError(error));
+      },
+      nil, _state->accountLabel);
   if (kind == KumoMegaImageKindPreview) {
     api->getPreview(node.get(), destination.UTF8String, listener);
   } else {
@@ -1163,35 +1165,37 @@ NSString *KumoUserAgent() {
   completion(account, nil);
 }
 
-- (void)accountDetailsWithCompletion:
-    (void (^)(KumoMegaAccountDetails *_Nullable, KumoMegaFailure *_Nullable))completion {
+- (void)accountDetailsWithCompletion:(void (^)(KumoMegaAccountDetails *_Nullable,
+                                               KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoSignedInFailure(api.get());
   if (notReady) {
     completion(nil, notReady);
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
-    KumoMegaFailure *failure = KumoFailureFromError(error);
-    if (failure) {
-      completion(nil, failure);
-      return;
-    }
-    std::unique_ptr<mega::MegaAccountDetails> details(request->getMegaAccountDetails());
-    if (!details) {
-      completion(nil, KumoFailure(KumoMegaClientCodeMissingAccountDetails,
-                                  @"MEGA returned no account details"));
-      return;
-    }
-    completion([[KumoMegaAccountDetails alloc] initWithStorageUsed:details->getStorageUsed()
-                                                     storageTotal:details->getStorageMax()],
-               nil);
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *request, mega::MegaError *error) {
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(nil, failure);
+          return;
+        }
+        std::unique_ptr<mega::MegaAccountDetails> details(request->getMegaAccountDetails());
+        if (!details) {
+          completion(nil, KumoFailure(KumoMegaClientCodeMissingAccountDetails,
+                                      @"MEGA returned no account details"));
+          return;
+        }
+        completion([[KumoMegaAccountDetails alloc] initWithStorageUsed:details->getStorageUsed()
+                                                          storageTotal:details->getStorageMax()],
+                   nil);
+      },
+      nil, _state->accountLabel);
   api->getAccountDetails(listener);
 }
 
 - (void)storageStateWithCompletion:(void (^)(KumoMegaStorageState,
-                                            KumoMegaFailure *_Nullable))completion {
+                                             KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoSignedInFailure(api.get());
   if (notReady) {
@@ -1205,29 +1209,31 @@ NSString *KumoUserAgent() {
                            @"MEGA has no user for the signed-in Account"));
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
-    // MEGA stores no STORAGE_STATE attribute while the Account is green
-    // (`CommandGetUserData` removes an empty one), and the SDK itself reads
-    // that absence as STORAGE_GREEN.
-    if (error && error->getErrorCode() == mega::MegaError::API_ENOENT) {
-      completion(KumoMegaStorageStateGreen, nil);
-      return;
-    }
-    KumoMegaFailure *failure = KumoFailureFromError(error);
-    if (failure) {
-      completion(KumoMegaStorageStateGreen, failure);
-      return;
-    }
-    int value = static_cast<int>(request->getNumber());
-    if (value < mega::MegaApi::STORAGE_STATE_GREEN ||
-        value > mega::MegaApi::STORAGE_STATE_PAYWALL ||
-        value == mega::MegaApi::STORAGE_STATE_CHANGE) {
-      completion(KumoMegaStorageStateGreen,
-                 KumoFailure(-1, @"MEGA reported an unknown storage state"));
-      return;
-    }
-    completion(KumoStorageState(value), nil);
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *request, mega::MegaError *error) {
+        // MEGA stores no STORAGE_STATE attribute while the Account is green
+        // (`CommandGetUserData` removes an empty one), and the SDK itself reads
+        // that absence as STORAGE_GREEN.
+        if (error && error->getErrorCode() == mega::MegaError::API_ENOENT) {
+          completion(KumoMegaStorageStateGreen, nil);
+          return;
+        }
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(KumoMegaStorageStateGreen, failure);
+          return;
+        }
+        int value = static_cast<int>(request->getNumber());
+        if (value < mega::MegaApi::STORAGE_STATE_GREEN ||
+            value > mega::MegaApi::STORAGE_STATE_PAYWALL ||
+            value == mega::MegaApi::STORAGE_STATE_CHANGE) {
+          completion(KumoMegaStorageStateGreen,
+                     KumoFailure(-1, @"MEGA reported an unknown storage state"));
+          return;
+        }
+        completion(KumoStorageState(value), nil);
+      },
+      nil, _state->accountLabel);
   api->getUserAttribute(user.get(), mega::MegaApi::USER_ATTR_STORAGE_STATE, listener);
 }
 
@@ -1247,29 +1253,30 @@ NSString *KumoUserAgent() {
   }
 }
 
-- (void)fileVersionsOptionWithCompletion:
-    (void (^)(BOOL, KumoMegaFailure *_Nullable))completion {
+- (void)fileVersionsOptionWithCompletion:(void (^)(BOOL, KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoSignedInFailure(api.get());
   if (notReady) {
     completion(NO, notReady);
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
-    // MEGA never stored the option: versioning is on by default
-    // (`include/megaapi.h:22236`).
-    if (error && error->getErrorCode() == mega::MegaError::API_ENOENT) {
-      completion(YES, nil);
-      return;
-    }
-    KumoMegaFailure *failure = KumoFailureFromError(error);
-    if (failure) {
-      completion(NO, failure);
-      return;
-    }
-    // getFlag() is true when versioning is disabled.
-    completion(!request->getFlag(), nil);
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *request, mega::MegaError *error) {
+        // MEGA never stored the option: versioning is on by default
+        // (`include/megaapi.h:22236`).
+        if (error && error->getErrorCode() == mega::MegaError::API_ENOENT) {
+          completion(YES, nil);
+          return;
+        }
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(NO, failure);
+          return;
+        }
+        // getFlag() is true when versioning is disabled.
+        completion(!request->getFlag(), nil);
+      },
+      nil, _state->accountLabel);
   api->getFileVersionsOption(listener);
 }
 
@@ -1281,16 +1288,18 @@ NSString *KumoUserAgent() {
     completion(notReady);
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    completion(KumoFailureFromError(error));
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        completion(KumoFailureFromError(error));
+      },
+      nil, _state->accountLabel);
   api->setFileVersionsOption(!enabled, listener);
 }
 
 - (void)createFolderWithName:(NSString *)name
                       parent:(uint64_t)parentHandle
-                  completion:(void (^)(KumoMegaNode *_Nullable,
-                                       KumoMegaFailure *_Nullable))completion {
+                  completion:
+                      (void (^)(KumoMegaNode *_Nullable, KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoReadFailure(api.get());
   if (notReady) {
@@ -1299,24 +1308,28 @@ NSString *KumoUserAgent() {
   }
   std::unique_ptr<mega::MegaNode> parent(api->getNodeByHandle(parentHandle));
   if (!parent) {
-    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The parent folder is not in the tree"));
+    completion(
+        nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The parent folder is not in the tree"));
     return;
   }
   mega::MegaApi *listenerApi = api.get();
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
-    KumoMegaFailure *failure = KumoFailureFromError(error);
-    if (failure) {
-      completion(nil, failure);
-      return;
-    }
-    std::unique_ptr<mega::MegaNode> created(listenerApi->getNodeByHandle(request->getNodeHandle()));
-    if (!created) {
-      completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
-                                  @"The created folder is not in the tree"));
-      return;
-    }
-    completion(KumoNode(created.get()), nil);
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *request, mega::MegaError *error) {
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(nil, failure);
+          return;
+        }
+        std::unique_ptr<mega::MegaNode> created(
+            listenerApi->getNodeByHandle(request->getNodeHandle()));
+        if (!created) {
+          completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
+                                      @"The created folder is not in the tree"));
+          return;
+        }
+        completion(KumoNode(created.get()), nil);
+      },
+      nil, _state->accountLabel);
   api->createFolder(name.UTF8String, parent.get(), listener);
 }
 
@@ -1325,8 +1338,7 @@ NSString *KumoUserAgent() {
                   parent:(uint64_t)parentHandle
              cancelToken:(uint64_t)cancelToken
                 progress:(void (^_Nullable)(long long, long long))progress
-              completion:(void (^)(KumoMegaNode *_Nullable,
-                                   KumoMegaFailure *_Nullable))completion {
+              completion:(void (^)(KumoMegaNode *_Nullable, KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoReadFailure(api.get());
   if (notReady) {
@@ -1335,20 +1347,18 @@ NSString *KumoUserAgent() {
   }
   std::unique_ptr<mega::MegaNode> parent(api->getNodeByHandle(parentHandle));
   if (!parent || !parent->isFolder()) {
-    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
-                                @"The parent folder is not in the tree"));
+    completion(
+        nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The parent folder is not in the tree"));
     return;
   }
-  std::shared_ptr<mega::MegaCancelToken> token(
-      mega::MegaCancelToken::createInstance());
+  std::shared_ptr<mega::MegaCancelToken> token(mega::MegaCancelToken::createInstance());
   {
     std::lock_guard<std::mutex> lock(_state->uploadsMutex);
     _state->uploads[cancelToken] = token;
   }
   mega::MegaApi *listenerApi = api.get();
   auto *listener = new KumoTransferListener(
-      nil, progress,
-      ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
+      nil, progress, ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
         {
           std::lock_guard<std::mutex> lock(_state->uploadsMutex);
           _state->uploads.erase(cancelToken);
@@ -1358,7 +1368,8 @@ NSString *KumoUserAgent() {
           completion(nil, failure);
           return;
         }
-        std::unique_ptr<mega::MegaNode> node(listenerApi->getNodeByHandle(transfer->getNodeHandle()));
+        std::unique_ptr<mega::MegaNode> node(
+            listenerApi->getNodeByHandle(transfer->getNodeHandle()));
         if (!node) {
           completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
                                       @"The uploaded file is not in the tree"));
@@ -1366,8 +1377,8 @@ NSString *KumoUserAgent() {
         }
         completion(KumoNode(node.get()), nil);
       });
-  api->startUpload(path.UTF8String, parent.get(), name.UTF8String, -1,
-                   _state->runID.UTF8String, false, false, token.get(), listener);
+  api->startUpload(path.UTF8String, parent.get(), name.UTF8String, -1, _state->runID.UTF8String,
+                   false, false, token.get(), listener);
 }
 
 - (void)cancelUploadWithToken:(uint64_t)cancelToken {
@@ -1395,8 +1406,7 @@ NSString *KumoUserAgent() {
   }
   std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
   if (!node) {
-    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
-                                @"The node is not in the tree"));
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
     return;
   }
   std::unique_ptr<mega::MegaNodeList> versions(api->getVersions(node.get()));
@@ -1412,8 +1422,8 @@ NSString *KumoUserAgent() {
 
 - (void)renameNodeWithHandle:(uint64_t)handle
                         name:(NSString *)name
-                  completion:(void (^)(KumoMegaNode *_Nullable,
-                                       KumoMegaFailure *_Nullable))completion {
+                  completion:
+                      (void (^)(KumoMegaNode *_Nullable, KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoReadFailure(api.get());
   if (notReady) {
@@ -1422,8 +1432,7 @@ NSString *KumoUserAgent() {
   }
   std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
   if (!node) {
-    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
-                                @"The node is not in the tree"));
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
     return;
   }
   mega::MegaApi *listenerApi = api.get();
@@ -1434,7 +1443,8 @@ NSString *KumoUserAgent() {
           completion(nil, failure);
           return;
         }
-        std::unique_ptr<mega::MegaNode> renamed(listenerApi->getNodeByHandle(request->getNodeHandle()));
+        std::unique_ptr<mega::MegaNode> renamed(
+            listenerApi->getNodeByHandle(request->getNodeHandle()));
         if (!renamed) {
           completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
                                       @"The renamed node is not in the tree"));
@@ -1448,8 +1458,8 @@ NSString *KumoUserAgent() {
 
 - (void)moveNodeWithHandle:(uint64_t)handle
                     parent:(uint64_t)parentHandle
-                completion:(void (^)(KumoMegaNode *_Nullable,
-                                     KumoMegaFailure *_Nullable))completion {
+                completion:
+                    (void (^)(KumoMegaNode *_Nullable, KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoReadFailure(api.get());
   if (notReady) {
@@ -1458,8 +1468,7 @@ NSString *KumoUserAgent() {
   }
   std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
   if (!node) {
-    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
-                                @"The node is not in the tree"));
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
     return;
   }
   std::unique_ptr<mega::MegaNode> parent(api->getNodeByHandle(parentHandle));
@@ -1476,7 +1485,8 @@ NSString *KumoUserAgent() {
           completion(nil, failure);
           return;
         }
-        std::unique_ptr<mega::MegaNode> moved(listenerApi->getNodeByHandle(request->getNodeHandle()));
+        std::unique_ptr<mega::MegaNode> moved(
+            listenerApi->getNodeByHandle(request->getNodeHandle()));
         if (!moved) {
           completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
                                       @"The moved node is not in the tree"));
@@ -1491,8 +1501,8 @@ NSString *KumoUserAgent() {
 - (void)copyNodeWithHandle:(uint64_t)handle
                     parent:(uint64_t)parentHandle
                       name:(NSString *)name
-                completion:(void (^)(KumoMegaNode *_Nullable,
-                                     KumoMegaFailure *_Nullable))completion {
+                completion:
+                    (void (^)(KumoMegaNode *_Nullable, KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   KumoMegaFailure *notReady = KumoReadFailure(api.get());
   if (notReady) {
@@ -1501,8 +1511,7 @@ NSString *KumoUserAgent() {
   }
   std::unique_ptr<mega::MegaNode> node(api->getNodeByHandle(handle));
   if (!node) {
-    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound,
-                                @"The node is not in the tree"));
+    completion(nil, KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
     return;
   }
   std::unique_ptr<mega::MegaNode> parent(api->getNodeByHandle(parentHandle));
@@ -1557,9 +1566,11 @@ NSString *KumoUserAgent() {
     completion(KumoFailure(KumoMegaClientCodeNodeNotFound, @"The node is not in the tree"));
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    completion(KumoFailureFromError(error));
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        completion(KumoFailureFromError(error));
+      },
+      nil, _state->accountLabel);
   api->remove(node.get(), listener);
 }
 
@@ -1585,9 +1596,11 @@ NSString *KumoUserAgent() {
     completion(KumoShutdownFailure());
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    completion(KumoFailureFromError(error));
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        completion(KumoFailureFromError(error));
+      },
+      nil, _state->accountLabel);
   api->catchup(listener);
 }
 
@@ -1600,9 +1613,11 @@ NSString *KumoUserAgent() {
   // The next fetchNodes must skip the local cache and read the tree from the
   // servers, exactly as the SDK's own API_ETOOMANY reload does.
   api->invalidateCache();
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    completion(KumoFailureFromError(error));
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        completion(KumoFailureFromError(error));
+      },
+      nil, _state->accountLabel);
   api->fetchNodes(listener);
 }
 
@@ -1625,10 +1640,11 @@ NSString *KumoUserAgent() {
       completion(session.userAgent, nil);
       return;
     }
-    completion(nil, KumoFailure(KumoMegaClientCodeSessionRowMissing,
-                                [NSString stringWithFormat:
-                                              @"The session list has %lu rows and none is current",
-                                              (unsigned long)sessions.count]));
+    completion(
+        nil,
+        KumoFailure(KumoMegaClientCodeSessionRowMissing,
+                    [NSString stringWithFormat:@"The session list has %lu rows and none is current",
+                                               (unsigned long)sessions.count]));
   }];
 }
 
@@ -1639,32 +1655,35 @@ NSString *KumoUserAgent() {
     completion(nil, KumoShutdownFailure());
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *request, mega::MegaError *error) {
-    KumoMegaFailure *failure = KumoFailureFromError(error);
-    if (failure) {
-      completion(nil, failure);
-      return;
-    }
-    std::unique_ptr<mega::MegaAccountDetails> details(request->getMegaAccountDetails());
-    NSMutableArray<KumoMegaSession *> *sessions = [NSMutableArray array];
-    if (details) {
-      for (int index = 0; index < details->getNumSessions(); index++) {
-        std::unique_ptr<mega::MegaAccountSession> session(details->getSession(index));
-        if (!session) {
-          continue;
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *request, mega::MegaError *error) {
+        KumoMegaFailure *failure = KumoFailureFromError(error);
+        if (failure) {
+          completion(nil, failure);
+          return;
         }
-        char *userAgent = session->getUserAgent();
-        NSString *agent = userAgent ? @(userAgent) : @"";
-        delete[] userAgent;
-        NSDate *created = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)session->getCreationTimestamp()];
-        [sessions addObject:[[KumoMegaSession alloc] initWithUserAgent:agent
-                                                          creationDate:created
-                                                               current:session->isCurrent()
-                                                                 alive:session->isAlive()]];
-      }
-    }
-    completion(sessions, nil);
-  }, nil, _state->accountLabel);
+        std::unique_ptr<mega::MegaAccountDetails> details(request->getMegaAccountDetails());
+        NSMutableArray<KumoMegaSession *> *sessions = [NSMutableArray array];
+        if (details) {
+          for (int index = 0; index < details->getNumSessions(); index++) {
+            std::unique_ptr<mega::MegaAccountSession> session(details->getSession(index));
+            if (!session) {
+              continue;
+            }
+            char *userAgent = session->getUserAgent();
+            NSString *agent = userAgent ? @(userAgent) : @"";
+            delete[] userAgent;
+            NSDate *created = [NSDate
+                dateWithTimeIntervalSince1970:(NSTimeInterval)session->getCreationTimestamp()];
+            [sessions addObject:[[KumoMegaSession alloc] initWithUserAgent:agent
+                                                              creationDate:created
+                                                                   current:session->isCurrent()
+                                                                     alive:session->isAlive()]];
+          }
+        }
+        completion(sessions, nil);
+      },
+      nil, _state->accountLabel);
   api->getExtendedAccountDetails(true, false, false, listener);
 }
 
@@ -1687,10 +1706,8 @@ NSString *KumoUserAgent() {
 
   KumoMegaClientState *state = _state.get();
   const std::string runID(identifier.UTF8String);
-  std::shared_ptr<mega::MegaCancelToken> token(
-      mega::MegaCancelToken::createInstance(), [](mega::MegaCancelToken *value) {
-        delete value;
-      });
+  std::shared_ptr<mega::MegaCancelToken> token(mega::MegaCancelToken::createInstance(),
+                                               [](mega::MegaCancelToken *value) { delete value; });
   {
     std::lock_guard<std::mutex> lock(state->downloadsMutex);
     state->downloads[runID] = token;
@@ -1706,8 +1723,7 @@ NSString *KumoUserAgent() {
       },
       ^(long long transferred, long long total) {
         if (progress) {
-          progress([[KumoMegaTransferProgress alloc] initWithTransferred:transferred
-                                                                   total:total]);
+          progress([[KumoMegaTransferProgress alloc] initWithTransferred:transferred total:total]);
         }
       },
       ^(mega::MegaTransfer *transfer, mega::MegaError *error) {
@@ -1754,10 +1770,9 @@ NSString *KumoUserAgent() {
   token->cancel();
 }
 
-- (void)setResumedDownloadHandler:
-            (void (^)(NSString *, uint64_t, long long, BOOL, KumoMegaFailure *))finish
-                         progress:
-                             (void (^)(uint64_t, long long, long long))progress {
+- (void)setResumedDownloadHandler:(void (^)(NSString *, uint64_t, long long, BOOL,
+                                            KumoMegaFailure *))finish
+                         progress:(void (^)(uint64_t, long long, long long))progress {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   if (!api) {
     return;
@@ -1776,17 +1791,14 @@ NSString *KumoUserAgent() {
 
 - (BOOL)hasActiveDownloadOfNode:(uint64_t)handle {
   std::lock_guard<std::mutex> lock(_state->activeMutex);
-  return _state->activeDownloadTags.find(handle) !=
-         _state->activeDownloadTags.end();
+  return _state->activeDownloadTags.find(handle) != _state->activeDownloadTags.end();
 }
 
-- (void)setResumedUploadHandler:
-            (void (^)(NSString *, NSString *, uint64_t, long long, long long))start
-                         progress:
-                             (void (^)(NSString *, long long, long long))progress
-                           finish:
-                               (void (^)(NSString *, uint64_t, long long, BOOL,
-                                         KumoMegaFailure *))finish {
+- (void)setResumedUploadHandler:(void (^)(NSString *, NSString *, uint64_t, long long,
+                                          long long))start
+                       progress:(void (^)(NSString *, long long, long long))progress
+                         finish:(void (^)(NSString *, uint64_t, long long, BOOL,
+                                          KumoMegaFailure *))finish {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   if (!api) {
     return;
@@ -1883,8 +1895,7 @@ NSString *KumoUserAgent() {
   return YES;
 }
 
-- (void)retryPendingConnectionsWithCompletion:
-    (void (^)(KumoMegaFailure *_Nullable))completion {
+- (void)retryPendingConnectionsWithCompletion:(void (^)(KumoMegaFailure *_Nullable))completion {
   std::shared_ptr<mega::MegaApi> api = KumoApi(_state.get());
   if (!api) {
     completion(KumoShutdownFailure());
@@ -1902,9 +1913,11 @@ NSString *KumoUserAgent() {
     completion(KumoShutdownFailure());
     return;
   }
-  auto *listener = new KumoRequestListener(^(mega::MegaRequest *, mega::MegaError *error) {
-    completion(KumoFailureFromError(error));
-  }, nil, _state->accountLabel);
+  auto *listener = new KumoRequestListener(
+      ^(mega::MegaRequest *, mega::MegaError *error) {
+        completion(KumoFailureFromError(error));
+      },
+      nil, _state->accountLabel);
   api->logout(listener);
 }
 
@@ -1935,9 +1948,8 @@ NSString *KumoUserAgent() {
 }
 
 + (void)setLevel:(KumoMegaLogLevel)level {
-  mega::MegaApi::setLogLevel(level == KumoMegaLogLevelDebug
-                                 ? mega::MegaApi::LOG_LEVEL_DEBUG
-                                 : mega::MegaApi::LOG_LEVEL_INFO);
+  mega::MegaApi::setLogLevel(level == KumoMegaLogLevelDebug ? mega::MegaApi::LOG_LEVEL_DEBUG
+                                                            : mega::MegaApi::LOG_LEVEL_INFO);
 }
 
 @end

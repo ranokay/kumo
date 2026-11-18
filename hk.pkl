@@ -2,16 +2,53 @@ amends "package://github.com/jdx/hk/releases/download/v2.12.0/hk@2.12.0#/Config.
 import "package://github.com/jdx/hk/releases/download/v2.12.0/hk@2.12.0#/Builtins.pkl"
 
 // The gates chosen in "How do agents test Kumo without File Provider Testing
-// Mode?" (#20) and docs/testing.md. swift-format and SwiftLint run on staged
-// Swift files; the pre-push hook runs the fast macOS gate in mise.toml.
+// Mode?" (#20) and docs/testing.md. Every file type has a linter, and every
+// format with a formatter has one: `mise run check` checks, `mise run fmt`
+// fixes. The pre-push hook runs the fast macOS gate in mise.toml.
 local linters = new Mapping<String, Step> {
   ["typos"] = Builtins.typos
+  ["editorconfig"] = Builtins.editorconfig_checker
   ["shellcheck"] = Builtins.shellcheck
-  ["jactionlint"] = Builtins.jactionlint
-  ["pkl"] = Builtins.pkl
+  ["shfmt"] = Builtins.shfmt
+  ["clang-format"] = (Builtins.clang_format) {
+    glob = List("**/*.h", "**/*.cpp", "**/*.mm")
+  }
+  ["rumdl"] = Builtins.rumdl
+  ["rumdl-format"] = Builtins.rumdl_format
   ["no-em-dash"] {
     glob = "**/*.md"
     check = "! grep -nH '—' {{files}}"
+  }
+  ["ryl"] = Builtins.ryl
+  ["ryl-format"] = Builtins.ryl_format
+  ["tombi"] = Builtins.tombi
+  ["tombi-format"] = Builtins.tombi_format
+  ["json"] {
+    // Validity only: Xcode writes its asset catalogs in its own layout.
+    glob = "**/*.json"
+    check = "jq empty {{files}}"
+  }
+  ["jactionlint"] = Builtins.jactionlint
+  ["zizmor"] = Builtins.zizmor
+  ["pkl"] = Builtins.pkl
+}
+
+// macOS only. The Info.plists are preprocessed (ADR-0011), so plutil reads
+// only the entitlements; the build validates the Info.plists.
+local macLinters = new Mapping<String, Step> {
+  ["swift-format"] {
+    glob = "**/*.swift"
+    check = "xcrun swift-format lint --strict {{files}}"
+    fix = "xcrun swift-format format --in-place {{files}}"
+  }
+  ["swiftlint"] {
+    glob = "**/*.swift"
+    check = "swiftlint lint --strict --quiet {{files}}"
+    fix = "swiftlint lint --fix --quiet {{files}}"
+  }
+  ["plutil"] {
+    glob = "**/*.entitlements"
+    check = "plutil -lint -s {{files}}"
   }
 }
 
@@ -22,14 +59,7 @@ hooks {
     // unstaged edits. The cost: file checks read the working tree, not the index.
     stash = "none"
     steps = (linters) {
-      ["swift-format"] {
-        glob = "**/*.swift"
-        check = "xcrun swift-format lint --strict {{files}}"
-      }
-      ["swiftlint"] {
-        glob = "**/*.swift"
-        check = "swiftlint lint --strict --quiet {{files}}"
-      }
+      ...macLinters
       ["gitleaks"] = (Builtins.gitleaks) { scan = "staged" }
     }
   }
@@ -62,6 +92,15 @@ hooks {
       ["gitleaks"] = (Builtins.gitleaks) {
         check { command { argv = List("gitleaks", "git", "--redact", "--verbose", "--no-banner", "--log-opts=--branches --tags --remotes", ".") } }
       }
+    }
+  }
+  // `mise run fmt`: every formatter and fixer, on the whole tree. It writes
+  // files, so it never runs as a hook.
+  ["fix"] {
+    fix = true
+    stash = "none"
+    steps = (linters) {
+      ...macLinters
     }
   }
 }

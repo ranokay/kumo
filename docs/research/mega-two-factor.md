@@ -12,7 +12,7 @@ What Kumo knows about signing in to an Account with two-factor authentication on
 
 On 2026-11-17, with `kumo-test-mega` (two-factor off) and the keychain's password, a probe called `multiFactorAuthLogin` with the dummy pin `000000` (`build/probe/two-factor-probe.cpp`, not committed):
 
-```
+```text
 PROBE request_type=0 error_code=0 error=No error
 PROBE session_opened=yes
 PROBE session_length=80

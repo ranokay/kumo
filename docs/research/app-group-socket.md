@@ -45,7 +45,7 @@ at 2026-10-28 15:25:11, with the app at pid 13755 and the extension at pid
 13759. Each line about connecting, sending or receiving was written after that
 step succeeded.
 
-```
+```text
 15:25:11.051 I  Kumo[13755:67576cf] app pid=13755 home=/Users/ranokay/Library/Containers/dev.ranokay.kumo.dev/Data bundle=dev.ranokay.kumo.dev
 15:25:11.052 I  Kumo[13755:67576cf] app group=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=13755
 15:25:11.052 I  Kumo[13755:67576cf] app listening socket=/Users/ranokay/Library/Group Containers/2W2K6387KJ.group.dev.ranokay.kumo.dev/kumo.sock pid=13755
@@ -69,7 +69,7 @@ The container check is separate from the socket answer. The extension wrote
 `ContainerCheck/request.txt`, the app read it and wrote `ContainerCheck/answer.txt`,
 and the extension read that. The directory held exactly those two files:
 
-```
+```text
 59 bytes  request.txt
 18 bytes  answer.txt
 ```
@@ -77,7 +77,7 @@ and the extension read that. The directory held exactly those two files:
 The item's name is the answer the extension decoded off the socket, not a file
 name. `fileproviderctl evaluate` on it:
 
-```
+```text
 displayName = "Kumo Dev answered from pid 13755";
 filename = "Kumo Dev answered from pid 13755.txt";
 itemIdentifier = answer;
@@ -87,7 +87,7 @@ typeIdentifier = "public.plain-text";
 
 The second Drive arrived enabled. `--probe-domain` at 15:25:29, app pid 17702:
 
-```
+```text
 15:25:29.347 I  Kumo[17702:67589ec] probe requested pid=17702
 15:25:29.381 I  Kumo[17702:67589ec] probe domain added id=kumo-debug-probe pid=17702
 15:25:29.387 I  Kumo[17702:67589ec] probe domain present id=kumo-debug-probe userEnabled=true pid=17702

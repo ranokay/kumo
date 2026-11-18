@@ -17,7 +17,8 @@ struct kumo_regex {
   std::regex expression;
 };
 
-extern "C" kumo_regex *kumo_regex_create(const char *pattern, size_t length, bool case_insensitive) {
+extern "C" kumo_regex* kumo_regex_create(const char* pattern, size_t length,
+                                         bool case_insensitive) {
   try {
     auto flags = std::regex_constants::extended | std::regex_constants::optimize;
     if (case_insensitive) {
@@ -32,7 +33,7 @@ extern "C" kumo_regex *kumo_regex_create(const char *pattern, size_t length, boo
   }
 }
 
-extern "C" bool kumo_regex_matches(const kumo_regex *expression, const char *text, size_t length) {
+extern "C" bool kumo_regex_matches(const kumo_regex* expression, const char* text, size_t length) {
   try {
     return std::regex_match(std::string(text ? text : "", length), expression->expression);
   } catch (...) {
@@ -42,4 +43,4 @@ extern "C" bool kumo_regex_matches(const kumo_regex *expression, const char *tex
   }
 }
 
-extern "C" void kumo_regex_destroy(kumo_regex *expression) { delete expression; }
+extern "C" void kumo_regex_destroy(kumo_regex* expression) { delete expression; }

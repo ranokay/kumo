@@ -1,0 +1,23 @@
+# Whitespace for every editor and agent. swift-format, clang-format and shfmt
+# read their own settings, so these match them; editorconfig-checker enforces
+# the rest in hk.pkl.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.sh]
+# shfmt reads these.
+switch_case_indent = true
+
+# Xcode and VS Code write these with tabs.
+[*.{plist,entitlements}]
+indent_style = tab
+
+[.vscode/*.json]
+indent_style = tab

@@ -18,7 +18,7 @@ The parser and single-file matcher are the `FilterChain` class in `sdk:src/syncf
 
 - The loader reads UTF-8 and skips a leading BOM (`sdk:src/utils.cpp:3247-3254`). It splits lines on `\r` or `\n` and drops lines made only of whitespace (`sdk:src/utils.cpp:3256-3283`).
 - Each line is converted to Unicode NFC. A line that cannot be normalised fails the whole file (`sdk:src/syncfilter.cpp:551-559`, `sdk:src/localpath.cpp:575-610`).
-- A line whose first character is `#` is a comment (`sdk:src/syncfilter.cpp:561-565`). Leading whitespace is not stripped, so `  # note` or `  -:x` is a syntax error. The help page says the same about `#` (help, megaignore).
+- A line whose first character is `#` is a comment (`sdk:src/syncfilter.cpp:561-565`). Leading whitespace is not stripped, so `  # note` or `  -:x` is a syntax error. The help page says the same about `#` (help, megaignore). <!-- rumdl-disable-line MD038 -->
 - A line starting with `e` is parsed as a size rule (`sdk:src/syncfilter.cpp:568-576`). Every other line is parsed as a name rule (`sdk:src/syncfilter.cpp:577-581`).
 - One bad line rejects the whole file, and the previously loaded rules are kept unchanged (`sdk:src/syncfilter.cpp:541-586`). How the sync engine reacts is covered under "Broken files" below.
 
@@ -103,7 +103,7 @@ Rules apply the same way in both directions.
 - When a sync is enabled and neither the cloud root nor the local root has a `.megaignore` (`Syncs::hasIgnoreFile`, `sdk:src/sync.cpp:15012-15041`), the SDK writes one into the local root (`sdk:src/sync.cpp:4335-4445`). Its content comes from `.megaignore.default` in the SDK's data folder. If that template does not exist, the SDK writes it first from built-in rules (`Syncs::confirmOrCreateDefaultMegaignore`, `sdk:src/sync.cpp:4123-4160`). MEGAsync reads `.megaignore.default` from its own data folder (`megasync:syncs/control/MegaIgnoreManager.cpp:445-448, 491-500`), and its comments say the SDK writes that file (`megasync:syncs/control/MegaIgnoreManager.cpp:572-576`). So for MEGAsync the SDK's data folder and MEGAsync's data folder are the same (inference).
 - The built-in rules are commented "Extracted from MEGASync" (`sdk:src/syncfilter.cpp:246-259`). `DefaultFilterChain::generate` (`sdk:src/syncfilter.cpp:389-435`) writes a UTF-8 BOM and then:
 
-  ```
+  ```text
   -:Thumbs.db
   -:desktop.ini
   -:~*
