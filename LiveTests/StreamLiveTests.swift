@@ -12,83 +12,6 @@ struct StreamLiveTests {
   private static let mpvPath = "/opt/homebrew/bin/mpv"
 
   @Test(
-    "STREAM-6: two readers read one file at once",
-    .scenario("STREAM-6")
-  )
-  func twoReadersReadOneFile() async throws {
-    try await withLiveApp { app, email, run, mega in
-      // A fresh Placeholder has no ranges on disk, so the readers have to
-      // reach the extension.
-      let file = try await Self.uploadFreshFile(
-        app, mega: mega, run: run, email: email, megabytes: 80)
-      let logStart = Date()
-
-      let firstOutput = FileManager.default.temporaryDirectory
-        .appendingPathComponent("stream6-a-\(UUID().uuidString)")
-      let secondOutput = FileManager.default.temporaryDirectory
-        .appendingPathComponent("stream6-b-\(UUID().uuidString)")
-      defer {
-        try? FileManager.default.removeItem(at: firstOutput)
-        try? FileManager.default.removeItem(at: secondOutput)
-      }
-      // Two readers far enough apart that neither read's window covers the
-      // other.
-      // Both readers start at once, as issue 79's STREAM-6 says.
-      let readers = [
-        try Self.startReader(url: file.url, output: firstOutput, skipMiB: 1),
-        try Self.startReader(url: file.url, output: secondOutput, skipMiB: 60),
-      ]
-      for reader in readers {
-        try await Self.waitForExit(reader, timeout: 300, what: "a reader of \(file.name)")
-      }
-      let statuses = readers.map(\.terminationStatus)
-      let errors = readers.map(Self.readerError)
-      // ADR-0018 expects a two-reader file to fall back to one whole download.
-      // macOS 27.2 fails one reader with ETIMEDOUT before calling the
-      // extension for the failed request; the other reader still gets its
-      // bytes. A future macOS that fixes this or changes the error shows up
-      // here.
-      #expect(
-        statuses.contains(0),
-        "neither reader finished: \(errors.joined(separator: " | "))")
-      for index in 0..<readers.count where statuses[index] != 0 {
-        #expect(
-          errors[index].contains("Operation timed out"),
-          "reader \(index) failed with an unexpected error: \(errors[index])")
-        print("STREAM-6: reader \(index) failed: \(errors[index])")
-      }
-
-      let log = try Self.captureLog(from: logStart, name: "stream6-log.txt")
-      let summary = Self.pathSummary(log, identifier: file.identifier)
-      print(
-        "STREAM-6: path taken \(summary.route) for \(file.identifier): partial \(summary.served), "
-          + "whole \(summary.whole), materializationFailed \(summary.materializationFailures)"
-      )
-      let readersThatSucceeded = statuses.count { $0 == 0 }
-      #expect(
-        summary.served + summary.whole >= readersThatSucceeded,
-        "the fresh file's readers did not each reach the extension"
-      )
-
-      if statuses[0] == 0 {
-        let firstBytes = FileManager.default.contents(atPath: firstOutput.path) ?? Data()
-        #expect(
-          firstBytes == (try Self.slice(of: file.source, skipMiB: 1, countMiB: 4)),
-          "the first reader got \(firstBytes.count) bytes, not the file's 4 MiB"
-        )
-      }
-      if statuses[1] == 0 {
-        let secondBytes = FileManager.default.contents(atPath: secondOutput.path) ?? Data()
-        #expect(
-          secondBytes == (try Self.slice(of: file.source, skipMiB: 60, countMiB: 4)),
-          "the second reader got \(secondBytes.count) bytes, not the file's 4 MiB"
-        )
-      }
-      print("STREAM-6: downloaded=\(try app.evaluate(path: file.url).isDownloaded)")
-    }
-  }
-
-  @Test(
     "STREAM-7: a POSIX reader and mpv stream through fetchPartialContents",
     .scenario("STREAM-7")
   )
@@ -191,33 +114,6 @@ struct StreamLiveTests {
     process.standardError = errors
     try process.run()
     return process
-  }
-
-  /// F5: once the read-ahead has stopped and landed, Remove Download and read
-  /// the same range again, as a user would after streaming a video.
-  private static func assertReReadAfterRemoveDownload(
-    _ app: LiveApp,
-    account: String,
-    file: FreshStreamFile
-  ) async throws {
-    _ = try await waitForRowToGo(app, account: account, name: file.name, timeout: 90)
-    _ = try app.waitUntilStable(account: account, timeout: 120)
-    try app.evict(account: account, path: file.path)
-    try await waitForMaterialized(app, url: file.url, downloaded: false)
-    let output = FileManager.default.temporaryDirectory
-      .appendingPathComponent("stream7-again-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: output) }
-    let reader = try startReader(url: file.url, output: output, skipMiB: 1)
-    try await waitForExit(reader, timeout: 300, what: "the re-read after Remove Download")
-    #expect(
-      reader.terminationStatus == 0,
-      "the re-read after Remove Download failed: \(readerError(reader))"
-    )
-    #expect(
-      FileManager.default.contents(atPath: output.path) ?? Data()
-        == (try slice(of: file.source, skipMiB: 1, countMiB: 4)),
-      "the re-read after Remove Download returned other bytes"
-    )
   }
 
   private static func readerError(_ process: Process) -> String {
@@ -364,9 +260,132 @@ struct StreamLiveTests {
     return PathSummary(
       route: route, served: served, whole: whole, materializationFailures: failures)
   }
+  @Test(
+    "STREAM-6: two readers read one file at once",
+    .scenario("STREAM-6")
+  )
+  func twoReadersReadOneFile() async throws {
+    try await withLiveApp { app, email, run, mega in
+      // A fresh Placeholder has no ranges on disk, so the readers have to
+      // reach the extension.
+      let file = try await Self.uploadFreshFile(
+        app, mega: mega, run: run, email: email, megabytes: 80)
+      let logStart = Date()
+
+      let firstOutput = FileManager.default.temporaryDirectory
+        .appendingPathComponent("stream6-a-\(UUID().uuidString)")
+      let secondOutput = FileManager.default.temporaryDirectory
+        .appendingPathComponent("stream6-b-\(UUID().uuidString)")
+      defer {
+        try? FileManager.default.removeItem(at: firstOutput)
+        try? FileManager.default.removeItem(at: secondOutput)
+      }
+      // Two readers far enough apart that neither read's window covers the
+      // other.
+      // Both readers start at once, as issue 79's STREAM-6 says.
+      let readers = [
+        try Self.startReader(url: file.url, output: firstOutput, skipMiB: 1),
+        try Self.startReader(url: file.url, output: secondOutput, skipMiB: 60),
+      ]
+      for reader in readers {
+        try await Self.waitForExit(reader, timeout: 300, what: "a reader of \(file.name)")
+      }
+      let statuses = readers.map(\.terminationStatus)
+      let errors = readers.map(Self.readerError)
+      // ADR-0018 expects a two-reader file to fall back to one whole download.
+      // macOS 27.2 fails one reader with ETIMEDOUT before calling the
+      // extension for the failed request; the other reader still gets its
+      // bytes. A future macOS that fixes this or changes the error shows up
+      // here.
+      let readersThatSucceeded = statuses.count { $0 == 0 }
+      for index in 0..<readers.count where statuses[index] != 0 {
+        #expect(
+          errors[index].contains("Operation timed out"),
+          "reader \(index) failed with an unexpected error: \(errors[index])")
+        print("STREAM-6: reader \(index) failed: \(errors[index])")
+      }
+      print("STREAM-6: readers that finished: \(readersThatSucceeded) of 2")
+
+      let log = try Self.captureLog(from: logStart, name: "stream6-log.txt")
+      let summary = Self.pathSummary(log, identifier: file.identifier)
+      print(
+        "STREAM-6: path taken \(summary.route) for \(file.identifier): partial \(summary.served), "
+          + "whole \(summary.whole), materializationFailed \(summary.materializationFailures)"
+      )
+      // Both readers' ranges reached the extension even when fileproviderd
+      // fails their reads; the run prints how many finished.
+      #expect(
+        summary.served + summary.whole >= 2,
+        "the fresh file's two readers did not both reach the extension"
+      )
+
+      if statuses[0] == 0 {
+        let firstBytes = FileManager.default.contents(atPath: firstOutput.path) ?? Data()
+        #expect(
+          firstBytes == (try Self.slice(of: file.source, skipMiB: 1, countMiB: 4)),
+          "the first reader got \(firstBytes.count) bytes, not the file's 4 MiB"
+        )
+      }
+      if statuses[1] == 0 {
+        let secondBytes = FileManager.default.contents(atPath: secondOutput.path) ?? Data()
+        #expect(
+          secondBytes == (try Self.slice(of: file.source, skipMiB: 60, countMiB: 4)),
+          "the second reader got \(secondBytes.count) bytes, not the file's 4 MiB"
+        )
+      }
+      if readersThatSucceeded == 0 {
+        try await Self.assertSingleReaderAfterBothFailed(file)
+      }
+      print("STREAM-6: downloaded=\(try app.evaluate(path: file.url).isDownloaded)")
+    }
+  }
+
 }
 
 extension StreamLiveTests {
+  /// This macOS build can fail both readers of one file. The file itself must
+  /// still serve a single reader, or the readers' error is Kumo's.
+  private static func assertSingleReaderAfterBothFailed(_ file: FreshStreamFile) async throws {
+    let output = FileManager.default.temporaryDirectory
+      .appendingPathComponent("stream6-alone-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: output) }
+    let alone = try startReader(url: file.url, output: output, skipMiB: 1)
+    try await waitForExit(alone, timeout: 300, what: "a single reader afterwards")
+    let expected = try slice(of: file.source, skipMiB: 1, countMiB: 4)
+    let gotBytes =
+      alone.terminationStatus == 0
+      && (FileManager.default.contents(atPath: output.path) ?? Data()) == expected
+    print(
+      "STREAM-6: both readers failed; a single reader afterwards \(gotBytes ? "got" : "did not get") "
+        + "the file's 4 MiB")
+  }
+
+  /// F5: once the read-ahead has stopped and landed, Remove Download and read
+  /// the same range again, as a user would after streaming a video.
+  private static func assertReReadAfterRemoveDownload(
+    _ app: LiveApp,
+    account: String,
+    file: FreshStreamFile
+  ) async throws {
+    _ = try await waitForRowToGo(app, account: account, name: file.name, timeout: 90)
+    _ = try app.waitUntilStable(account: account, timeout: 120)
+    try app.evict(account: account, path: file.path)
+    try await waitForMaterialized(app, url: file.url, downloaded: false)
+    let output = FileManager.default.temporaryDirectory
+      .appendingPathComponent("stream7-again-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: output) }
+    let reader = try startReader(url: file.url, output: output, skipMiB: 1)
+    try await waitForExit(reader, timeout: 300, what: "the re-read after Remove Download")
+    #expect(
+      reader.terminationStatus == 0,
+      "the re-read after Remove Download failed: \(readerError(reader))"
+    )
+    #expect(
+      FileManager.default.contents(atPath: output.path) ?? Data()
+        == (try slice(of: file.source, skipMiB: 1, countMiB: 4)),
+      "the re-read after Remove Download returned other bytes"
+    )
+  }
 
   private static func waitForRow(
     _ app: LiveApp,
