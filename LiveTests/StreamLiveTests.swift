@@ -380,15 +380,15 @@ extension StreamLiveTests {
         + "the file's 4 MiB")
   }
 
-  /// F5: once the read-ahead has stopped and landed, Remove Download and read
-  /// the same range again, as a user would after streaming a video.
+  /// F5: Remove Download just before the read-ahead's idle stop, so its landing
+  /// request meets the evicted item, then read the same range again.
   private static func assertReReadAfterRemoveDownload(
     _ app: LiveApp,
     account: String,
     file: FreshStreamFile
   ) async throws {
     // The read-ahead stops 30 seconds after the last call and asks for its
-    // landing; Remove Download right after that competes with the landing.
+    // landing; evicting first makes that landing request meet the evicted item.
     try await Task.sleep(for: Self.evictBeforeIdleStop)
     try app.evict(account: account, path: file.path)
     try await waitForMaterialized(app, url: file.url, downloaded: false)
