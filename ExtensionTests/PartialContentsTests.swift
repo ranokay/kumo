@@ -45,6 +45,76 @@ struct PartialContentsTests {
     #expect(request.alignment == 16384)
   }
 
+  @Test("STREAM-1: a partial answer presents the version the system asked for")
+  func aPartialAnswerPresentsTheRequestedVersion() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: staged,
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { server.stop() }
+    let presented = ItemPresentation.present(fixture.file)
+    let requested = NSFileProviderItemVersion(
+      contentVersion: presented.contentVersion,
+      metadataVersion: presented.metadataVersion
+    )
+
+    let expectation = PartialExpectation()
+    _ = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      version: requested,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 0, length: 16384),
+      aligningTo: 16384,
+      options: []
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(expectation.wait())
+    #expect(expectation.error == nil)
+    let item = try #require(expectation.item)
+    #expect(item.itemVersion == requested, "the answer presented another version")
+  }
+
+  @Test("STREAM-1: a partial answer refuses a content version the store no longer holds")
+  func aPartialAnswerRefusesAnotherVersion() throws {
+    let fixture = try ExtensionFixture()
+    defer { fixture.remove() }
+    let staged = try fixture.stagedFile()
+    let server = try FakeExtensionApp(
+      socketURL: fixture.variant.socketURL,
+      staged: staged,
+      handle: fixture.file.handle,
+      holds: false
+    )
+    defer { server.stop() }
+    let presented = ItemPresentation.present(fixture.file)
+    let other = NSFileProviderItemVersion(
+      contentVersion: Data("000000000000dead".utf8),
+      metadataVersion: presented.metadataVersion
+    )
+
+    let expectation = PartialExpectation()
+    _ = fixture.extensionInstance().fetchPartialContents(
+      for: NSFileProviderItemIdentifier(fixture.fileIdentifier.hex),
+      version: other,
+      request: NSFileProviderRequest(),
+      minimalRange: NSRange(location: 0, length: 16384),
+      aligningTo: 16384,
+      options: []
+    ) { url, item, range, flags, error in
+      expectation.finish(url: url, item: item, range: range, flags: flags, error: error)
+    }
+    #expect(expectation.wait())
+    let error = try #require(expectation.error as NSError?)
+    #expect(error.domain == NSFileProviderErrorDomain)
+    #expect(error.code == NSFileProviderError.versionNoLongerAvailable.rawValue)
+  }
+
   @Test("STREAM-1: a cancelled partial call ends with NSUserCancelledError and tells the app")
   func aCancelledPartialCallEndsCancelled() async throws {
     let fixture = try ExtensionFixture()

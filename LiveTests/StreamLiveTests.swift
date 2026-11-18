@@ -382,8 +382,9 @@ extension StreamLiveTests {
     account: String,
     file: FreshStreamFile
   ) async throws {
-    _ = try await waitForRowToGo(app, account: account, name: file.name, timeout: 90)
-    _ = try app.waitUntilStable(account: account, timeout: 120)
+    // The read-ahead stops 30 seconds after the last call and asks for its
+    // landing; Remove Download right after that competes with the landing.
+    try await Task.sleep(for: .seconds(31))
     try app.evict(account: account, path: file.path)
     try await waitForMaterialized(app, url: file.url, downloaded: false)
     let output = FileManager.default.temporaryDirectory

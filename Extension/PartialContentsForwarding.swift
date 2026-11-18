@@ -59,6 +59,7 @@ extension KumoFileProviderExtension {
     return forwardPartialContents(
       row: row,
       item: item,
+      version: requestedVersion,
       connection: connection,
       minimalRange: minimalRange,
       alignment: alignment,
@@ -71,6 +72,7 @@ extension KumoFileProviderExtension {
   func forwardPartialContents(
     row: StoredItem,
     item: ItemIdentifier,
+    version: NSFileProviderItemVersion?,
     connection: AppConnection,
     minimalRange: NSRange,
     alignment: Int,
@@ -104,11 +106,26 @@ extension KumoFileProviderExtension {
           "fetchPartialContents answered",
           .identifier(item.hex),
           .count(Int(contents.offset)),
-          .count(Int(contents.length))
+          .count(Int(contents.length)),
+          .answer(Self.describe(version)),
+          .answer(Self.describe(presented))
         )
+        // The answer carries the version the system asked for. If the store
+        // no longer holds its content, the system must learn that rather than
+        // see the item as remotely changed (`NSFileProviderReplicatedExtension.h`).
+        if let version, version.contentVersion != presented.contentVersion {
+          logger.info(
+            "fetchPartialContents refused another version",
+            .identifier(item.hex),
+            .answer(Self.describe(version))
+          )
+          completion.call(
+            nil, nil, NSRange(), [], NSFileProviderError(.versionNoLongerAvailable))
+          return
+        }
         completion.call(
           contents.path,
-          FileProviderItem(presented),
+          FileProviderItem(presented, version: version),
           NSRange(location: Int(contents.offset), length: Int(contents.length)),
           [],
           nil
@@ -135,6 +152,22 @@ extension KumoFileProviderExtension {
       }
     }
     return progress
+  }
+
+  /// A version or item in a few hex characters, for the run log.
+  static func describe(_ version: NSFileProviderItemVersion?) -> String {
+    guard let version else { return "version none" }
+    return "version \(hex(version.contentVersion))/\(hex(version.metadataVersion))"
+  }
+
+  static func describe(_ item: FinderItemValue) -> String {
+    "presented \(item.identifier) \(hex(item.contentVersion))/\(hex(item.metadataVersion)) "
+      + "size \(item.documentSize.map(String.init) ?? "nil") kind \(item.kind)"
+  }
+
+  private static func hex(_ data: Data) -> String {
+    let prefix = data.prefix(8).map { String(format: "%02x", $0) }.joined()
+    return data.count > 8 ? prefix + "…" : prefix
   }
 
   private static func streamFailure(
