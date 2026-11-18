@@ -12,7 +12,7 @@ struct SignInFormTests {
   @Test func theCodeStepKeepsTheCredentialsWithoutAskingAgain() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
 
     let first = form.beginSignIn()
     #expect(first?.code == nil)
@@ -23,7 +23,7 @@ struct SignInFormTests {
 
     #expect(form.step == .code)
     #expect(form.email == "ada@example.com")
-    #expect(form.password == "hunter2-trombone", "the code retry lost the password")
+    #expect(form.password == "kumo-test-password", "the code retry lost the password")
     #expect(form.code.isEmpty)
     #expect(form.error == nil)
     #expect(form.progress == nil)
@@ -35,7 +35,7 @@ struct SignInFormTests {
   @Test func aWrongCodeShowsItsErrorAndKeepsTheAttempt() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     form.askForCode()
     form.code = "000000"
@@ -43,13 +43,13 @@ struct SignInFormTests {
     let attempt = form.beginCodeSignIn()
     #expect(
       attempt
-        == .init(email: "ada@example.com", password: "hunter2-trombone", code: "000000"))
+        == .init(email: "ada@example.com", password: "kumo-test-password", code: "000000"))
 
     form.fail("MEGA didn't accept that code.")
 
     #expect(form.error == "MEGA didn't accept that code.")
     #expect(form.step == .code)
-    #expect(form.password == "hunter2-trombone", "the retry needs the password again")
+    #expect(form.password == "kumo-test-password", "the retry needs the password again")
     #expect(form.code == "000000")
     #expect(form.progress == nil)
     #expect(!form.isSigningIn)
@@ -59,7 +59,7 @@ struct SignInFormTests {
   @Test func anEmptyCodeStartsNothing() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     form.askForCode()
 
@@ -73,7 +73,7 @@ struct SignInFormTests {
   @Test func refusedCredentialsReturnToTheCredentialsStep() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     form.askForCode()
     form.code = "481516"
@@ -92,7 +92,7 @@ struct SignInFormTests {
   @Test func aSuccessfulSignInLeavesNoPasswordOrCode() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     form.askForCode()
     form.code = "481516"
@@ -115,7 +115,7 @@ struct SignInFormTests {
   @Test func closingTheWindowLeavesNoPasswordOrCode() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     form.askForCode()
     form.code = "48"
@@ -133,13 +133,13 @@ struct SignInFormTests {
   @Test func aResultForAClosedAttemptChangesNothing() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     let closed = form.attemptNumber
     form.reset()
 
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     let current = form.attemptNumber
 
@@ -151,7 +151,7 @@ struct SignInFormTests {
     #expect(form.step == .credentials)
     #expect(form.error == nil)
     #expect(form.progress == "Signing in…", "the closed attempt's progress overwrote this one")
-    #expect(form.password == "hunter2-trombone")
+    #expect(form.password == "kumo-test-password")
     #expect(form.isSigningIn)
 
     form.applyProgress("Loading 4 of 10…", attemptNumber: current)
@@ -162,7 +162,7 @@ struct SignInFormTests {
   @Test func theWindowShowsProgressWhileTheAccountLoads() {
     var form = SignInForm()
     form.email = "ada@example.com"
-    form.password = "hunter2-trombone"
+    form.password = "kumo-test-password"
     _ = form.beginSignIn()
     #expect(form.progress == "Signing in…")
 

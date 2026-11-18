@@ -53,13 +53,16 @@ struct SignInView: View {
 
         TextField("Email", text: $runtime.signInForm.email)
           .textFieldStyle(.roundedBorder)
+          .disabled(runtime.signInForm.isSigningIn)
         SecureField("Password", text: $runtime.signInForm.password)
           .textFieldStyle(.roundedBorder)
+          .disabled(runtime.signInForm.isSigningIn)
       case .code:
         Text("MEGA asked for the code from your authenticator app.")
           .font(.callout)
         TextField("Two-factor code", text: $runtime.signInForm.code)
           .textFieldStyle(.roundedBorder)
+          .disabled(runtime.signInForm.isSigningIn)
       }
 
       if let error = runtime.signInForm.error {
@@ -81,13 +84,19 @@ struct SignInView: View {
             runtime.signIn()
           }
           .keyboardShortcut(.defaultAction)
-          .disabled(runtime.signInForm.isSigningIn || runtime.signInForm.email.isEmpty)
+          .disabled(
+            runtime.isSignInInFlight || runtime.signInForm.isSigningIn
+              || runtime.signInForm.email.isEmpty
+          )
         case .code:
           Button("Sign In") {
             runtime.submitSignInCode()
           }
           .keyboardShortcut(.defaultAction)
-          .disabled(runtime.signInForm.isSigningIn || runtime.signInForm.code.isEmpty)
+          .disabled(
+            runtime.isSignInInFlight || runtime.signInForm.isSigningIn
+              || runtime.signInForm.code.isEmpty
+          )
         }
       }
     }

@@ -17,6 +17,10 @@ final class AppRuntime: ObservableObject {
   /// returns, and the form keeps the password only while an attempt still
   /// needs it (see `SignInForm`).
   @Published var signInForm = SignInForm()
+  /// True while a sign-in call runs. The window closes on success and the user
+  /// may open it again, so this is what stops a second attempt for the same
+  /// Account while the first is still on its way to MEGA.
+  @Published var isSignInInFlight = false
 
   /// One panel value per Account, keyed by its domain identifier.
   @Published var panelAccounts: [String: PanelAccount] = [:]

@@ -3,6 +3,7 @@ import KumoLogic
 extension AppRuntime {
   /// The window's Sign In button in the credentials step.
   func signIn() {
+    guard !isSignInInFlight else { return }
     guard let attempt = signInForm.beginSignIn() else { return }
     perform(attempt)
   }
@@ -10,6 +11,7 @@ extension AppRuntime {
   /// The window's Sign In button in the code step. The credentials MEGA needs
   /// again come from the form; the window never asks for them a second time.
   func submitSignInCode() {
+    guard !isSignInInFlight else { return }
     guard let attempt = signInForm.beginCodeSignIn() else { return }
     perform(attempt)
   }
@@ -21,7 +23,9 @@ extension AppRuntime {
     }
     let number = signInForm.attemptNumber
     let logger = self.logger
+    isSignInInFlight = true
     Task {
+      defer { isSignInInFlight = false }
       do {
         let record = try await service.signIn(
           email: attempt.email,
