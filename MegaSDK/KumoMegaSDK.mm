@@ -95,6 +95,9 @@ struct KumoMegaClientState {
   /// read by its tag once the SDK thread started it.
   std::mutex streamsMutex;
   std::map<std::string, int> streamTags;
+  // A cancel can arrive before the SDK reports the transfer's tag; it is
+  // applied as soon as the start block registers one.
+  std::set<std::string> cancelledStreams;
   /// The listener that reports downloads the SDK resumed after a restart.
   /// It must die after the MegaApi joins its worker thread, so `api` is
   /// declared last.
@@ -1864,8 +1867,18 @@ NSString *KumoUserAgent() {
   auto *listener = new KumoStreamListener(
       offset,
       ^(int tag) {
-        std::lock_guard<std::mutex> lock(state->streamsMutex);
-        state->streamTags[runID] = tag;
+        bool cancelled = false;
+        {
+          std::lock_guard<std::mutex> lock(state->streamsMutex);
+          state->streamTags[runID] = tag;
+          cancelled = state->cancelledStreams.erase(runID) > 0;
+        }
+        if (cancelled) {
+          std::shared_ptr<mega::MegaApi> api = KumoApi(state);
+          if (api) {
+            api->cancelTransferByTag(tag);
+          }
+        }
       },
       ^BOOL(long long position, NSData *bytes) {
         return data ? data(position, bytes) : NO;
@@ -1877,6 +1890,7 @@ NSString *KumoUserAgent() {
           if (it != state->streamTags.end() && transfer && it->second == transfer->getTag()) {
             state->streamTags.erase(it);
           }
+          state->cancelledStreams.erase(runID);
         }
         KumoMegaFailure *failure = nil;
         if (transfer && transfer->getState() == mega::MegaTransfer::STATE_CANCELLED) {
@@ -1896,6 +1910,7 @@ NSString *KumoUserAgent() {
     std::lock_guard<std::mutex> lock(state->streamsMutex);
     auto it = state->streamTags.find(identifier.UTF8String);
     if (it == state->streamTags.end()) {
+      state->cancelledStreams.insert(identifier.UTF8String);
       return;
     }
     tag = it->second;
