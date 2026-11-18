@@ -176,11 +176,12 @@ public actor AccountStreaming {
     guard row.kind == .file else { throw StreamFailure.notAFile }
     if cancelledCalls.remove(call) != nil { throw StreamFailure.cancelled }
     let size = max(row.size ?? 0, 0)
+    let alignment = max(alignment, 1)
     var range = Self.clampedRange(
       offset: offset,
       length: length,
       size: size,
-      alignment: max(alignment, 1)
+      alignment: alignment
     )
     // ADR-0018's whole-file rule covers the file, not the call's offset: a
     // file of 16 MiB or less comes back whole on its first call, even when
@@ -211,7 +212,7 @@ public actor AccountStreaming {
         handle: row.handle,
         size: size,
         range: range,
-        alignment: max(alignment, 1),
+        alignment: alignment,
         mega: mega
       )
     }
@@ -227,7 +228,7 @@ public actor AccountStreaming {
         cache: cache,
         range: range,
         size: size,
-        alignment: max(alignment, 1)
+        alignment: alignment
       ))
   }
 

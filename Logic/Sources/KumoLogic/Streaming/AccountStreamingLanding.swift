@@ -99,12 +99,16 @@ extension AccountStreaming {
   /// Deletes a file's cache once no read-ahead of that version runs and no
   /// landing still waits for the system's fetch. A served fetch clones the
   /// cache before it answers, so nothing can read the file at this point.
-  func releaseCacheIfIdle(item: ItemIdentifier, handle: MegaHandle) {
+  func releaseCacheIfIdle(
+    item: ItemIdentifier,
+    handle: MegaHandle,
+    reason: StreamCache.Failure = .versionChanged
+  ) {
     guard !readAheads.values.contains(where: { $0.item == item && $0.handle == handle }) else {
       return
     }
     guard !landings.contains(where: { $0.item == item && $0.handle == handle }) else { return }
     let key = StreamCacheKey(item: item, handle: handle)
-    caches.removeValue(forKey: key)?.delete()
+    caches.removeValue(forKey: key)?.delete(reason: reason)
   }
 }

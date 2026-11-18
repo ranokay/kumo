@@ -36,7 +36,7 @@ extension AccountStreaming {
   /// alignment, or the file's size at EOF.
   static func alignedEnd(_ fetched: Int64, alignment: Int64, size: Int64) -> Int64 {
     let value = min(fetched, size)
-    guard value < size, alignment > 1 else { return value }
+    guard value < size else { return value }
     return (value / alignment) * alignment
   }
 
@@ -134,15 +134,23 @@ extension AccountStreaming {
       } catch {
         guard !plan.window.isStopped else { return }
         // The SDK can end one read with API_EINCOMPLETE while MEGA is busy;
-        // MEGA's URLs stay cached for minutes, so the same range is read
-        // again before the reader is given up on.
-        if attempts < Self.streamRetries {
+        // MEGA's URLs stay cached for five minutes
+        // (`docs/research/mega-streaming.md`), so the same range is read again
+        // before the reader is given up on. Cancellation and every other
+        // answer end the read-ahead at once.
+        let retryable: Bool
+        if case MegaError.mega(let code, _) = error, code == -13 {
+          retryable = true
+        } else {
+          retryable = false
+        }
+        if retryable, attempts < Self.streamRetries {
           attempts += 1
           logger?.info(
             "retrying a streamed read",
             .identifier(plan.handle.hex),
             .count(Int(fetched)),
-            .count(attempts)
+            .answer("attempt \(attempts)")
           )
           try? await Task.sleep(for: .milliseconds(300))
           continue
@@ -187,10 +195,7 @@ extension AccountStreaming {
       if let failure = error as? StreamCache.Failure {
         switch failure {
         case .cancelled: throw StreamFailure.cancelled
-        case .versionChanged:
-          // A cache closes for a new Version, and for a stopped read-ahead's
-          // last cache. Only the first is a Version change.
-          throw readAheads[id] == nil ? StreamFailure.stopped : StreamFailure.versionChanged
+        case .versionChanged: throw StreamFailure.versionChanged
         case .readFailed: throw StreamFailure.readFailed
         case .stopped: throw StreamFailure.stopped
         }
@@ -268,14 +273,17 @@ extension AccountStreaming {
     readAhead.pump?.cancel()
     await readAhead.mega.cancelStreaming(readAhead.handle, as: readAhead.token)
     await readAhead.pump?.value
+    let closeReason: StreamCache.Failure
     switch reason {
     case .idle:
       // No call is waiting: the idle rule checked before stopping.
-      break
+      closeReason = .versionChanged
     case .interrupted:
       readAhead.cache.fail(.stopped, calls: readAhead.activeCalls)
+      closeReason = .stopped
     case .versionChanged:
       readAhead.cache.fail(.versionChanged, calls: readAhead.activeCalls)
+      closeReason = .versionChanged
     }
     if land {
       // The system rounds its follow-up fetch out to the alignment, so the
@@ -316,7 +324,7 @@ extension AccountStreaming {
       $0.item == readAhead.item && $0.handle == readAhead.handle
     }
     if !shared && !landing {
-      caches.removeValue(forKey: key)?.delete()
+      caches.removeValue(forKey: key)?.delete(reason: failure)
     }
   }
 

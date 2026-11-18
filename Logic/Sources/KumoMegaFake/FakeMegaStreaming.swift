@@ -2,7 +2,8 @@ import Foundation
 import KumoLogic
 
 extension FakeMega {
-  /// Fetches the range from the fake's bytes in 1 MiB buffers, in file order.
+  /// Fetches the range from the fake's bytes in the control's buffer size
+  /// (1 MiB by default), in file order.
   /// A range past the file's last byte fails with API_EARGS, as the SDK does
   /// (`src/megaapi_impl.cpp:21305`).
   public func startStreaming(

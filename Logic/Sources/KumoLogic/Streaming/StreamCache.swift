@@ -41,6 +41,9 @@ final class StreamCache: @unchecked Sendable {
     var waiters: [UUID: Waiter] = [:]
     var failure: Failure?
     var closed = false
+    /// Why close() resumed the waiters, so a late waiter reports the same
+    /// cause as one that was already parked.
+    var closedReason: Failure = .versionChanged
   }
 
   let item: ItemIdentifier
@@ -132,7 +135,7 @@ final class StreamCache: @unchecked Sendable {
           return
         }
         if state.closed {
-          failure = .versionChanged
+          failure = state.closedReason
           return
         }
         if StreamCache.holds(state.extents, range) {
@@ -172,22 +175,23 @@ final class StreamCache: @unchecked Sendable {
     }
   }
 
-  /// Ends the cache for a new content version: waiters fail, later appends are
-  /// refused. The file stays until the engine deletes it.
-  func close() {
+  /// Ends the cache: waiters fail with `reason`, later appends are refused.
+  /// The file stays until the engine deletes it.
+  func close(reason: Failure = .versionChanged) {
     let ready = state.withLock { state -> [CheckedContinuation<Void, any Error>] in
       state.closed = true
+      state.closedReason = reason
       let waiters = state.waiters.values.map(\.continuation)
       state.waiters.removeAll()
       return waiters
     }
     for continuation in ready {
-      continuation.resume(throwing: Failure.versionChanged)
+      continuation.resume(throwing: reason)
     }
   }
 
-  func delete() {
-    close()
+  func delete(reason: Failure = .versionChanged) {
+    close(reason: reason)
     state.withLock { state in
       try? state.file?.close()
       state.file = nil

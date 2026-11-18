@@ -18,6 +18,72 @@ struct AccountStreamingVersionTests {
     return try #require(try await harness.engine.readRow(at: path.joined(separator: "/")))
   }
 
+  @Test("STREAM-4: one buffered read the SDK ends early is tried again")
+  func aDroppedReadIsRetried() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "big.bin"])
+    harness.server.streams.failNextRead(row.handle, at: 0)
+
+    let answer = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: 0,
+      length: 16 << 10,
+      alignment: Self.alignment
+    )
+    #expect(answer.offset == 0)
+    #expect(
+      StreamFixture.bytes(inFileAt: answer.path, at: 0, length: answer.length)
+        == StreamFixture.bytes(at: 0, length: answer.length)
+    )
+    #expect(harness.server.streams.startedStreams >= 2, "the dropped read was not tried again")
+  }
+
+  @Test("STREAM-4: a new Version fails a call still waiting with the version's reason")
+  func aNewVersionFailsAWaitingCall() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "big.bin"])
+    let streams = harness.server.streams
+    streams.hold(row.handle)
+    let call = Task { () -> StreamFailure? in
+      do {
+        _ = try await harness.engine.partialContents(
+          item: row.identifier,
+          call: UUID(),
+          offset: 0,
+          length: 16 << 20,
+          alignment: Self.alignment
+        )
+        return nil
+      } catch let failure as StreamFailure {
+        return failure
+      } catch {
+        return nil
+      }
+    }
+    #expect(await streams.waitUntilHeld(row.handle))
+
+    let writer = FakeMega(server: harness.server)
+    _ = try await writer.signIn(
+      email: harness.fixture.account.email,
+      password: MegaFixtures.fakePassword
+    )
+    try await writer.fetchNodes { _ in
+      // The second writer needs the tree.
+    }
+    let local = FileManager.default.temporaryDirectory
+      .appendingPathComponent("kumo-stream-version-\(UUID().uuidString).bin")
+    try Data(repeating: 0x7F, count: 64).write(to: local)
+    defer { try? FileManager.default.removeItem(at: local) }
+    _ = try await writer.uploadFile(
+      at: local, named: "big.bin", in: StreamFixture.folderHandle)
+    try? await writer.logout()
+
+    #expect(await call.value == .versionChanged, "the waiting call did not report the new version")
+  }
+
   @Test("STREAM-4: one reader's failed stream leaves another reader's cache and calls alone")
   func aFailedStreamLeavesAnotherReaderAlone() async throws {
     let harness = try makeHarness(fixture: StreamFixture.fixture())

@@ -38,11 +38,11 @@ struct StreamLiveTests {
       // Two readers far enough apart that neither read's window covers the
       // other.
       // The first reader's read-ahead lives on after `dd` exits, so the second
-      // reader joins a file with a read-ahead already running. A short gap
-      // keeps fileproviderd from failing the first read as its second reader's
-      // request arrives.
+      // reader joins a file with a read-ahead already running. The gap lets
+      // the first reader's calls finish; with both `dd` requests in flight at
+      // once, fileproviderd fails the first read on this Mac.
       let firstReader = try Self.startReader(url: file.url, output: firstOutput, skipMiB: 1)
-      try await Task.sleep(for: .seconds(3))
+      try await Task.sleep(for: .seconds(7))
       let secondReader = try Self.startReader(url: file.url, output: secondOutput, skipMiB: 60)
       for reader in [firstReader, secondReader] {
         try await Self.waitForExit(reader, timeout: 300, what: "a reader of \(file.name)")
@@ -137,8 +137,11 @@ struct StreamLiveTests {
       let drive = try app.driveFolder(for: email)
       let folderPath = "/Kumo tests/\(run.name)"
       let folder = try driveURL(drive, folderPath)
-      let clip = try Data(
+      // A real video padded past the 16 MiB window, so its calls stream rather
+      // than answer the whole file. Players ignore the trailing bytes.
+      var clip = try Data(
         contentsOf: LiveConfig.worktree.appendingPathComponent("TestSamples/clip.mp4"))
+      clip.append(Data(count: (16 << 20) - clip.count + (1 << 20)))
       let videoName = "mpv-sample-\(UUID().uuidString.prefix(8)).mp4"
       let videoSource = try app.placeSource(clip, name: videoName)
       _ = try await mega.uploadFile(at: videoSource, named: videoName, in: run.handle)
@@ -204,28 +207,12 @@ struct StreamLiveTests {
 
   /// Uploads a fresh file with the runner's own SDK session, so the Drive gets
   /// a Placeholder no earlier run or app upload has materialized a range of.
+  /// A `countMiB` slice of a file the test uploaded, at `skipMiB`.
   private static func slice(of source: URL, skipMiB: Int, countMiB: Int) throws -> Data {
     let handle = try FileHandle(forReadingFrom: source)
     defer { try? handle.close() }
     try handle.seek(toOffset: UInt64(skipMiB) << 20)
     return try handle.read(upToCount: countMiB << 20) ?? Data()
-  }
-
-  /// The same range read straight from MEGA through the SDK, so a reader's
-  /// bytes are checked against MEGA rather than only against each other.
-  private static func bytesFromMega(
-    _ mega: any MegaProtocol,
-    handle: MegaHandle,
-    offset: Int64,
-    length: Int64
-  ) async throws -> Data {
-    let collector = MegaBytes()
-    try await mega.startStreaming(handle, from: offset, length: length, as: MegaStreamToken()) {
-      chunk in
-      collector.append(chunk.data)
-      return true
-    }
-    return collector.data
   }
 
   private static func uploadFreshFile(
@@ -403,22 +390,4 @@ private struct FreshStreamFile {
   let source: URL
   let url: URL
   let path: String
-}
-
-/// Collects one direct SDK streamed read's bytes.
-private final class MegaBytes: @unchecked Sendable {
-  private let lock = NSLock()
-  private var stored = Data()
-
-  func append(_ data: Data) {
-    lock.lock()
-    stored.append(data)
-    lock.unlock()
-  }
-
-  var data: Data {
-    lock.lock()
-    defer { lock.unlock() }
-    return stored
-  }
 }
