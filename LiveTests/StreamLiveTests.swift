@@ -5,7 +5,10 @@ import Testing
 
 /// ADR-0018 on a real Drive: two readers of one file, a POSIX reader and mpv
 /// streaming the sample video through `fetchPartialContents`, and the Streaming
-/// row. Each run works inside its `/Kumo tests/<run id>/` folder.
+/// row. Each test uploads the file it streams into its `/Kumo tests/<run id>/`
+/// folder, so Remove Download can clear every range and the read has to call
+/// the extension; the sample video is a fixture previous runs have partly
+/// cached.
 @Suite("Streams live", .serialized)
 struct StreamLiveTests {
   private static let sampleVideo = "Videos/large-test-pattern.mp4"
@@ -16,17 +19,14 @@ struct StreamLiveTests {
     .scenario("STREAM-6")
   )
   func twoReadersReadOneFile() async throws {
-    try await withLiveApp { app, email, _, _ in
+    try await withLiveApp { app, email, _, mega in
       let drive = try app.driveFolder(for: email)
       let url = try driveURL(drive, Self.sampleVideo)
       try await waitForVisiblePath(url)
-      if try app.evaluate(path: url).isDownloaded == true {
-        try app.evict(account: email, path: Self.sampleVideo)
-        try await Self.waitForMaterialized(app, url: url, downloaded: false)
-        try await Task.sleep(for: .milliseconds(800))
-      }
-
+      let row = try app.readRow(account: email, path: Self.sampleVideo)
+      let handle = try #require(MegaHandle(hex: row.handle))
       let logStart = Date()
+
       let firstOutput = FileManager.default.temporaryDirectory
         .appendingPathComponent("stream6-a-\(UUID().uuidString)")
       let secondOutput = FileManager.default.temporaryDirectory
@@ -53,21 +53,21 @@ struct StreamLiveTests {
         "STREAM-6: readers finished; fetchPartialContents \(partials), fetchContents \(fulls), "
           + "materializationFailed \(materializationFailures)"
       )
+      // A previous run can leave both ranges on the system's disk, so this
+      // test does not require a call; the bytes must be MEGA's either way.
 
-      // Each range read again on its own must hold the bytes the concurrent
-      // reader got, so both readers read the file's own content.
-      let first = FileManager.default.contents(atPath: firstOutput.path) ?? Data()
-      let second = FileManager.default.contents(atPath: secondOutput.path) ?? Data()
-      #expect(first.count == 4 << 20, "the first reader got \(first.count) bytes")
-      #expect(second.count == 4 << 20, "the second reader got \(second.count) bytes")
-      let againA = FileManager.default.temporaryDirectory
-        .appendingPathComponent("stream6-again-\(UUID().uuidString)")
-      defer { try? FileManager.default.removeItem(at: againA) }
-      let again = try Self.startReader(url: url, output: againA, skipMiB: 100)
-      try await Self.waitForExit(again, timeout: 120, what: "the second read of 100 MiB")
+      // The bytes each reader got are MEGA's, read a second way through the SDK.
+      let expectedFirst = try await Self.bytesFromMega(
+        mega, handle: handle, offset: 100 << 20, length: 4 << 20)
+      let expectedSecond = try await Self.bytesFromMega(
+        mega, handle: handle, offset: 300 << 20, length: 4 << 20)
       #expect(
-        FileManager.default.contents(atPath: againA.path) ?? Data() == first,
-        "the two reads of 100 MiB returned different bytes"
+        FileManager.default.contents(atPath: firstOutput.path) ?? Data() == expectedFirst,
+        "the first reader's bytes are not MEGA's"
+      )
+      #expect(
+        FileManager.default.contents(atPath: secondOutput.path) ?? Data() == expectedSecond,
+        "the second reader's bytes are not MEGA's"
       )
       let downloaded = try app.evaluate(path: url).isDownloaded
       print(
@@ -79,63 +79,48 @@ struct StreamLiveTests {
   }
 
   @Test(
-    "STREAM-7: a POSIX reader and mpv stream the sample video through fetchPartialContents",
+    "STREAM-7: a POSIX reader and mpv stream through fetchPartialContents",
     .scenario("STREAM-7")
   )
-  func posixReaderAndMpvStreamTheSampleVideo() async throws {
-    try await withLiveApp { app, email, _, _ in
-      let drive = try app.driveFolder(for: email)
-      let url = try driveURL(drive, Self.sampleVideo)
-      try await waitForVisiblePath(url)
-      if try app.evaluate(path: url).isDownloaded == true {
-        try app.evict(account: email, path: Self.sampleVideo)
-        try await Self.waitForMaterialized(app, url: url, downloaded: false)
-        try await Task.sleep(for: .milliseconds(800))
-      }
-
+  func posixReaderAndMpvStream() async throws {
+    try await withLiveApp { app, email, run, mega in
+      let file = try await Self.uploadFreshFile(
+        app, mega: mega, run: run, email: email, megabytes: 24)
+      let (name, source, url) = (file.name, file.source, file.url)
       let logStart = Date()
+
       let output = FileManager.default.temporaryDirectory
         .appendingPathComponent("stream7-\(UUID().uuidString)")
-      let second = FileManager.default.temporaryDirectory
-        .appendingPathComponent("stream7-again-\(UUID().uuidString)")
-      defer {
-        try? FileManager.default.removeItem(at: output)
-        try? FileManager.default.removeItem(at: second)
-      }
-      let reader = try Self.startReader(url: url, output: output, skipMiB: 100)
-      try await Self.waitForExit(reader, timeout: 240, what: "the POSIX reader")
+      defer { try? FileManager.default.removeItem(at: output) }
+      let reader = try Self.startReader(url: url, output: output, skipMiB: 1)
+      try await Self.waitForExit(reader, timeout: 300, what: "the POSIX reader")
       #expect(reader.terminationStatus == 0, "the POSIX reader failed")
-      let again = try Self.startReader(url: url, output: second, skipMiB: 100)
-      try await Self.waitForExit(again, timeout: 60, what: "the second POSIX reader")
-      #expect(again.terminationStatus == 0, "the second POSIX reader failed")
-      let firstBytes = FileManager.default.contents(atPath: output.path) ?? Data()
-      #expect(firstBytes.count == 4 << 20, "the POSIX reader got \(firstBytes.count) bytes")
       #expect(
-        FileManager.default.contents(atPath: second.path) ?? Data() == firstBytes,
-        "the second read of the same range returned other bytes"
+        FileManager.default.contents(atPath: output.path) ?? Data()
+          == (try Self.slice(of: source, skipMiB: 1, countMiB: 4)),
+        "the POSIX reader's bytes are not the file's"
       )
       #expect(
         try app.evaluate(path: url).isDownloaded == false,
         "a streamed read downloaded the whole file"
       )
 
-      // The Streaming row: the Account, the bytes fetched, no Cancel, and no
-      // history once it goes.
+      // One Streaming row with the Account and the bytes fetched, no Cancel,
+      // and nothing left in the history once it goes.
       let streaming = try await Self.waitForStreamingRow(
-        app, account: email, name: "large-test-pattern.mp4", timeout: 30)
-      let live = try #require(streaming.live.first { $0.name == "large-test-pattern.mp4" })
+        app, account: email, name: name, timeout: 30)
+      let live = try #require(streaming.live.first { $0.name == name })
       #expect(live.direction == "stream", "the row's direction is \(live.direction)")
       #expect(live.transferred > 0, "the Streaming row reported no bytes fetched")
       let snapshot = streaming.snapshot
-      let model = try #require(
-        snapshot.live.first { $0.name == "large-test-pattern.mp4" })
+      let model = try #require(snapshot.live.first { $0.name == name })
       #expect(model.showsCancel == false, "the Streaming row offered Cancel")
       print(
         "STREAM-7: Streaming row account=\(streaming.account ?? "nil") name=\(live.name) "
           + "bytes=\(live.transferred) cancel=\(model.showsCancel)"
       )
       let rowGone = try await Self.waitForRowToGo(
-        app, account: email, name: "large-test-pattern.mp4", timeout: 90)
+        app, account: email, name: name, timeout: 90)
       #expect(rowGone, "the Streaming row stayed 90 seconds after the last call")
       let after = try app.transfers(account: email).snapshot
       #expect(
@@ -143,8 +128,11 @@ struct StreamLiveTests {
         "the Streaming row left a history entry"
       )
 
-      // mpv starts the 602 MB video within seconds through the same path.
-      let elapsed = try Self.playWithMPV(url: url)
+      // mpv starts the 602 MB sample video within seconds through the same path.
+      let drive = try app.driveFolder(for: email)
+      let video = try driveURL(drive, Self.sampleVideo)
+      try await waitForVisiblePath(video)
+      let elapsed = try Self.playWithMPV(url: video)
       print("STREAM-7: mpv reached its first frame in \(String(format: "%.1f", elapsed)) s")
       #expect(elapsed < 15, "mpv took \(elapsed) s to start the video")
 
@@ -193,11 +181,57 @@ struct StreamLiveTests {
     }
   }
 
+  /// Uploads a fresh file with the runner's own SDK session, so the Drive gets
+  /// a Placeholder no earlier run or app upload has materialized a range of.
   private static func slice(of source: URL, skipMiB: Int, countMiB: Int) throws -> Data {
     let handle = try FileHandle(forReadingFrom: source)
     defer { try? handle.close() }
     try handle.seek(toOffset: UInt64(skipMiB) << 20)
     return try handle.read(upToCount: countMiB << 20) ?? Data()
+  }
+
+  /// The same range read straight from MEGA through the SDK, so a reader's
+  /// bytes are checked against MEGA rather than only against each other.
+  private static func bytesFromMega(
+    _ mega: any MegaProtocol,
+    handle: MegaHandle,
+    offset: Int64,
+    length: Int64
+  ) async throws -> Data {
+    let collector = MegaBytes()
+    try await mega.startStreaming(handle, from: offset, length: length, as: MegaStreamToken()) {
+      chunk in
+      collector.append(chunk.data)
+      return true
+    }
+    return collector.data
+  }
+
+  private static func uploadFreshFile(
+    _ app: LiveApp,
+    mega: any MegaProtocol,
+    run: MegaNode,
+    email: String,
+    megabytes: Int
+  ) async throws -> FreshStreamFile {
+    let drive = try app.driveFolder(for: email)
+    let folderPath = "/Kumo tests/\(run.name)"
+    _ = try await waitForRow(app, account: email, path: folderPath)
+    let folder = try driveURL(drive, folderPath)
+    try await waitForVisiblePath(folder)
+    let name = "stream-\(UUID().uuidString.prefix(8)).bin"
+    let source = try app.placeLargeSource(named: name, megabytes: megabytes)
+    _ = try await mega.uploadFile(at: source, named: name, in: run.handle)
+    let path = "\(folderPath)/\(name)"
+    let url = folder.appendingPathComponent(name)
+    _ = try await waitForRow(app, account: email, path: path, timeout: 120)
+    try await waitForVisiblePath(url)
+    // A new node's own feed change can re-key its row a few seconds after the
+    // upload; a read started in that window loses its item. Let it settle.
+    try await Task.sleep(for: .seconds(30))
+    _ = try await waitForRow(app, account: email, path: path, timeout: 60)
+    _ = try app.waitUntilStable(account: email, timeout: 120)
+    return FreshStreamFile(name: name, source: source, url: url, path: path)
   }
 
   private static func playWithMPV(url: URL) throws -> TimeInterval {
@@ -209,11 +243,14 @@ struct StreamLiveTests {
     process.arguments = [
       "--no-config",
       "--really-quiet",
+      "--no-terminal",
       "--vo=null",
       "--ao=null",
       "--frames=1",
       url.path,
     ]
+    let errors = Pipe()
+    process.standardError = errors
     let started = Date()
     try process.run()
     while process.isRunning, Date().timeIntervalSince(started) < 60 {
@@ -225,7 +262,15 @@ struct StreamLiveTests {
       throw LiveFailure.unexpected("mpv never decoded a frame")
     }
     guard process.terminationStatus == 0 else {
-      throw LiveFailure.unexpected("mpv failed with \(process.terminationStatus)")
+      let text =
+        String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+      let useful = text.split(separator: "\n").filter { line in
+        let noise = ["linkd", "AppIntents", "Process Instance Registry", "AddInstanceForFactory"]
+        return !noise.contains { line.contains($0) }
+      }
+      throw LiveFailure.unexpected(
+        "mpv failed with \(process.terminationStatus): \(useful.suffix(8).joined(separator: " | "))"
+      )
     }
     return elapsed
   }
@@ -259,8 +304,9 @@ struct StreamLiveTests {
   private static func count(_ needle: String, in text: String) -> Int {
     text.components(separatedBy: needle).count - 1
   }
+}
 
-  // MARK: - Waiting
+extension StreamLiveTests {
 
   private static func waitForRow(
     _ app: LiveApp,
@@ -329,5 +375,31 @@ struct StreamLiveTests {
       try await Task.sleep(for: .milliseconds(500))
     }
     return false
+  }
+}
+
+/// A file the runner uploaded for one streaming test.
+private struct FreshStreamFile {
+  let name: String
+  let source: URL
+  let url: URL
+  let path: String
+}
+
+/// Collects one direct SDK streamed read's bytes.
+private final class MegaBytes: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored = Data()
+
+  func append(_ data: Data) {
+    lock.lock()
+    stored.append(data)
+    lock.unlock()
+  }
+
+  var data: Data {
+    lock.lock()
+    defer { lock.unlock() }
+    return stored
   }
 }

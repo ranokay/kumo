@@ -7,7 +7,7 @@ import Testing
 /// ADR-0018's landing rule: a stopped read-ahead lands the bytes it fetched
 /// beyond the last range it returned, the cache outlives the landing, and a new
 /// Version drops everything.
-@Suite("Account streaming landing")
+@Suite("Account streaming landing", .serialized)
 struct AccountStreamingLandingTests {
   private static let alignment: Int64 = 16 << 10
   private static let window: Int64 = (16 << 20) + (16 << 10)
@@ -194,6 +194,85 @@ struct AccountStreamingLandingTests {
       await waitUntil { await harness.engine.streaming.readAheadCount(for: row.identifier) == 0 }
     )
     #expect(harness.manager.rangedDownloadRequests.count == 1)
+  }
+
+  @Test("STREAM-4: a call the system cancelled before it reached the engine answers cancelled")
+  func aCancelBeforeRegistrationAnswersCancelled() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "big.bin"])
+    let call = UUID()
+    await harness.engine.cancelPartialContents(item: row.identifier, call: call)
+
+    do {
+      _ = try await harness.engine.partialContents(
+        item: row.identifier,
+        call: call,
+        offset: 0,
+        length: 16 << 10,
+        alignment: Self.alignment
+      )
+      Issue.record("the cancelled call answered a range")
+    } catch StreamFailure.cancelled {
+      // The cancel won the race, as the system's can.
+    }
+    #expect(harness.server.streams.startedStreams == 0, "the cancelled call started a read")
+  }
+
+  @Test("STREAM-4: one reader's failed stream leaves another reader's cache and calls alone")
+  func aFailedStreamLeavesAnotherReaderAlone() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "big.bin"])
+    let streams = harness.server.streams
+
+    // A first reader fetches and keeps its cache.
+    let first = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: 20 << 20,
+      length: 16 << 10,
+      alignment: Self.alignment
+    )
+    #expect(first.offset == 20 << 20)
+    #expect(
+      await waitUntil {
+        (await harness.engine.streaming.fetchedThrough(
+          for: row.identifier, handle: row.handle, from: 20 << 20) ?? 0) > (20 << 20)
+      }
+    )
+
+    // The second reader's first read fails.
+    streams.failNextRead(row.handle, at: 0)
+    do {
+      _ = try await harness.engine.partialContents(
+        item: row.identifier,
+        call: UUID(),
+        offset: 0,
+        length: 16 << 10,
+        alignment: Self.alignment
+      )
+      Issue.record("the failed stream answered a range")
+    } catch StreamFailure.readFailed {
+      // The call retries at the system's level.
+    }
+    #expect(
+      await harness.engine.streaming.fetchedThrough(
+        for: row.identifier, handle: row.handle, from: 20 << 20) != nil,
+      "one reader's failure deleted another reader's cache"
+    )
+    let second = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: 20 << 20,
+      length: 64 << 10,
+      alignment: Self.alignment
+    )
+    #expect(second.offset == 20 << 20)
+    #expect(
+      StreamFixture.bytes(inFileAt: second.path, at: second.offset, length: second.length)
+        == StreamFixture.bytes(at: second.offset, length: second.length)
+    )
   }
 
   @Test("STREAM-4: a new Version drops that version's read-ahead and cache")

@@ -8,7 +8,7 @@ import Testing
 /// returns, one read-ahead per reader with its limits, and a range past the
 /// file's end. The fake MEGA's streams are held and released, and the injected
 /// clock drives the 30-second rules.
-@Suite("Account streaming")
+@Suite("Account streaming", .serialized)
 struct AccountStreamingTests {
   private static let alignment: Int64 = 16 << 10
 
@@ -101,6 +101,27 @@ struct AccountStreamingTests {
     )
   }
 
+  @Test("STREAM-1: a small file comes back whole even when the first call starts past its start")
+  func aSmallFileComesBackWholeFromANonzeroOffset() async throws {
+    let harness = try makeHarness(fixture: StreamFixture.fixture())
+    defer { try? FileManager.default.removeItem(at: harness.directory) }
+    let row = try await signIn(harness, path: ["Streams", "small.bin"])
+
+    let answer = try await harness.engine.partialContents(
+      item: row.identifier,
+      call: UUID(),
+      offset: 1 << 20,
+      length: 64 << 10,
+      alignment: Self.alignment
+    )
+    #expect(answer.offset == 0, "the answer did not start at the file's first byte")
+    #expect(answer.length == StreamFixture.smallSize, "the small file did not come back whole")
+    #expect(
+      StreamFixture.bytes(inFileAt: answer.path, at: 0, length: answer.length)
+        == StreamFixture.bytes(at: 0, length: answer.length)
+    )
+  }
+
   @Test(
     "STREAM-1: a call whose range has not arrived after 30 seconds fails and the read-ahead carries on"
   )
@@ -190,6 +211,14 @@ struct AccountStreamingTests {
     let landings = harness.manager.rangedDownloadRequests
     #expect(landings.count == 1, "the fifth read-ahead did not stop exactly one")
     #expect(landings.first?.item == row.identifier.hex)
+    // Only the read-ahead of the first call lies below 20 MiB, so a landing
+    // there is the least recently used one.
+    let landing = try #require(landings.first)
+    #expect(
+      landing.offset < 20 << 20,
+      "the fifth read-ahead stopped one that was not the least recently used"
+    )
+    #expect(landing.offset + landing.length <= (16 << 20) + (16 << 10))
     await harness.engine.streaming.deleteAllCaches()
   }
 

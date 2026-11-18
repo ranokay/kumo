@@ -21,6 +21,8 @@ public final class FakeStreamControl: Sendable {
     var currentByHandle: [MegaHandle: Int] = [:]
     var maximumByHandle: [MegaHandle: Int] = [:]
     var started = 0
+    /// Reads a test asked to fail, by handle and starting offset.
+    var failedReads: [(handle: MegaHandle, offset: Int64)] = []
   }
 
   private let state = Mutex(State())
@@ -46,8 +48,7 @@ public final class FakeStreamControl: Sendable {
     }
   }
 
-  public func cancel(_ handle: MegaHandle, token: MegaStreamToken) async {
-    _ = handle
+  public func cancel(token: MegaStreamToken) async {
     await withCheckedContinuation { continuation in
       var parked: CheckedContinuation<Bool, Never>?
       state.withLock { state in
@@ -76,6 +77,27 @@ public final class FakeStreamControl: Sendable {
       if let immediate {
         continuation.resume(returning: immediate)
       }
+    }
+  }
+
+  /// Makes the next read that starts at `offset` fail with MEGA's
+  /// API_EINCOMPLETE, so a test can show one reader's failure leaving another
+  /// reader's cache alone.
+  public func failNextRead(_ handle: MegaHandle, at offset: Int64) {
+    state.withLock { $0.failedReads.append((handle: handle, offset: offset)) }
+  }
+
+  func consumeFailure(handle: MegaHandle, offset: Int64) -> Bool {
+    state.withLock { state in
+      guard
+        let index = state.failedReads.firstIndex(where: {
+          $0.handle == handle && $0.offset == offset
+        })
+      else {
+        return false
+      }
+      state.failedReads.remove(at: index)
+      return true
     }
   }
 

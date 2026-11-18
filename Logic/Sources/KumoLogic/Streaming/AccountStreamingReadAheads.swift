@@ -88,9 +88,9 @@ extension AccountStreaming {
   }
 
   /// One `startStreaming` read at a time per read-ahead, so eight read-aheads
-  /// hold eight stream reads of the SDK's sixteen.
+  /// hold eight stream reads of the SDK's sixteen
+  /// (`docs/research/mega-streaming.md`).
   func pump(_ plan: StreamPumpPlan, mega: any MegaProtocol) async {
-    var failures = 0
     while !plan.window.isStopped {
       let fetched = plan.cache.contiguousEnd(from: plan.regionStart)
       let target = min(plan.window.target, plan.size)
@@ -106,30 +106,14 @@ extension AccountStreaming {
           guard !plan.window.isStopped else { return false }
           return plan.cache.append(chunk)
         }
-        failures = 0
       } catch {
         guard !plan.window.isStopped else { return }
-        // A dropped connection ends one read, not the reader: MEGA's URLs stay
-        // cached for five minutes, so the same range is read again at once
-        // (`docs/research/mega-streaming.md`).
-        failures += 1
-        if failures <= Self.streamRetries {
-          logger?.info(
-            "retrying a streamed read",
-            .identifier(plan.handle.hex),
-            .count(Int(fetched)),
-            .count(failures)
-          )
-          try? await Task.sleep(for: .milliseconds(500))
-          continue
-        }
         logger?.error(
           "a streamed read failed",
           .identifier(plan.handle.hex),
           .error(error)
         )
-        plan.cache.fail(.readFailed(String(describing: error)))
-        readFailed(plan.id)
+        readFailed(plan.id, failure: .readFailed(String(describing: error)))
         return
       }
     }
@@ -190,31 +174,38 @@ extension AccountStreaming {
     releaseCacheIfIdle(item: readAhead.item, handle: readAhead.handle)
   }
 
-  func readFailed(_ id: UUID) {
+  /// Ends one read-ahead whose MEGA read failed. Its own calls fail; another
+  /// read-ahead of the same file keeps its cache, and a pending landing keeps
+  /// the bytes it still has to serve.
+  func readFailed(_ id: UUID, failure: StreamCache.Failure) {
     guard let readAhead = readAheads.removeValue(forKey: id) else { return }
     order.removeAll { $0 == id }
     readAhead.window.stop()
     readAhead.watchdog?.cancel()
     let key = StreamCacheKey(item: readAhead.item, handle: readAhead.handle)
-    if let cache = caches.removeValue(forKey: key) {
-      cache.delete()
+    guard let cache = caches[key] else { return }
+    cache.fail(failure, calls: readAhead.activeCalls)
+    let shared = readAheads.values.contains {
+      $0.item == readAhead.item && $0.handle == readAhead.handle
     }
-    releaseCacheIfIdle(item: readAhead.item, handle: readAhead.handle)
+    let landing = landings.contains {
+      $0.item == readAhead.item && $0.handle == readAhead.handle
+    }
+    if !shared && !landing {
+      caches.removeValue(forKey: key)?.delete()
+    }
   }
 
   /// A ninth read-ahead stops the one used least recently: first within the
-  /// file, then across the Account (ADR-0018).
+  /// file, then across the Account (ADR-0018). The limit is the SDK's stream
+  /// protection, so it holds even while that read-ahead has a call waiting.
   func makeRoom(item: ItemIdentifier) async {
     let perFile = order.filter { readAheads[$0]?.item == item }
-    if perFile.count >= Self.perFileLimit, let victim = victim(in: perFile) {
+    if perFile.count >= Self.perFileLimit, let victim = perFile.first {
       await stop(victim, land: true)
     }
-    if readAheads.count >= Self.perAccountLimit, let victim = victim(in: order) {
+    if readAheads.count >= Self.perAccountLimit, let victim = order.first {
       await stop(victim, land: true)
     }
-  }
-
-  func victim(in ids: [UUID]) -> UUID? {
-    ids.first { readAheads[$0]?.activeCalls.isEmpty == true } ?? ids.first
   }
 }

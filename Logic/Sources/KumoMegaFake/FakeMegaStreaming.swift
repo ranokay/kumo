@@ -21,6 +21,9 @@ extension FakeMega {
     }
     server.streams.startedRead(handle)
     defer { server.streams.finishedRead(handle) }
+    if server.streams.consumeFailure(handle: handle, offset: offset) {
+      throw MegaError.mega(code: -13, message: "Incomplete")
+    }
 
     let chunk: Int64 = 1 << 20
     var delivered: Int64 = 0
@@ -43,7 +46,7 @@ extension FakeMega {
   }
 
   public func cancelStreaming(_ handle: MegaHandle, as token: MegaStreamToken) async {
-    await server.streams.cancel(handle, token: token)
+    await server.streams.cancel(token: token)
   }
 }
 

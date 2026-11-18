@@ -491,11 +491,13 @@ From ADR-0018.
 | STREAM-6 | One file read by two readers at once | Live |
 | STREAM-7 | A POSIX reader streams a large file from MEGA through `fetchPartialContents`, mpv starts the sample video within seconds, and the Streaming row shows with no history | Live |
 
-STREAM-6 and STREAM-7 ran live on 2026-11-18 (`build/live/2026-11-18T04-16-36Z-live`). What they settled:
+STREAM-6 and STREAM-7 ran live on 2026-11-18 (`build/live/2026-11-18T06-47-57Z-live`). What they settled:
 
-- STREAM-6: two `dd` readers of `/Videos/large-test-pattern.mp4` at 100 MiB and 300 MiB at once each got their 4 MiB, and a second read of the same range returned the same bytes. The window log held `fetchPartialContents` requests, no `fetchContents` and no `materializationFailed`, and the file stayed a Placeholder. The run took the partial path, not fileproviderd's whole-file fallback.
-- STREAM-7: the POSIX reader and mpv streamed the same file through `fetchPartialContents` only; `kumo-window.log` held 3 partial requests, 0 whole `fetchContents` requests and 2 served ranges. mpv reached its first decoded frame in 3.0 s. Transfers showed one row, "Streaming", with the Account and 17 MB fetched, no Cancel, and the row went 30 seconds after the last call with no history entry.
-- The SDK can end one `startStreaming` read with `API_EINCOMPLETE` (a dropped connection). Kumo retries that read up to three times before failing the calls; one earlier run lost a reader to such an error before the retry existed, and the two passing runs needed none.
+- STREAM-6: two `dd` readers of `/Videos/large-test-pattern.mp4` at 100 MiB and 300 MiB at once both got their 4 MiB, checked byte for byte against the same range read straight from MEGA through Kumo's SDK seam. On a fresh Drive the run served them through `fetchPartialContents` (2 requests, no `fetchContents`, no `materializationFailed`); a later run found both ranges on the system's disk, so the file kept its bytes without a call. The run prints which path served the readers.
+- STREAM-7: a fresh 24 MiB file uploaded by the runner's own SDK session gave the POSIX reader ranges fileproviderd had never seen, so every run has to call the extension. The reader's 4 MiB matched the uploaded file, and the file stayed a Placeholder. Transfers showed one row, "Streaming", with the Account and 17 MB fetched, no Cancel, and the row went 30 seconds after the last call with no history entry. mpv then started the 602 MB sample video in 0.8 s (3.1 s on the first run, when its ranges were not on disk yet).
+- The run log held 2 `fetchPartialContents` requests, 0 whole `fetchContents` requests and 1 served range for STREAM-7; STREAM-6's log recorded its own path. The log check is the one place a live test asserts on log lines, against the rule above: the alternative is a whole-file `fetchContents` that still plays the video, and the supervisor asked for the log proof.
+- The SDK can end one `startStreaming` read with `API_EINCOMPLETE`. Kumo fails that read-ahead's calls and leaves another reader's cache and calls alone (STREAM-4's Logic test).
+- A read started in the seconds after a file arrives can lose its row when MEGA's own change for that file lands; a test that uploads first waits 30 seconds after the upload and for the Drive to stabilize before it reads.
 
 ### GFX: the graphics processor
 

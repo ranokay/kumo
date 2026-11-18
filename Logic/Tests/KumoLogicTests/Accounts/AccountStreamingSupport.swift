@@ -78,7 +78,7 @@ enum StreamFixture {
         file(
           MegaHandle(firstSmallReaderHandle.rawValue + UInt64(index)),
           "reader-\(index).bin",
-          1 << 20
+          256 << 10
         )
       )
     }

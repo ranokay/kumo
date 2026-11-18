@@ -26,7 +26,7 @@ final class StreamCache: @unchecked Sendable {
 
   private struct Waiter {
     let call: UUID
-    let end: Int64
+    let range: Range<Int64>
     let continuation: CheckedContinuation<Void, any Error>
   }
 
@@ -94,7 +94,7 @@ final class StreamCache: @unchecked Sendable {
         chunk.offset..<(chunk.offset + Int64(chunk.data.count)),
         to: &state.extents
       )
-      let satisfied = state.waiters.filter { StreamCache.holds(state.extents, $0.value.end) }
+      let satisfied = state.waiters.filter { StreamCache.holds(state.extents, $0.value.range) }
       for key in satisfied.keys {
         state.waiters.removeValue(forKey: key)
       }
@@ -115,8 +115,9 @@ final class StreamCache: @unchecked Sendable {
     return accepted
   }
 
-  /// Waits until the cache holds every byte through `end`.
-  func wait(until end: Int64, call: UUID) async throws {
+  /// Waits until the cache holds every byte of `range`. A range whose start
+  /// falls in a hole is never satisfied by bytes after the hole.
+  func wait(until range: Range<Int64>, call: UUID) async throws {
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, any Error>) in
       var failure: Failure?
@@ -130,11 +131,11 @@ final class StreamCache: @unchecked Sendable {
           failure = .versionChanged
           return
         }
-        if StreamCache.holds(state.extents, end) {
+        if StreamCache.holds(state.extents, range) {
           ready = true
           return
         }
-        state.waiters[call] = Waiter(call: call, end: end, continuation: continuation)
+        state.waiters[call] = Waiter(call: call, range: range, continuation: continuation)
       }
       if let failure {
         continuation.resume(throwing: failure)
@@ -149,8 +150,14 @@ final class StreamCache: @unchecked Sendable {
     waiter?.continuation.resume(throwing: Failure.cancelled)
   }
 
-  func fail(_ failure: Failure) {
+  /// Fails every waiter, or only the calls named, without closing the cache:
+  /// another read-ahead of the same version may still answer from it.
+  func fail(_ failure: Failure, calls: Set<UUID>? = nil) {
     let ready = state.withLock { state -> [CheckedContinuation<Void, any Error>] in
+      if let calls {
+        let waiters = calls.compactMap { state.waiters.removeValue(forKey: $0)?.continuation }
+        return waiters
+      }
       state.failure = state.failure ?? failure
       let waiters = state.waiters.values.map(\.continuation)
       state.waiters.removeAll()
@@ -197,8 +204,7 @@ final class StreamCache: @unchecked Sendable {
 
   func covers(_ range: Range<Int64>) -> Bool {
     state.withLock { state in
-      StreamCache.holds(state.extents, range.upperBound)
-        && Self.extent(containing: range.lowerBound, in: state.extents) != nil
+      StreamCache.holds(state.extents, range)
     }
   }
 
@@ -208,15 +214,19 @@ final class StreamCache: @unchecked Sendable {
   func clone(range: Range<Int64>, to destination: URL) throws {
     try state.withLock { state in
       guard state.failure == nil, !state.closed else { throw Failure.versionChanged }
-      guard StreamCache.holds(state.extents, range.upperBound) else {
+      guard StreamCache.holds(state.extents, range) else {
         throw Failure.readFailed("the range \(range) is not fetched")
       }
       try FileCloner.clone(from: path, to: destination)
     }
   }
 
-  private static func holds(_ extents: [Range<Int64>], _ end: Int64) -> Bool {
-    extent(containing: end - 1, in: extents) != nil
+  /// True when one contiguous extent covers the whole range: bytes after a
+  /// hole never stand in for the bytes before it.
+  private static func holds(_ extents: [Range<Int64>], _ range: Range<Int64>) -> Bool {
+    guard range.lowerBound < range.upperBound else { return true }
+    guard let extent = extent(containing: range.lowerBound, in: extents) else { return false }
+    return extent.upperBound >= range.upperBound
   }
 
   private static func extent(

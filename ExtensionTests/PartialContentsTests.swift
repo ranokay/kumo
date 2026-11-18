@@ -8,7 +8,7 @@ import Testing
 /// the codes the system expects.
 @Suite("Extension partial contents")
 struct PartialContentsTests {
-  @Test("STREAM: a partial call forwards and answers the app's range")
+  @Test("STREAM-1: a partial call forwards and answers the app's range")
   func forwardsAPartialCall() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -45,7 +45,7 @@ struct PartialContentsTests {
     #expect(request.alignment == 16384)
   }
 
-  @Test("STREAM: a cancelled partial call ends with NSUserCancelledError and tells the app")
+  @Test("STREAM-1: a cancelled partial call ends with NSUserCancelledError and tells the app")
   func aCancelledPartialCallEndsCancelled() async throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }
@@ -78,7 +78,7 @@ struct PartialContentsTests {
     #expect(await poll { server.partialCancels == 1 })
   }
 
-  @Test("STREAM: the app's failure answers serverUnreachable with Kumo's reason")
+  @Test("STREAM-1: the app's failure answers serverUnreachable with Kumo's reason")
   func aFailedPartialCallAnswersServerUnreachable() throws {
     let fixture = try ExtensionFixture()
     defer { fixture.remove() }

@@ -4,7 +4,8 @@ import KumoLogic
 
 /// Forwards one partial read to the app, which answers from the file's
 /// read-ahead with a clone of its streamed cache and the range to take. The
-/// system clones and unlinks the URL it is given, so the app's cache keeps its
+/// system clones and unlinks the URL it is given
+/// (`NSFileProviderReplicatedExtension.h:1260`), so the app's cache keeps its
 /// bytes for the next call (ADR-0018).
 extension KumoFileProviderExtension {
   func fetchPartialContents(

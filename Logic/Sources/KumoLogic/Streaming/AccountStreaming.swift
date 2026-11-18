@@ -14,6 +14,9 @@ public enum StreamFailure: Error, Equatable, CustomStringConvertible {
   /// cache went.
   case versionChanged
   case stopped
+  /// A MEGA read of this file failed. The calls retry; a reader of another
+  /// version of the file is untouched.
+  case readFailed
 
   public var description: String {
     switch self {
@@ -23,6 +26,7 @@ public enum StreamFailure: Error, Equatable, CustomStringConvertible {
     case .noProgress: return "the streamed range did not arrive"
     case .versionChanged: return "the file has a new version"
     case .stopped: return "the streamed read stopped"
+    case .readFailed: return "the streamed read failed"
     }
   }
 }
@@ -106,8 +110,6 @@ public actor AccountStreaming {
   /// How long a stopped read-ahead's cache waits for the system's landing
   /// fetch before it goes anyway.
   static let landingLifetime: TimeInterval = 60
-  /// How many times one 4 MiB read is tried again before its read-ahead fails.
-  static let streamRetries = 3
 
   let domainIdentifier: String
   let cacheDirectory: URL
@@ -157,12 +159,17 @@ public actor AccountStreaming {
     guard row.kind == .file else { throw StreamFailure.notAFile }
     if cancelledCalls.remove(call) != nil { throw StreamFailure.cancelled }
     let size = max(row.size ?? 0, 0)
-    let range = Self.clampedRange(
+    var range = Self.clampedRange(
       offset: offset,
       length: length,
       size: size,
       alignment: max(alignment, 1)
     )
+    // A file of 16 MiB or less comes back whole on its first call, even when
+    // that call starts past the first byte (ADR-0018).
+    if size > 0, size <= Self.windowBytes {
+      range = 0..<size
+    }
 
     if let landed = try serveLanding(item: item, handle: row.handle, range: range) {
       return landed
@@ -186,6 +193,8 @@ public actor AccountStreaming {
       )
     }
     guard readAheads[id] != nil else { throw StreamFailure.stopped }
+    // A cancel can land while the engine makes room for the new read-ahead.
+    if cancelledCalls.remove(call) != nil { throw StreamFailure.cancelled }
     order.removeAll { $0 == id }
     order.append(id)
     readAheads[id]?.lastCallAt = clock.now
@@ -196,10 +205,11 @@ public actor AccountStreaming {
     // A file of 16 MiB or less comes back whole on its first call, so the
     // call waits for the whole file rather than its own range.
     let waitEnd = size <= Self.windowBytes ? size : range.upperBound
+    let waitRange = range.lowerBound..<waitEnd
 
     do {
       try await CompletionRace.wait(timeout: Self.callTimeout, clock: clock) {
-        try await cache.wait(until: waitEnd, call: call)
+        try await cache.wait(until: waitRange, call: call)
       }
     } catch {
       if readAheads[id] != nil {
@@ -209,17 +219,23 @@ public actor AccountStreaming {
         scheduleWatchdog(id)
       }
       if let failure = error as? StreamCache.Failure {
-        throw failure == .cancelled ? StreamFailure.cancelled : StreamFailure.versionChanged
+        switch failure {
+        case .cancelled: throw StreamFailure.cancelled
+        case .versionChanged: throw StreamFailure.versionChanged
+        case .readFailed: throw StreamFailure.readFailed
+        }
       }
       throw StreamFailure.noProgress
     }
 
     let returnedEnd = min(max(cache.contiguousEnd(from: range.lowerBound), range.upperBound), size)
+    let path = try clone(cache: cache, range: range.lowerBound..<returnedEnd)
+    // Only a range the system actually received counts as returned, so a
+    // failed clone leaves its bytes for the landing.
     if var updated = readAheads[id] {
       updated.lastReturnedEnd = max(updated.lastReturnedEnd, returnedEnd)
       readAheads[id] = updated
     }
-    let path = try clone(cache: cache, range: range.lowerBound..<returnedEnd)
     logger?.info(
       "served a streamed range",
       .identifier(item.hex),
