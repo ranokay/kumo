@@ -78,7 +78,7 @@ extension AccountStreaming {
     let id = UUID()
     let token = MegaStreamToken()
     let regionStart = range.lowerBound
-    var readAhead = StreamReadAhead(
+    let readAhead = StreamReadAhead(
       id: id,
       item: item,
       name: name,
@@ -93,21 +93,53 @@ extension AccountStreaming {
       lastReturnedEnd: regionStart,
       alignment: alignment
     )
-    let plan = StreamPumpPlan(
-      id: id,
-      cache: cache,
-      window: window,
-      handle: handle,
-      regionStart: regionStart,
-      size: size,
-      token: token
-    )
-    readAhead.pump = Task { [weak self] in
-      await self?.pump(plan, mega: mega)
-    }
     readAheads[id] = readAhead
     order.append(id)
+    startPump(id)
     return id
+  }
+
+  /// Starts a read-ahead's one pump, unless one already runs or the window is
+  /// fetched. A call that extends a finished window restarts it.
+  private func startPump(_ id: UUID) {
+    guard var readAhead = readAheads[id], readAhead.pump == nil,
+      !readAhead.window.isStopped
+    else { return }
+    let plan = StreamPumpPlan(
+      id: id,
+      cache: readAhead.cache,
+      window: readAhead.window,
+      handle: readAhead.handle,
+      regionStart: readAhead.regionStart,
+      size: readAhead.size,
+      token: readAhead.token
+    )
+    let mega = readAhead.mega
+    readAhead.pump = Task { [weak self] in
+      await self?.pump(plan, mega: mega)
+      await self?.pumpFinished(id)
+    }
+    readAheads[id] = readAhead
+  }
+
+  /// The pump returned. A call that extended the window while it ran, or
+  /// after it, gets a new pump; otherwise the read-ahead waits for its next
+  /// call.
+  private func pumpFinished(_ id: UUID) {
+    guard var readAhead = readAheads[id] else { return }
+    readAhead.pump = nil
+    readAheads[id] = readAhead
+    restartPumpIfNeeded(id)
+  }
+
+  private func restartPumpIfNeeded(_ id: UUID) {
+    guard let readAhead = readAheads[id], readAhead.pump == nil,
+      !readAhead.window.isStopped
+    else { return }
+    let fetched = readAhead.cache.contiguousEnd(from: readAhead.regionStart)
+    if fetched < min(readAhead.window.target, readAhead.size) {
+      startPump(id)
+    }
   }
 
   /// One `startStreaming` read at a time per read-ahead, so eight read-aheads
@@ -179,6 +211,7 @@ extension AccountStreaming {
     readAheads[id]?.alignment = alignment
     readAheads[id]?.activeCalls.insert(call)
     readAheads[id]?.window.extend(to: min(range.upperBound + Self.windowBytes, size))
+    restartPumpIfNeeded(id)
     scheduleWatchdog(id)
     defer { readAheads[id]?.activeCalls.remove(call) }
 

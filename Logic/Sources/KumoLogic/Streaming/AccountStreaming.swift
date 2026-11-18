@@ -194,14 +194,20 @@ public actor AccountStreaming {
       return landed
     }
 
-    let cache = try cache(for: item, handle: row.handle, size: size)
     let id: UUID
     if let existing = readAhead(item: item, handle: row.handle, range: range) {
       id = existing
     } else {
       // Make room before the new read-ahead starts a stream, so the Account
       // never holds more SDK stream reads than its limit allows (ADR-0018).
-      await makeRoom(item: item)
+      // An eviction waits for its read-ahead to stop, so another call can take
+      // the freed slot; check again right before starting, which does not
+      // suspend, so the limit holds.
+      while Self.atLimit(readAheads: readAheads, order: order, item: item) {
+        let before = readAheads.count
+        await makeRoom(item: item)
+        if readAheads.count == before { break }
+      }
       // A cancel can land while the engine makes room. There is no suspension
       // between here and the call's registration below, so a later cancel
       // finds it in `activeCalls`.
@@ -217,6 +223,9 @@ public actor AccountStreaming {
       )
     }
     guard readAheads[id] != nil else { throw StreamFailure.stopped }
+    // MakeRoom can stop another read-ahead of this file and version, which
+    // deletes the shared cache; take it after the room is made.
+    let cache = try cache(for: item, handle: row.handle, size: size)
     order.removeAll { $0 == id }
     order.append(id)
     return try await answerFromReadAhead(
@@ -230,6 +239,17 @@ public actor AccountStreaming {
         size: size,
         alignment: alignment
       ))
+  }
+
+  /// Whether one more read-ahead of `item` would exceed the file's or the
+  /// Account's limit.
+  private static func atLimit(
+    readAheads: [UUID: StreamReadAhead],
+    order: [UUID],
+    item: ItemIdentifier
+  ) -> Bool {
+    readAheads.count >= perAccountLimit
+      || order.count { readAheads[$0]?.item == item } >= perFileLimit
   }
 
   /// The system cancelled `call`: its range fails as cancelled and the
