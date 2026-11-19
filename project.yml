@@ -238,6 +238,7 @@ targets:
       - Logic/Tests/KumoLogicTests/Mega/MegaContractChanges.swift
       - Logic/Tests/KumoLogicTests/Mega/MegaContractDownloads.swift
       - Logic/Tests/KumoLogicTests/Mega/MegaContractImages.swift
+      - Logic/Tests/KumoLogicTests/Mega/MegaContractStreaming.swift
       - Logic/Tests/KumoLogicTests/Mega/MegaContractUploads.swift
       - Logic/Tests/KumoLogicTests/Mega/MegaContractVersions.swift
       - Logic/Tests/KumoLogicTests/Mega/MegaTestRun.swift

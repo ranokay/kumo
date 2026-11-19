@@ -149,6 +149,15 @@ final class SDKTestFileProvider: FileProviderManaging, @unchecked Sendable {
     // This test never downloads an item.
   }
 
+  func requestDownloadForItem(
+    driveIdentifier _: String,
+    itemIdentifier _: String,
+    offset _: Int64,
+    length _: Int64
+  ) async {
+    // This test never streams part of an item.
+  }
+
   func localName(driveIdentifier _: String, itemIdentifier _: String) async -> String? {
     // The engine has no user-visible folder in this test.
     nil

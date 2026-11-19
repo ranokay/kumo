@@ -23,6 +23,10 @@ public struct FakeMegaAccount: Sendable {
 /// be resumed on another, as it can on MEGA. A mutation made by one client
 /// reaches every listening client as one change batch.
 public final class FakeMegaServer: Sendable {
+  /// Holds and counts streamed reads, so a logic test controls when a read's
+  /// bytes arrive and observes how many run at once (STREAM-2).
+  public let streams = FakeStreamControl()
+
   struct Account {
     let password: String
     /// The code its two-factor login wants, or nil for an Account without

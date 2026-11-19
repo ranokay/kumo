@@ -128,6 +128,15 @@ public protocol FileProviderManaging: Sendable {
   func localName(driveIdentifier: String, itemIdentifier: String) async -> String?
   /// Asks the system to download the item, which makes it call `fetchContents`.
   func requestDownloadForItem(driveIdentifier: String, itemIdentifier: String) async
+  /// Asks the system for one range of a partly streamed file, which lands the
+  /// bytes a read-ahead fetched beyond the last range it returned. The system
+  /// answers with `fetchPartialContents` for that range (ADR-0018).
+  func requestDownloadForItem(
+    driveIdentifier: String,
+    itemIdentifier: String,
+    offset: Int64,
+    length: Int64
+  ) async
   /// Clears `error` on every item a Drive failed with it (ADR-0012).
   func signalErrorResolved(driveIdentifier: String, error: FileProviderResolvedError) async
   /// Turns a downloaded item back into a Placeholder (Finder's Remove Download).

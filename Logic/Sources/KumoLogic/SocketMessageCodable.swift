@@ -21,12 +21,17 @@ extension SocketRequest: Codable {
     case version
     case deletionConflicted
     case inTrash
+    case offset
+    case length
+    case alignment
   }
 
   private enum Kind: String, Codable {
     case appDescription
     case fetchContents
     case cancelFetch
+    case fetchPartialContents
+    case cancelPartialContents
     case fetchThumbnails
     case cancelThumbnails
     case beginCreation
@@ -42,18 +47,9 @@ extension SocketRequest: Codable {
     switch try container.decode(Kind.self, forKey: .kind) {
     case .appDescription:
       self = .appDescription(id: id)
-    case .fetchContents:
-      self = .fetchContents(
-        id: id,
-        domain: try container.decode(String.self, forKey: .domain),
-        item: try container.decode(String.self, forKey: .item)
-      )
-    case .cancelFetch:
-      self = .cancelFetch(
-        id: id,
-        domain: try container.decode(String.self, forKey: .domain),
-        item: try container.decode(String.self, forKey: .item)
-      )
+    case .fetchContents, .cancelFetch, .fetchPartialContents, .cancelPartialContents:
+      self = try Self.contentsRequest(
+        try container.decode(Kind.self, forKey: .kind), from: container, id: id)
     case .fetchThumbnails:
       self = .fetchThumbnails(
         id: id,
@@ -118,6 +114,33 @@ extension SocketRequest: Codable {
     }
   }
 
+  /// The fetch and cancel requests, which share their domain and item fields.
+  private static func contentsRequest(
+    _ kind: Kind,
+    from container: KeyedDecodingContainer<CodingKeys>,
+    id: UUID
+  ) throws -> SocketRequest {
+    let domain = try container.decode(String.self, forKey: .domain)
+    let item = try container.decode(String.self, forKey: .item)
+    switch kind {
+    case .fetchContents:
+      return .fetchContents(id: id, domain: domain, item: item)
+    case .cancelFetch:
+      return .cancelFetch(id: id, domain: domain, item: item)
+    case .fetchPartialContents:
+      return .fetchPartialContents(
+        id: id,
+        domain: domain,
+        item: item,
+        offset: try container.decode(Int64.self, forKey: .offset),
+        length: try container.decode(Int64.self, forKey: .length),
+        alignment: try container.decode(Int64.self, forKey: .alignment)
+      )
+    default:
+      return .cancelPartialContents(id: id, domain: domain, item: item)
+    }
+  }
+
   /// The re-import's fields, kept out of the switch so its body stays readable.
   private static func reimport(
     from container: KeyedDecodingContainer<CodingKeys>,
@@ -134,6 +157,51 @@ extension SocketRequest: Codable {
     )
   }
 
+  private static func encodeUpload(
+    _ request: SocketRequest,
+    into container: inout KeyedEncodingContainer<CodingKeys>
+  ) throws {
+    guard
+      case .upload(
+        let id, let domain, let item, let template, let parent, let name, let renames,
+        let moves, let targetParent, let targetName, let kind, let path, let version) = request
+    else {
+      return
+    }
+    try container.encode(Kind.upload, forKey: .kind)
+    try container.encode(id, forKey: .id)
+    try container.encode(domain, forKey: .domain)
+    try container.encode(item, forKey: .item)
+    try container.encodeIfPresent(template, forKey: .template)
+    try container.encodeIfPresent(parent, forKey: .parent)
+    try container.encode(name, forKey: .name)
+    try container.encode(renames, forKey: .renames)
+    try container.encode(moves, forKey: .moves)
+    try container.encode(targetParent, forKey: .targetParent)
+    try container.encode(targetName, forKey: .targetName)
+    try container.encode(kind, forKey: .itemKind)
+    try container.encodeIfPresent(path, forKey: .path)
+    try container.encodeIfPresent(version, forKey: .version)
+  }
+
+  private static func encodePartial(
+    id: UUID,
+    domain: String,
+    item: String,
+    offset: Int64,
+    length: Int64,
+    alignment: Int64,
+    into container: inout KeyedEncodingContainer<CodingKeys>
+  ) throws {
+    try container.encode(Kind.fetchPartialContents, forKey: .kind)
+    try container.encode(id, forKey: .id)
+    try container.encode(domain, forKey: .domain)
+    try container.encode(item, forKey: .item)
+    try container.encode(offset, forKey: .offset)
+    try container.encode(length, forKey: .length)
+    try container.encode(alignment, forKey: .alignment)
+  }
+
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
@@ -147,6 +215,15 @@ extension SocketRequest: Codable {
       try container.encode(item, forKey: .item)
     case .cancelFetch(let id, let domain, let item):
       try container.encode(Kind.cancelFetch, forKey: .kind)
+      try container.encode(id, forKey: .id)
+      try container.encode(domain, forKey: .domain)
+      try container.encode(item, forKey: .item)
+    case .fetchPartialContents(let id, let domain, let item, let offset, let length, let alignment):
+      try Self.encodePartial(
+        id: id, domain: domain, item: item, offset: offset, length: length,
+        alignment: alignment, into: &container)
+    case .cancelPartialContents(let id, let domain, let item):
+      try container.encode(Kind.cancelPartialContents, forKey: .kind)
       try container.encode(id, forKey: .id)
       try container.encode(domain, forKey: .domain)
       try container.encode(item, forKey: .item)
@@ -179,23 +256,8 @@ extension SocketRequest: Codable {
       try container.encode(kind, forKey: .itemKind)
       try container.encodeIfPresent(path, forKey: .path)
       try container.encode(inTrash, forKey: .inTrash)
-    case .upload(
-      let id, let domain, let item, let template, let parent, let name, let renames,
-      let moves, let targetParent, let targetName, let kind, let path, let version):
-      try container.encode(Kind.upload, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(domain, forKey: .domain)
-      try container.encode(item, forKey: .item)
-      try container.encodeIfPresent(template, forKey: .template)
-      try container.encodeIfPresent(parent, forKey: .parent)
-      try container.encode(name, forKey: .name)
-      try container.encode(renames, forKey: .renames)
-      try container.encode(moves, forKey: .moves)
-      try container.encode(targetParent, forKey: .targetParent)
-      try container.encode(targetName, forKey: .targetName)
-      try container.encode(kind, forKey: .itemKind)
-      try container.encodeIfPresent(path, forKey: .path)
-      try container.encodeIfPresent(version, forKey: .version)
+    case .upload:
+      try Self.encodeUpload(self, into: &container)
     case .modify(let id, let domain, let item, let parent, let name):
       try container.encode(Kind.modify, forKey: .kind)
       try container.encode(id, forKey: .id)
@@ -265,166 +327,6 @@ extension SocketProgress: Codable {
       try container.encode(id, forKey: .id)
       try container.encode(transferred, forKey: .transferred)
       try container.encode(total, forKey: .total)
-    }
-  }
-}
-
-extension SocketAnswer: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case kind
-    case id
-    case text
-    case path
-    case handle
-    case reason
-    case item
-    case items
-    case images
-    case code
-    case fetchContent
-  }
-
-  private enum Kind: String, Codable {
-    case appDescription
-    case contents
-    case cancelled
-    case failure
-    case thumbnails
-    case creationBegun
-    case reimported
-    case uploaded
-    case modified
-    case deleted
-    case collision
-    case deletionRejected
-    case uploadFailure
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    let id = try container.decode(UUID.self, forKey: .id)
-    switch try container.decode(Kind.self, forKey: .kind) {
-    case .appDescription:
-      self = .appDescription(
-        id: id,
-        text: try container.decode(String.self, forKey: .text)
-      )
-    case .contents:
-      self = .contents(
-        id: id,
-        path: try container.decode(String.self, forKey: .path),
-        handle: try container.decode(String.self, forKey: .handle)
-      )
-    case .cancelled:
-      self = .cancelled(id: id)
-    case .failure:
-      self = .failure(
-        id: id,
-        reason: try container.decode(String.self, forKey: .reason)
-      )
-    case .thumbnails:
-      self = .thumbnails(
-        id: id,
-        images: try container.decode([SocketThumbnail].self, forKey: .images)
-      )
-    case .creationBegun:
-      self = .creationBegun(
-        id: id,
-        item: try container.decode(String.self, forKey: .item)
-      )
-    case .reimported:
-      self = .reimported(
-        id: id,
-        item: try container.decodeIfPresent(SocketItem.self, forKey: .item),
-        fetchContent: try container.decodeIfPresent(Bool.self, forKey: .fetchContent) ?? false
-      )
-    case .uploaded:
-      self = .uploaded(
-        id: id,
-        item: try container.decode(SocketItem.self, forKey: .item)
-      )
-    case .modified:
-      self = .modified(
-        id: id,
-        item: try container.decode(SocketItem.self, forKey: .item)
-      )
-    case .deleted:
-      self = .deleted(id: id)
-    case .collision:
-      self = .collision(
-        id: id,
-        item: try container.decode(SocketItem.self, forKey: .item)
-      )
-    case .deletionRejected:
-      self = .deletionRejected(
-        id: id,
-        item: try container.decode(SocketItem.self, forKey: .item)
-      )
-    case .uploadFailure:
-      self = .uploadFailure(
-        id: id,
-        reason: try container.decode(String.self, forKey: .reason),
-        code: try container.decode(SocketUploadFailureCode.self, forKey: .code)
-      )
-    }
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    switch self {
-    case .appDescription(let id, let text):
-      try container.encode(Kind.appDescription, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(text, forKey: .text)
-    case .contents(let id, let path, let handle):
-      try container.encode(Kind.contents, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(path, forKey: .path)
-      try container.encode(handle, forKey: .handle)
-    case .cancelled(let id):
-      try container.encode(Kind.cancelled, forKey: .kind)
-      try container.encode(id, forKey: .id)
-    case .failure(let id, let reason):
-      try container.encode(Kind.failure, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(reason, forKey: .reason)
-    case .thumbnails(let id, let images):
-      try container.encode(Kind.thumbnails, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(images, forKey: .images)
-    case .creationBegun(let id, let item):
-      try container.encode(Kind.creationBegun, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(item, forKey: .item)
-    case .reimported(let id, let item, let fetchContent):
-      try container.encode(Kind.reimported, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encodeIfPresent(item, forKey: .item)
-      try container.encode(fetchContent, forKey: .fetchContent)
-    case .uploaded(let id, let item):
-      try container.encode(Kind.uploaded, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(item, forKey: .item)
-    case .modified(let id, let item):
-      try container.encode(Kind.modified, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(item, forKey: .item)
-    case .deleted(let id):
-      try container.encode(Kind.deleted, forKey: .kind)
-      try container.encode(id, forKey: .id)
-    case .collision(let id, let item):
-      try container.encode(Kind.collision, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(item, forKey: .item)
-    case .deletionRejected(let id, let item):
-      try container.encode(Kind.deletionRejected, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(item, forKey: .item)
-    case .uploadFailure(let id, let reason, let code):
-      try container.encode(Kind.uploadFailure, forKey: .kind)
-      try container.encode(id, forKey: .id)
-      try container.encode(reason, forKey: .reason)
-      try container.encode(code, forKey: .code)
     }
   }
 }

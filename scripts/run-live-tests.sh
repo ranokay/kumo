@@ -22,10 +22,11 @@ known_scenarios=(
   CONF-1 CONF-2 CONF-7 CONF-8 CONF-9 CONF-10 CONF-11 CONF-12 CONF-13
   GFX-5 GFX-7
   NOTIF-5
+  STREAM-6 STREAM-7
 )
 # THUMB names no live scenario: its rows are Logic and Extension. It stays in
 # the list so `--only ... ,THUMB` from a change near images is accepted.
-known_areas=(OPEN BROWSE FEED UPLOAD TRANSFER MOVE CONF GFX THUMB NOTIF)
+known_areas=(OPEN BROWSE FEED UPLOAD TRANSFER MOVE CONF GFX THUMB NOTIF STREAM)
 release_gate=0
 scenarios=()
 arguments=("$@")

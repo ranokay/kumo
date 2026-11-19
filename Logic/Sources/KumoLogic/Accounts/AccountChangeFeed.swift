@@ -51,6 +51,8 @@ extension AccountEngine {
   /// Registers the 1-second signal as Kumo's pending work, so
   /// `waitUntilStable` cannot return before fileproviderd was told.
   func storeDidChange() async {
+    // A new Version drops that version's read-aheads and cache (ADR-0018).
+    await pruneStreamVersions()
     signalGeneration += 1
     guard signalTask == nil, !signalStarting else { return }
     signalStarting = true

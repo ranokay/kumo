@@ -30,8 +30,8 @@ extension AccountEngine {
       switch request {
       case .upload, .modify, .delete, .beginCreation, .reimport:
         return true
-      case .appDescription, .fetchContents, .cancelFetch, .fetchThumbnails,
-        .cancelThumbnails:
+      case .appDescription, .fetchContents, .cancelFetch, .fetchPartialContents,
+        .cancelPartialContents, .fetchThumbnails, .cancelThumbnails:
         return false
       }
     }
@@ -77,7 +77,7 @@ extension AccountEngine {
   private static func namedIdentifier(in request: SocketRequest) -> ItemIdentifier? {
     switch request {
     case .fetchContents(_, _, let item), .modify(_, _, let item, _, _),
-      .delete(_, _, let item, _, _):
+      .delete(_, _, let item, _, _), .fetchPartialContents(_, _, let item, _, _, _):
       return ItemIdentifier(hex: item)
     case .upload(_, _, let item, _, _, _, _, _, _, _, _, _, _):
       return ItemIdentifier(hex: item)
@@ -107,9 +107,9 @@ extension AccountEngine {
     /// app description still answer: neither touches the store.
     private static func offlineAnswer(for request: SocketRequest) -> SocketAnswer? {
       switch request {
-      case .appDescription, .cancelFetch, .cancelThumbnails:
+      case .appDescription, .cancelFetch, .cancelPartialContents, .cancelThumbnails:
         return nil
-      case .fetchContents, .fetchThumbnails:
+      case .fetchContents, .fetchPartialContents, .fetchThumbnails:
         return .failure(id: request.requestID, reason: "the Account is offline")
       default:
         return .uploadFailure(

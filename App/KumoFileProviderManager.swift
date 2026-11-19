@@ -123,6 +123,44 @@ nonisolated final class KumoFileProviderManager: FileProviderManaging, @unchecke
     }
   }
 
+  /// Asks the system for one range of a partly streamed file, so the bytes a
+  /// read-ahead fetched beyond its reader's last range land on disk
+  /// (ADR-0018). A whole-file request would download the file again.
+  func requestDownloadForItem(
+    driveIdentifier: String,
+    itemIdentifier: String,
+    offset: Int64,
+    length: Int64
+  ) async {
+    guard let manager = await manager(for: driveIdentifier) else { return }
+    let box = ManagerBox(manager)
+    let logger = self.logger
+    await withCheckedContinuation { continuation in
+      box.manager.requestDownloadForItem(
+        withIdentifier: NSFileProviderItemIdentifier(itemIdentifier),
+        requestedRange: NSRange(location: Int(offset), length: Int(length))
+      ) { error in
+        if let error {
+          logger.error(
+            "streamed download request failed",
+            .identifier(itemIdentifier),
+            .count(Int(offset)),
+            .count(Int(length)),
+            .error(error)
+          )
+        } else {
+          logger.info(
+            "streamed download requested",
+            .identifier(itemIdentifier),
+            .count(Int(offset)),
+            .count(Int(length))
+          )
+        }
+        continuation.resume()
+      }
+    }
+  }
+
   /// Clears `error` on the Drive's items, so the system retries them.
   func signalErrorResolved(
     driveIdentifier: String,

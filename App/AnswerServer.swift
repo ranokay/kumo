@@ -97,6 +97,15 @@ final class AnswerServer: @unchecked Sendable {
       logger.info("app sent answer", .identifier(id.uuidString), .answer(text))
     case .contents(let id, let path, let handle):
       logContents(id: id, path: path, handle: handle, logger: logger)
+    case .partialContents(let id, let path, let offset, let length, let handle):
+      logger.info(
+        "app sent a streamed range",
+        .identifier(id.uuidString),
+        .path(path),
+        .count(Int(offset)),
+        .count(Int(length)),
+        .identifier(handle)
+      )
     case .cancelled(let id):
       logger.info("app sent cancelled", .identifier(id.uuidString))
     case .thumbnails(let id, let images):

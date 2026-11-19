@@ -203,6 +203,9 @@ struct DebugDriveExchange {
     case .contents(let answerID, _, _):
       logger.info("extension received contents", .identifier(answerID.uuidString))
       return .unreachable(reason: "the debug Drive does not download")
+    case .partialContents(let answerID, _, _, _, _):
+      logger.info("extension received a streamed range", .identifier(answerID.uuidString))
+      return .unreachable(reason: "the debug Drive does not stream")
     case .thumbnails(let answerID, let images):
       logger.info(
         "extension received thumbnails",

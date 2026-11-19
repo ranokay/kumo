@@ -21,6 +21,8 @@ extension AppRuntime {
       containerCheck?()
       return [.progress(.started(id: id)), .answer(.appDescription(id: id, text: answerText))]
     case .fetchContents(_, let value, _), .cancelFetch(_, let value, _),
+      .fetchPartialContents(_, let value, _, _, _, _),
+      .cancelPartialContents(_, let value, _),
       .fetchThumbnails(_, let value, _), .cancelThumbnails(_, let value):
       domain = value
     case .beginCreation(_, let value, _, _, _, _, _),

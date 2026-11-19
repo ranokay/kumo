@@ -198,7 +198,12 @@ struct TransferRowView: View {
     switch row.state {
     case .uploading: return "Uploading"
     case .downloading: return "Downloading"
-    case .streaming: return "Streaming"
+    // A stream has no total, so the row carries the MB fetched instead of a
+    // progress bar, and no Cancel (ADR-0018).
+    case .streaming:
+      let fetched = ByteCountFormatter.string(
+        fromByteCount: row.transferred, countStyle: .file)
+      return "Streaming · \(fetched)"
     case .waiting(let reason): return reason
     }
   }

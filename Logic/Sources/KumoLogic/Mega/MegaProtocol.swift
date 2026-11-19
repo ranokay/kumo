@@ -369,6 +369,22 @@ public protocol MegaProtocol: Sendable {
   /// Stops the download run `token` identifies. It does nothing when that run
   /// already ended.
   func cancelDownload(_ handle: MegaHandle, as token: MegaDownloadToken) async
+  /// Fetches `length` bytes from `offset` with the SDK's `startStreaming`
+  /// (`include/megaapi.h:18293`). It writes no file and keeps no content: each
+  /// chunk arrives in file order through `data`, which runs on the client's
+  /// callback thread and must not block. Returning false, or cancelling
+  /// `token`, ends the read. A range past the file's last byte fails with
+  /// API_EARGS (`src/megaapi_impl.cpp:21305`), so callers clamp to the size.
+  func startStreaming(
+    _ handle: MegaHandle,
+    from offset: Int64,
+    length: Int64,
+    as token: MegaStreamToken,
+    data: @escaping @Sendable (MegaStreamChunk) -> Bool
+  ) async throws
+  /// Stops the streamed read `token` identifies. One that already ended is
+  /// left alone.
+  func cancelStreaming(_ handle: MegaHandle, as token: MegaStreamToken) async
   /// Downloads that finished without a call in this run, because the SDK
   /// resumed them from its transfer cache after Kumo restarted.
   func downloadCompletions() -> AsyncStream<MegaDownloadCompletion>

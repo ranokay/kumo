@@ -10,6 +10,7 @@ extension AccountEngine {
     let failed = (try? ItemStoreReader(url: store).failedCalls()) ?? []
     var live = await uploads.transfers()
     live += await downloads.transfers()
+    live += await streaming.transfers()
     return AccountTransfers(
       account: account,
       live: live,

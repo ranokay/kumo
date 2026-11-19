@@ -259,6 +259,15 @@ final class SDKConflictFileProvider: FileProviderManaging, @unchecked Sendable {
     state.withLock { $0.downloads.append(itemIdentifier) }
   }
 
+  func requestDownloadForItem(
+    driveIdentifier _: String,
+    itemIdentifier: String,
+    offset _: Int64,
+    length _: Int64
+  ) async {
+    state.withLock { $0.downloads.append(itemIdentifier) }
+  }
+
   func signalErrorResolved(
     driveIdentifier _: String,
     error _: FileProviderResolvedError

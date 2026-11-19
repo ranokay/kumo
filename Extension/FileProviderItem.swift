@@ -7,6 +7,10 @@ import UniformTypeIdentifiers
 final class FileProviderItem: NSObject, NSFileProviderItem {
   let itemIdentifier: NSFileProviderItemIdentifier
   let value: FinderItemValue
+  /// The version a partial answer must present: the one the system asked for,
+  /// so it never sees the item as remotely changed between two extents
+  /// (`NSFileProviderReplicatedExtension.h`, the fetchPartialContents doc).
+  private let versionOverride: NSFileProviderItemVersion?
 
   var parentItemIdentifier: NSFileProviderItemIdentifier {
     value.parentIdentifier.map { NSFileProviderItemIdentifier($0) } ?? .rootContainer
@@ -85,19 +89,22 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
   // (ADR-0013). Eviction is requested by the `allowsEvicting` capability above.
 
   var itemVersion: NSFileProviderItemVersion {
-    NSFileProviderItemVersion(
-      contentVersion: value.contentVersion,
-      metadataVersion: value.metadataVersion
-    )
+    versionOverride
+      ?? NSFileProviderItemVersion(
+        contentVersion: value.contentVersion,
+        metadataVersion: value.metadataVersion
+      )
   }
 
-  init(_ value: FinderItemValue) {
+  init(_ value: FinderItemValue, version: NSFileProviderItemVersion? = nil) {
     self.itemIdentifier = NSFileProviderItemIdentifier(value.identifier)
     self.value = value
+    self.versionOverride = version
   }
 
   init(root displayName: String) {
     self.itemIdentifier = .rootContainer
     self.value = ItemPresentation.root(displayName: displayName)
+    self.versionOverride = nil
   }
 }

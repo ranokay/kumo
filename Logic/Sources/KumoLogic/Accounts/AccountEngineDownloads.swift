@@ -16,13 +16,15 @@ extension AccountEngine {
     guard let row = try reader.item(item) else {
       throw DownloadFailure.itemMissing
     }
-    return try await downloads.download(
+    let contents = try await downloads.download(
       item: item,
       call: call,
       row: row,
       mega: mega,
       progress: progress
     )
+    logger?.info("downloaded a whole file", .identifier(item.hex))
+    return contents
   }
 
   /// Cancels the download the call `call` is waiting on, throws away its staged

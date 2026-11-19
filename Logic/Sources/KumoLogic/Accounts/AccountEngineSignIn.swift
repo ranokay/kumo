@@ -81,8 +81,12 @@ extension AccountEngine {
     let storeMissing = !FileManager.default.fileExists(atPath: storeFileURL.path)
     let mega = self.mega ?? megaFactory.makeMega(for: domainIdentifier)
     self.mega = mega
+    // No read-ahead or streamed clone outlives the process, so a resume
+    // starts with none (ADR-0018).
+    await streaming.deleteAllCaches()
     await uploads.setAccountEmail(record.email)
     await downloads.setAccountEmail(record.email)
+    await streaming.setAccountEmail(record.email)
     await uploads.setMega(mega)
     // Hold every pending upload's node change before the feed starts, and
     // follow the SDK's resumed transfers before `fetchNodes` reports them.

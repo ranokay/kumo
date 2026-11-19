@@ -52,6 +52,21 @@ extension ForwardingMega {
   {
     try await inner.copy(handle, to: parent, as: name)
   }
+
+  func startStreaming(
+    _ handle: MegaHandle,
+    from offset: Int64,
+    length: Int64,
+    as token: MegaStreamToken,
+    data: @escaping @Sendable (MegaStreamChunk) -> Bool
+  ) async throws {
+    try await inner.startStreaming(
+      handle, from: offset, length: length, as: token, data: data)
+  }
+
+  func cancelStreaming(_ handle: MegaHandle, as token: MegaStreamToken) async {
+    await inner.cancelStreaming(handle, as: token)
+  }
 }
 
 /// Waits for a row at a slash-separated path below the Cloud Drive root.
